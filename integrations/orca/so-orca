@@ -136,6 +136,20 @@ def save_record(job, record):
     atomic_write(job / "launch.json", json.dumps(record).encode("ascii"))
 
 
+def snapshot_bytes(job, request):
+    path = job / "spec.md"
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise OSError("not a regular file")
+        with path.open("rb") as source:
+            snapshot = source.read(MAX_SPEC_BYTES + 1)
+    except OSError as exc:
+        raise BridgeError("The stored spec snapshot is missing or unreadable. Inspect Orca before acting.") from exc
+    if len(snapshot) > MAX_SPEC_BYTES or hashlib.sha256(snapshot).hexdigest() != request["spec_sha256"]:
+        raise BridgeError("The stored spec snapshot changed. Inspect Orca before acting.")
+    return snapshot
+
+
 def load_record(job):
     record = obj(json.loads((job / "launch.json").read_bytes()))
     state = record.get("state")
@@ -151,6 +165,7 @@ def load_record(job):
                                                 for key in ("resolved_worktree", "worktree_id")))
             or (state == "launched" and not obj(record.get("outcome")).get("handle"))):
         raise BridgeError("The stored launch record is incomplete. Preserve it and inspect Orca before acting.")
+    snapshot_bytes(job, request)
     return record
 
 
@@ -188,18 +203,47 @@ def launch_arguments(args):
             "model": model, "effort": effort, "surface": args.surface or "chat"}, data
 
 
-def resolve_workspace(args, selector):
-    body, problem = orca(args, "worktree", "show", "--worktree", selector)
+def runtime_id(body):
+    value = obj(obj(body).get("_meta")).get("runtimeId")
+    return value if isinstance(value, str) and value else None
+
+
+def resolve_workspace(args, selector, cwd):
+    body, problem = orca(args, "worktree", "show", "--worktree", selector, cwd=cwd)
     workspace = obj(orca_result(body).get("worktree"))
     address = obj(workspace.get("address"))
     if (problem or workspace.get("hostId") != "local" or address.get("environment") != "local"
             or not isinstance(address.get("worktree"), str) or not address["worktree"]
             or not isinstance(workspace.get("id"), str) or not workspace["id"]):
         raise BridgeError(f"Orca could not verify an exact local workspace ({error_code(body) or problem or 'invalid_workspace'}).")
-    return address["worktree"], workspace["id"]
+    identity = runtime_id(body)
+    if identity is None:
+        raise BridgeError("Orca workspace preflight did not identify the local runtime.")
+    return address["worktree"], workspace["id"], identity
+
+
+def ready_local_runtime(result):
+    runtime = obj(result.get("runtime"))
+    return (runtime.get("reachable") is True and runtime.get("state") == "ready" and
+            obj(result.get("target")).get("kind") == "local")
+
+
+def verify_replay_runtime(args, record):
+    expected = record.get("orca_runtime_id")
+    if not isinstance(expected, str) or not expected:
+        raise BridgeError("The original Orca runtime is unverified. Reconcile the launch manually.")
+    body, problem = orca(args, "status", cwd=record["cwd"])
+    result = orca_result(body)
+    if (problem or not ready_local_runtime(result) or runtime_id(body) != expected or
+            obj(result.get("runtime")).get("runtimeId") != expected):
+        raise BridgeError("The original Orca runtime could not be verified. Reconcile the launch manually.")
 
 
 def launch_receipt(record, body, problem, *, replay):
+    identity = runtime_id(body)
+    if identity is not None and identity != record["orca_runtime_id"]:
+        record.update(state="outcome_unknown", error="unexpected_orca_runtime")
+        return
     result = orca_result(body)
     error = obj(obj(body).get("error"))
     data = obj(error.get("data"))
@@ -231,9 +275,7 @@ def launch_receipt(record, body, problem, *, replay):
 
 def send_launch(args, job, record):
     request = record["request"]
-    snapshot = (job / "spec.md").read_bytes()
-    if hashlib.sha256(snapshot).hexdigest() != request["spec_sha256"]:
-        raise BridgeError("The stored spec snapshot changed. Inspect the launch record before acting.")
+    snapshot = snapshot_bytes(job, request)
     command = ["agent", "launch", "--agent", request["agent"], "--worktree",
                record["resolved_worktree"], "--surface", request["surface"]]
     for name in ("model", "effort"):
@@ -275,6 +317,7 @@ def launch(args):
             if (record["orca_executable"] != orca_path or record.get("orca_user_data_path") != user_data_path):
                 raise BridgeError("Replay requires the original Orca CLI and user data path.")
             args.orca = orca_path
+            verify_replay_runtime(args, record)
             return send_launch(args, job, record)
         request, data = launch_arguments(args)
         if record and record["request"] != request:
@@ -283,21 +326,21 @@ def launch(args):
             record = {"id": args.id, "request": request, "state": "prepared",
                       "cwd": os.getcwd(), "preamble": PREAMBLE.format(id=args.id),
                       "orca_executable": orca_path, "orca_user_data_path": user_data_path}
+            atomic_write(snapshot_path, data)
             save_record(job, record)
         if record["state"] != "prepared":
             return print_launch(record)
-        if not snapshot_path.exists():
-            atomic_write(snapshot_path, data)
         # A previous preflight may have failed before Orca was available on PATH.
         record.update(orca_executable=orca_path, orca_user_data_path=user_data_path)
         if executable:
             args.orca = orca_path
         try:
-            record["resolved_worktree"], record["worktree_id"] = resolve_workspace(args, args.worktree)
+            selector, worktree_id, identity = resolve_workspace(args, args.worktree, record["cwd"])
         except BridgeError as exc:
             record["error"] = str(exc)
             save_record(job, record)
             return print_launch(record)
+        record.update(resolved_worktree=selector, worktree_id=worktree_id, orca_runtime_id=identity)
         record.pop("error", None)
         return send_launch(args, job, record)
 
@@ -332,6 +375,30 @@ def profile_entry(path):
     return obj(obj(config).get("mcp_servers", obj(config).get("mcpServers"))).get("superorchestrator")
 
 
+def profile_uses_mcp(entry, executable):
+    command, argv = entry.get("command"), entry.get("args")
+    if (entry.get("enabled", True) is not True or entry.get("disabled", False) is not False or
+            not isinstance(command, str) or not isinstance(argv, list) or argv[:1] != ["mcp"] or
+            not all(isinstance(arg, str) and arg and "\0" not in arg for arg in argv)):
+        return False
+    configured, selected = shutil.which(command), shutil.which(executable)
+    try:
+        if not configured or not selected or not os.path.samefile(configured, selected):
+            return False
+    except OSError:
+        return False
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
+    parser.add_argument("--config-dir")
+    parser.add_argument("--client")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("-y", "--yes", action="store_true")
+    try:
+        _, remaining = parser.parse_known_args(argv[1:])
+    except argparse.ArgumentError:
+        return False
+    return not remaining
+
+
 def doctor(args):
     checks = []
 
@@ -341,8 +408,7 @@ def doctor(args):
     body, problem = orca(args, "status")
     result = orca_result(body)
     runtime = obj(result.get("runtime"))
-    check("orca", not problem and runtime.get("reachable") is True and
-          runtime.get("state") == "ready" and obj(result.get("target")).get("kind") == "local",
+    check("orca", not problem and ready_local_runtime(result),
           {"version": runtime.get("appVersion"), "error": error_code(body) or problem,
            "guidance": "Use a reachable local Orca runtime."})
     status, problem = so(args, "status")
@@ -362,9 +428,9 @@ def doctor(args):
             models = obj(row).get("models")
             if isinstance(models, list):
                 choices.extend(model for model in models if obj(model).get("state") == "on")
-    old = [m.get("ref") for m in choices if m.get("harness") == "codex" and
-           re.match(r"^gpt-6\.1(?:$|[-.])", str(m.get("model", "")), re.IGNORECASE)]
-    codex_62 = any(m.get("harness") == "codex" and re.match(r"^gpt-6\.2(?:$|[-.])", str(m.get("model", "")), re.IGNORECASE)
+    old = [m.get("ref") or m["model"] for m in choices
+           if re.search(r"(?:^|[/:])gpt-6\.1(?:$|[-.:/])", str(m.get("model", "")), re.IGNORECASE)]
+    codex_62 = any(m.get("harness") == "codex" and re.search(r"(?:^|[/:])gpt-6\.2(?:$|[-.:/])", str(m.get("model", "")), re.IGNORECASE)
                    for m in choices)
     check("configured_routes", not problem and codex_62 and not old,
           {"active_gpt_6_1": old, "active_refs": sorted({m["ref"] for m in choices if isinstance(m.get("ref"), str)}),
@@ -373,11 +439,8 @@ def doctor(args):
         entry = obj(profile_entry(args.profile_config))
     except (OSError, ValueError):
         entry = {}
-    command, argv = entry.get("command"), entry.get("args")
-    check("profile_mcp", isinstance(command, str) and shutil.which(command) and
-          isinstance(argv, list) and "mcp" in argv and entry.get("enabled", True) is True and
-          entry.get("disabled", False) is False,
-          {"file": str(args.profile_config), "guidance": "Check the actual coordinator profile for an enabled superorchestrator MCP command."})
+    check("profile_mcp", profile_uses_mcp(entry, args.superorchestrator),
+          {"file": str(args.profile_config), "guidance": "Register the helper's superorchestrator executable directly with mcp as its first argument."})
     emit({"ok": all(row["ok"] for row in checks), "checks": checks})
     return 0 if all(row["ok"] for row in checks) else 1
 

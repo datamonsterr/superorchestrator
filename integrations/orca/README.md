@@ -17,7 +17,7 @@ python3 integrations/orca/install.py
 so-orca --help
 ```
 
-The installer adds `~/.local/bin/so-orca` and `~/.agents/skills/so-orca/SKILL.md`. It accepts `--bin-dir` and `--skills-dir` for other user-level locations. It leaves existing files in place and refuses conflicting files. Install this only on a host where you want the helper and skill. The installer has no provider configuration, credential, service, or Quick Command setup steps.
+The installer adds `~/.local/bin/so-orca` and `~/.agents/skills/so-orca/SKILL.md`. It accepts `--bin-dir` and `--skills-dir` for other user-level locations. It leaves existing files in place and refuses conflicting files or a symlink at the `so-orca` skill directory. Install this only on a host where you want the helper and skill. The installer has no provider configuration, credential, service, or Quick Command setup steps.
 
 ## Check the coordinator profile
 
@@ -27,7 +27,9 @@ The **coordinator's** Codex, Claude, or Antigravity configuration must register 
 so-orca doctor --profile-config /path/to/coordinator/config.toml
 ```
 
-`doctor` checks the local Orca runtime, superorchestrator supervisor, enabled signed-in Codex and Antigravity accounts, active configured route choices, and the profile's MCP entry. It checks for an active Codex GPT-6.2 route and reports active GPT-6.1 routes as an error. It reads the configuration without changing it. A configured model and a registered command are configuration evidence. A completed inference via the coordinator's MCP tools verifies the end-to-end path.
+`doctor` checks the local Orca runtime, superorchestrator supervisor, enabled signed-in Codex and Antigravity accounts, active configured route choices, and the profile's MCP entry. It checks for an active Codex GPT-6.2 route and reports active GPT-6.1 routes under any harness. It expects the profile to invoke the same superorchestrator executable as the helper, with `mcp` as the first argument. A completed inference via the coordinator's MCP tools verifies the end-to-end path.
+
+The helper uses the native superorchestrator CLI for diagnostics and Run inspection. Those commands can refresh usage and SQLite caches, update stale session status, or start the existing per-user supervisor on demand. They do not change provider settings, credentials, or service configuration.
 
 For a profile that isolates `HOME` or `XDG_RUNTIME_DIR`, such as one of the existing `agy-1` through `agy-4` launchers on this host, give the coordinator's MCP entry the **shared superorchestrator config and socket location** explicitly. For example, an Antigravity profile's `mcp_config.json` can contain this server entry. Substitute the supervisor user's actual paths and keep the other entries in the file.
 
@@ -64,10 +66,10 @@ The coordinator should use automatic routing by default and report the native Ru
 
 ## Recover a launch
 
-The stable launch ID belongs to the coordinator. The superorchestrator Run IDs come from later native MCP calls. Use the same launch ID, selector, options, spec path, and spec contents for repeated requests. A concurrent attempt with the same ID is refused while the first is in progress. The saved receipt lives under `${XDG_STATE_HOME:-$HOME/.local/state}/so-orca/<id>/` alongside the spec snapshot. Preserve these records so later attempts can reuse them. Launch failures and uncertain deliveries exit nonzero.
+The stable launch ID belongs to the coordinator. The superorchestrator Run IDs come from later native MCP calls. Use the same launch ID, selector, options, spec path, and spec contents for repeated requests. A concurrent attempt with the same ID is refused while the first is in progress. The saved receipt lives under `${XDG_STATE_HOME:-$HOME/.local/state}/so-orca/<id>/` alongside the spec snapshot. Receipt reads and retries require an intact snapshot. Launch failures and uncertain deliveries exit nonzero.
 
 1. Read `so-orca show --launch <stable-id>`. Use the recorded Orca handle when present. Otherwise, check `orca agent list --environment local --json` and inspect the exact workspace. Compare the coordinator prompt's launch ID before acting. `orca agent show` and `orca agent read` take the exact Orca session ID.
-2. If the receipt includes an `operation_id`, explicitly replay the saved request from the same host and state directory with `so-orca launch --id <stable-id> --retry-launch <operation-id>`. The helper reuses the saved workspace, prompt, and original working directory. If the result remains unknown or the receipt has no operation ID, reconcile it in Orca before attempting another launch.
+2. If the receipt includes an `operation_id`, explicitly replay the saved request with `so-orca launch --id <stable-id> --retry-launch <operation-id>`. The helper verifies the current runtime against the original runtime ID and reuses the saved workspace, prompt, and original working directory. After an Orca restart, or if the runtime or operation ID cannot be verified, reconcile the launch in Orca before calling launch again.
 3. If the coordinator loses a response from `spawn_agent`, look for the existing Run in superorchestrator before sending a new call. The helper's stable launch ID guards opening the coordinator. The native MCP server issues a separate Run ID for each delegated call.
 
 The integration targets the local Orca host. It leaves native superorchestrator drivers, account selection, caps, and the Run database under superorchestrator's ownership.

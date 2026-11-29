@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RUN = "01a228ba-88b2-765a-a19d-e39ba93f6e0c"
 OP = "1795980000000-e493340691f44ef78cb7c05557ac8b6e"
 WORKTREE = "repo::/home/a spaced folder"
+RUNTIME = "runtime-original"
 FAKE = r'''#!/usr/bin/env python3
 import json, os, sys, time
 from pathlib import Path
@@ -24,7 +25,10 @@ with (root / "calls.jsonl").open("a") as log:
                           "cwd": os.getcwd()}) + "\n")
 
 def reply(result):
-    print(json.dumps({"ok": True, "result": result}))
+    body = {"ok": True, "result": result}
+    if settings["runtime"] is not None:
+        body["_meta"] = {"runtimeId": settings["runtime"]}
+    print(json.dumps(body))
 
 if Path(sys.argv[0]).name == "orca":
     assert args[-3:] == ["--environment", "local", "--json"]
@@ -53,7 +57,7 @@ if Path(sys.argv[0]).name == "orca":
                "prompt": {"outcome": settings.get("prompt_outcome", "journaled")}})
     elif args[0] == "status":
         reply({"target": {"kind": "local"}, "runtime": {"reachable": not settings.get("offline"),
-               "state": "ready", "appVersion": "1.4.282"}})
+               "runtimeId": settings["runtime"], "state": "ready", "appVersion": "1.4.282"}})
     else:
         sys.exit(2)
 else:
@@ -72,7 +76,9 @@ else:
     elif args == ["levels", "list"]:
         print(json.dumps({"levels": [{"models": [
             {"harness": "codex", "model": "gpt-6.2-sol", "state": "on", "ref": "codex/gpt-6.2-sol/medium"},
-            {"harness": "codex", "model": "gpt-6.1-sol", "state": settings.get("old_route", "off"), "ref": "codex/gpt-6.1-sol/medium"}]}]}))
+            {"harness": settings.get("old_harness", "codex"),
+             "model": settings.get("old_model", "gpt-6.1-sol"), "state": settings.get("old_route", "off"),
+             "ref": settings.get("old_ref", "codex/gpt-6.1-sol/medium")}]}]}))
     else:
         sys.exit(2)
 '''
@@ -99,7 +105,7 @@ class BridgeTests(unittest.TestCase):
 
     def settings(self, **changes):
         (self.root / "settings.json").write_text(json.dumps(dict(
-            changes, run=RUN, op=OP, worktree=WORKTREE)))
+            {"runtime": RUNTIME, **changes}, run=RUN, op=OP, worktree=WORKTREE)))
 
     def call(self, *args):
         return subprocess.run([*self.command, *args], cwd=self.root, env=self.env,
@@ -167,6 +173,7 @@ class BridgeTests(unittest.TestCase):
         record = json.loads(first.stdout)
         self.assertEqual(record["state"], "outcome_unknown")
         self.assertEqual(record["operation_id"], OP)
+        self.assertEqual(record["orca_runtime_id"], RUNTIME)
         self.assertNotIn("PRIVATE", (self.state / "ticket-42" / "launch.json").read_text())
         self.assertNotEqual(self.call(*self.launch_args()).returncode, 0)
         self.assertEqual(len(self.launches()), 1)
@@ -179,6 +186,58 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(initial["cwd"], replay["cwd"])
         self.assertEqual(initial["args"][:-3], replay["args"][:-5])
         self.assertEqual(replay["args"][-5:-3], ["--retry-launch", OP])
+        self.assertEqual(self.calls()[-2]["args"], ["status", "--environment", "local", "--json"])
+
+    def test_local_receipt_reads_and_repeated_requests_require_an_intact_snapshot(self):
+        result = self.call(*self.launch_args())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        snapshot = self.state / "ticket-42" / "spec.md"
+        self.settings(runtime="changed-runtime", offline=True)
+        self.assertEqual(self.call("show", "--launch", "ticket-42").returncode, 0)
+        self.assertEqual(self.call(*self.launch_args()).returncode, 0)
+        snapshot.write_text("corrupt")
+        for message in ("spec snapshot changed", "spec snapshot is missing"):
+            with self.subTest(message=message):
+                for argv in (("show", "--launch", "ticket-42"), self.launch_args()):
+                    result = self.call(*argv)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(message, result.stderr)
+                snapshot.unlink(missing_ok=True)
+        self.assertEqual(len(self.calls()), 2)
+
+    def test_replay_refuses_changed_unavailable_or_unrecorded_runtime(self):
+        self.env.pop("ORCA_USER_DATA_PATH", None)
+        self.settings(launch_mode="ambiguous")
+        result = self.call(*self.launch_args())
+        record = json.loads(result.stdout)
+        self.assertEqual(record["orca_runtime_id"], RUNTIME)
+        self.assertIsNone(record["orca_user_data_path"])
+        record_path = self.state / "ticket-42" / "launch.json"
+        saved = record_path.read_text()
+        self.env.update(HOME=str(self.root / "other-home"), XDG_CONFIG_HOME=str(self.root / "other-config"))
+        replay = ["launch", "--id", "ticket-42", "--retry-launch", OP]
+        for settings in ({"runtime": "changed-runtime"}, {"offline": True}, {"runtime": None}):
+            with self.subTest(settings=settings):
+                self.settings(launch_mode="ambiguous", **settings)
+                result = self.call(*replay)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Reconcile the launch manually", result.stderr)
+                self.assertEqual(self.calls()[-1]["args"], ["status", "--environment", "local", "--json"])
+        self.assertEqual(record_path.read_text(), saved)
+        original = json.loads(saved)
+        original.pop("orca_runtime_id")
+        record_path.write_text(json.dumps(original))
+        result = self.call(*replay)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("original Orca runtime is unverified", result.stderr)
+        self.assertEqual(len(self.launches()), 1)
+
+    def test_workspace_preflight_requires_runtime_identity(self):
+        self.settings(runtime=None)
+        result = self.call(*self.launch_args())
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("did not identify the local runtime", json.loads(result.stdout)["error"])
+        self.assertFalse(self.launches())
 
     def test_missing_receipt_refusal_and_unconfirmed_prompt_are_nonzero(self):
         for mode, prompt, state in (("missing", "journaled", "outcome_unknown"),
@@ -255,6 +314,34 @@ class BridgeTests(unittest.TestCase):
             failed = {row["check"] for row in json.loads(result.stdout)["checks"] if not row["ok"]}
             self.assertEqual(failed, {"orca", "configured_routes", "profile_mcp"})
 
+    def test_doctor_refuses_provider_qualified_gpt_6_1_in_another_harness(self):
+        config = self.root / "profile.toml"
+        config.write_text(f'[mcp_servers.superorchestrator]\ncommand = "{self.root / "superorchestrator"}"\nargs = ["mcp"]\n')
+        ref = "opencode/openai/gpt-6.1-sol"
+        self.settings(old_harness="opencode", old_model="openai/gpt-6.1-sol", old_route="on", old_ref=ref)
+        result = self.call("doctor", "--profile-config", str(config))
+        self.assertNotEqual(result.returncode, 0)
+        routes = next(row for row in json.loads(result.stdout)["checks"] if row["check"] == "configured_routes")
+        self.assertFalse(routes["ok"])
+        self.assertEqual(routes["detail"]["active_gpt_6_1"], [ref])
+
+    def test_doctor_requires_the_selected_executable_and_an_mcp_invocation(self):
+        config = self.root / "profile.json"
+        program = self.root / "superorchestrator"
+        alias = self.root / "so-alias"
+        alias.symlink_to(program)
+        for command, argv, expected in ((alias, ["mcp", "--config-dir", "/shared/orchestrator"], True),
+                                        ("/bin/true", ["mcp"], False),
+                                        (program, ["status", "mcp"], False),
+                                        (program, ["mcp", "--help"], False)):
+            with self.subTest(command=command, argv=argv):
+                config.write_text(json.dumps({"mcpServers": {"superorchestrator": {
+                    "command": str(command), "args": argv}}}))
+                result = self.call("doctor", "--profile-config", str(config))
+                self.assertEqual(result.returncode, 0 if expected else 1, result.stderr)
+                profile = next(row for row in json.loads(result.stdout)["checks"] if row["check"] == "profile_mcp")
+                self.assertIs(profile["ok"], expected)
+
     def test_installer_is_scoped_and_preserves_existing_files(self):
         bin_dir, skills_dir = self.root / "bin", self.root / "skills"
         bin_dir.mkdir()
@@ -271,6 +358,27 @@ class BridgeTests(unittest.TestCase):
         result = subprocess.run(command, capture_output=True, text=True, timeout=5)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual((bin_dir / "so-orca").read_text(), "my own tool")
+
+    def test_installer_refuses_a_symlink_or_file_at_skill_directory(self):
+        bin_dir, skills_dir = self.root / "bin", self.root / "skills"
+        unrelated = self.root / "unrelated"
+        unrelated.mkdir()
+        skill_dir = skills_dir / "so-orca"
+        skills_dir.mkdir()
+        command = [sys.executable, str(ROOT / "install.py"), "--bin-dir", str(bin_dir),
+                   "--skills-dir", str(skills_dir)]
+        for target in (unrelated, self.root / "missing-target", None):
+            with self.subTest(target=target):
+                if target is None:
+                    skill_dir.write_text("existing skill dir occupant")
+                else:
+                    skill_dir.symlink_to(target, target_is_directory=True)
+                result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Refusing to install", result.stderr)
+                self.assertFalse(bin_dir.exists())
+                self.assertEqual(list(unrelated.iterdir()), [])
+                skill_dir.unlink()
 
 
 if __name__ == "__main__":

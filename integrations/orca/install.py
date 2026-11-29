@@ -26,8 +26,11 @@ def main():
     parser.add_argument("--skills-dir", type=Path, default=Path.home() / ".agents/skills")
     args = parser.parse_args()
     source = Path(__file__).resolve().parent
+    skill_dir = args.skills_dir / "so-orca"
+    if skill_dir.is_symlink() or (skill_dir.exists() and not skill_dir.is_dir()):
+        parser.exit(1, f"Refusing to install into a symlink or non-directory {skill_dir}\n")
     targets = [(args.bin_dir / "so-orca", (source / "so-orca").read_bytes(), 0o755),
-               (args.skills_dir / "so-orca/SKILL.md", (source / "skills/so-orca/SKILL.md").read_bytes(), 0o644)]
+               (skill_dir / "SKILL.md", (source / "skills/so-orca/SKILL.md").read_bytes(), 0o644)]
     for path, contents, mode in targets:
         if path.is_symlink() or (path.exists() and (not path.is_file() or path.read_bytes() != contents or
                                                    path.stat().st_mode & 0o777 != mode)):

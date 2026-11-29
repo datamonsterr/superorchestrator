@@ -70,3 +70,9 @@ Orca 1.4.282 records a pre-created terminal attached with `worker-start --termin
 - Verify with `python3 -m unittest discover -s integrations/orca/tests -v`, command help, syntax checks, and `cargo test --workspace`. Review the feature branch before installing. The main session handles live host validation and user installation.
 
 The main session verified Codex GPT-6.2 in Orca delegating to Antigravity Gemini 4 Hydrogen Low on `agy-3` (Run `01a228ba-88b2-765a-a19d-e39ba93f6e0c`), two concurrent delegates on `agy-4` and `agy-2` with exact cancellation of one while the other completed, and Orca Claude delegating to `codex-worker` with GPT-6.2 (Run `01a228bc-b47d-77d5-9845-51c5f2896dc2`). The isolated Antigravity coordinator also reached the shared MCP endpoint. No Orca lifecycle plugin, account launcher edits, Quick Commands or native driver changes are part of this delivery.
+
+### Spec review clarification
+
+Native superorchestrator CLI diagnostics and Run inspection may refresh usage and SQLite caches, reconcile stale session status, or start the existing per-user supervisor on demand. These inherited operations are part of the integration. The helper leaves provider settings, credentials, and service configuration under operator control. Deployment as a persistent service is a separate main-session task after active Runs finish.
+
+Receipt reads and duplicate requests require the private spec snapshot and verify its digest. An explicit Orca replay requires a fresh, matching runtime identity from the original workspace preflight. A restart or unverifiable runtime requires manual reconciliation. Doctor checks provider-qualified GPT-6.1 choices across harnesses and recognizes a direct MCP profile entry pointing to the helper's actual superorchestrator executable. The installer refuses a symlink or non-directory at the skill destination.
