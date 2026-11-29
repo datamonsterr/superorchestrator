@@ -345,13 +345,47 @@ async fn attempt(
         .await;
     let resp = match sent {
         Ok(r) => r,
-        Err(e) if e.is_timeout() || e.is_connect() => {
-            return Attempt::Transient(
-                "Jev request timed out or could not connect".into(),
-                BACKOFF,
-            );
+        Err(e) => {
+            let mut chain = String::new();
+            let mut cur: Option<&dyn std::error::Error> = Some(&e);
+            while let Some(err) = cur {
+                if !chain.is_empty() {
+                    chain.push_str(": ");
+                }
+                chain.push_str(&err.to_string());
+                cur = err.source();
+            }
+            tracing::debug!(error_chain = %chain, "Jev request transport error");
+            let lower = chain.to_ascii_lowercase();
+            let cause = if lower.contains("proxy") {
+                "proxy config invalid"
+            } else if lower.contains("tls")
+                || lower.contains("ssl")
+                || lower.contains("certificate")
+                || lower.contains("rustls")
+            {
+                "tls"
+            } else if lower.contains("dns")
+                || lower.contains("resolve")
+                || lower.contains("name or service not known")
+                || lower.contains("failed to lookup address")
+            {
+                "dns"
+            } else if e.is_timeout() {
+                "timeout"
+            } else if e.is_connect() {
+                "connect"
+            } else {
+                "request"
+            };
+            if e.is_timeout() || e.is_connect() {
+                return Attempt::Transient(
+                    format!("Jev request timed out or could not connect ({cause})"),
+                    BACKOFF,
+                );
+            }
+            return Attempt::Permanent(format!("Jev request failed ({cause})"), Perm::Model);
         }
-        Err(_) => return Attempt::Permanent("Jev request failed".into(), Perm::Model),
     };
     let status = resp.status();
     // 408 and 429 say "try again": 429 may carry Retry-After.
