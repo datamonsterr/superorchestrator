@@ -1,0 +1,708 @@
+#!/usr/bin/env python3
+"""Launch an Orca coordinator and address its superorchestrator delegates."""
+
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+
+ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}")
+RUN_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+OPERATION_ID = re.compile(r"[0-9]{13}-[0-9a-f]{32}")
+MAX_SPEC_BYTES = 80 * 1024
+PREAMBLE = """You are the coordinator for Orca launch {id}.
+When the task calls for delegation, use the superorchestrator MCP server to spawn,
+wait for, inspect and review delegates. Give the user the superorchestrator Run IDs.
+Use automatic routing unless the task calls for a specific choice. For explicit
+Codex choices use GPT-6.2, and for explicit Antigravity choices use Gemini 4
+Hydrogen Low or Medium, unless the task requests a different model. Let
+superorchestrator select the account unless the user pins one. Handle review and cancellation through
+superorchestrator. Follow the user's instructions on whether to delegate.
+
+Task from the user follows.
+
+"""
+
+
+class BridgeError(Exception):
+    pass
+
+
+def obj(value):
+    return value if isinstance(value, dict) else {}
+
+
+def emit(value):
+    print(json.dumps(value, ensure_ascii=True, indent=2))
+
+
+def invoke(argv, *, cwd=None, timeout=15):
+    """Keep native error envelopes, including those on nonzero exit."""
+    try:
+        proc = subprocess.run(argv, cwd=cwd, stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=timeout, check=False)
+        stdout, problem = proc.stdout, None if proc.returncode == 0 else "exit_nonzero"
+    except subprocess.TimeoutExpired as exc:
+        stdout, problem = exc.stdout or b"", "timeout"
+    except OSError:
+        return None, "could_not_execute"
+    try:
+        return json.loads(stdout), problem
+    except (ValueError, UnicodeError):
+        return None, problem or "invalid_json"
+
+
+def orca(args, *argv, **kwargs):
+    return invoke([args.orca, *argv, "--environment", "local", "--json"], **kwargs)
+
+
+def so(args, *argv):
+    command = [args.superorchestrator, "--json"]
+    if args.so_config_dir is not None:
+        command += ["--config-dir", str(args.so_config_dir)]
+    return invoke([*command, *argv])
+
+
+def error_code(body):
+    code = obj(obj(body).get("error")).get("code")
+    return code if isinstance(code, str) and re.fullmatch(r"[a-zA-Z0-9_]{1,100}", code) else None
+
+
+def orca_result(body):
+    return obj(obj(body).get("result")) if obj(body).get("ok") is True else {}
+
+
+def require_match(pattern, value, label):
+    if not pattern.fullmatch(value):
+        raise BridgeError(f"Provide a valid {label}.")
+    return value
+
+
+def sync_dir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def private_dir(path):
+    try:
+        path.mkdir(parents=True, mode=0o700)
+    except FileExistsError:
+        pass
+    else:
+        sync_dir(path.parent)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise BridgeError(f"State directory {path} must be owned by you with mode 0700.")
+
+
+def atomic_write(path, data):
+    fd, temporary = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as output:
+            output.write(data)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, path)
+        sync_dir(path.parent)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def launch_lock(job):
+    with (job / "lock").open("ab") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise BridgeError("A launch with this ID is in progress.") from exc
+        yield
+
+
+def save_record(job, record):
+    atomic_write(job / "launch.json", json.dumps(record).encode("ascii"))
+
+
+def snapshot_bytes(job, request):
+    path = job / "spec.md"
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise OSError("not a regular file")
+        with path.open("rb") as source:
+            snapshot = source.read(MAX_SPEC_BYTES + 1)
+    except OSError as exc:
+        raise BridgeError("The stored spec snapshot is missing or unreadable. Inspect Orca before acting.") from exc
+    if len(snapshot) > MAX_SPEC_BYTES or hashlib.sha256(snapshot).hexdigest() != request["spec_sha256"]:
+        raise BridgeError("The stored spec snapshot changed. Inspect Orca before acting.")
+    return snapshot
+
+
+def load_record(job):
+    record = obj(json.loads((job / "launch.json").read_bytes()))
+    state = record.get("state")
+    request = obj(record.get("request"))
+    required = ("worktree", "spec_file", "spec_sha256", "agent", "surface")
+    if (record.get("id") != job.name or state not in ("prepared", "in_flight", "launched", "failed", "outcome_unknown")
+            or not all(isinstance(request.get(key), str) and request[key] for key in required)
+            or not all(key in request and (request[key] is None or isinstance(request[key], str)) for key in ("model", "effort"))
+            or not re.fullmatch(r"[0-9a-f]{64}", request["spec_sha256"])
+            or not all(isinstance(record.get(key), str) and record[key] for key in ("cwd", "preamble", "orca_executable"))
+            or (state == "prepared" and ("outcome" in record or "operation_id" in record))
+            or (state != "prepared" and not all(isinstance(record.get(key), str) and record[key]
+                                                for key in ("resolved_worktree", "worktree_id")))
+            or (state == "launched" and not obj(record.get("outcome")).get("handle"))):
+        raise BridgeError("The stored launch record is incomplete. Preserve it and inspect Orca before acting.")
+    snapshot_bytes(job, request)
+    return record
+
+
+def print_launch(record):
+    emit({key: value for key, value in record.items() if key != "preamble"})
+    return 0 if record["state"] == "launched" else 1
+
+
+def spec_bytes(path):
+    if not path.exists():
+        raise BridgeError(f"The task spec file does not exist: {path}")
+    if not path.is_file():
+        raise BridgeError(f"The task spec must be a readable regular file: {path}")
+    with path.open("rb") as source:
+        data = source.read(MAX_SPEC_BYTES + 1)
+    if len(data) > MAX_SPEC_BYTES:
+        raise BridgeError(f"The task spec exceeds the {MAX_SPEC_BYTES} byte limit.")
+    if b"\0" in data:
+        raise BridgeError("The task spec must not contain NUL bytes.")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise BridgeError(f"The task spec must be valid UTF-8 text: {exc}") from exc
+    if not text.strip():
+        raise BridgeError("The task spec must contain nonempty UTF-8 text.")
+    return data
+
+
+def launch_arguments(args):
+    if not args.worktree:
+        raise BridgeError("A fresh launch requires --worktree with an exact local workspace selector.")
+    if args.spec_file is None:
+        raise BridgeError("A fresh launch requires --spec-file.")
+    if not re.fullmatch(r"(?:identity:.+|id:.+::/.+|folder:.+|path:/.*)", args.worktree):
+        raise BridgeError("Use an exact identity:, id:, folder: or absolute path: workspace selector.")
+    agent = args.agent or "codex"
+    model = args.model or ("gpt-6.2-sol" if agent == "codex" else None)
+    effort = args.effort or ("medium" if agent == "codex" and model == "gpt-6.2-sol" else None)
+    if effort and not model:
+        raise BridgeError("An explicit effort requires a model.")
+    path = args.spec_file.absolute()
+    data = spec_bytes(path)
+    return {"worktree": args.worktree, "spec_file": str(path),
+            "spec_sha256": hashlib.sha256(data).hexdigest(), "agent": agent,
+            "model": model, "effort": effort, "surface": args.surface or "chat"}, data
+
+
+def runtime_id(body):
+    value = obj(obj(body).get("_meta")).get("runtimeId")
+    return value if isinstance(value, str) and value else None
+
+
+def resolve_workspace(args, selector, cwd):
+    body, problem = orca(args, "worktree", "show", "--worktree", selector, cwd=cwd)
+    if problem == "could_not_execute":
+        raise BridgeError("Orca CLI could not be executed. Ensure 'orca' is installed and on PATH.")
+    if problem == "timeout":
+        raise BridgeError("Orca CLI timed out; check that the local Orca runtime is running.")
+    code = error_code(body)
+    if code in {"runtime_unavailable", "orca_not_running", "not_running", "offline", "daemon_not_running", "ipc_unavailable"}:
+        raise BridgeError(f"Local Orca runtime is not running or unreachable ({code}). Start Orca and retry.")
+    if code in {"ambiguous_worktree", "multiple_matches", "ambiguous"}:
+        raise BridgeError(f"Worktree selector '{selector}' is ambiguous ({code}); use an exact id: or path: selector.")
+    if code in {"not_found", "worktree_not_found"}:
+        raise BridgeError(f"Worktree selector '{selector}' did not match a local workspace ({code}).")
+    workspace = obj(orca_result(body).get("worktree"))
+    address = obj(workspace.get("address"))
+    if (problem or workspace.get("hostId") != "local" or address.get("environment") != "local"
+            or not isinstance(address.get("worktree"), str) or not address["worktree"]
+            or not isinstance(workspace.get("id"), str) or not workspace["id"]):
+        raise BridgeError(f"Orca could not verify an exact local workspace ({code or problem or 'invalid_workspace'}).")
+    identity = runtime_id(body)
+    if identity is None:
+        raise BridgeError("Orca workspace preflight did not identify the local runtime.")
+    return address["worktree"], workspace["id"], identity
+
+
+def ready_local_runtime(result):
+    runtime = obj(result.get("runtime"))
+    return (runtime.get("reachable") is True and runtime.get("state") == "ready" and
+            obj(result.get("target")).get("kind") == "local")
+
+
+def verify_replay_runtime(args, record):
+    expected = record.get("orca_runtime_id")
+    if not isinstance(expected, str) or not expected:
+        raise BridgeError("The original Orca runtime is unverified. Reconcile the launch manually.")
+    body, problem = orca(args, "status", cwd=record["cwd"])
+    result = orca_result(body)
+    if (problem or not ready_local_runtime(result) or runtime_id(body) != expected or
+            obj(result.get("runtime")).get("runtimeId") != expected):
+        raise BridgeError("The original Orca runtime could not be verified. Reconcile the launch manually.")
+
+
+def launch_receipt(record, body, problem, *, replay):
+    identity = runtime_id(body)
+    if identity is not None and identity != record["orca_runtime_id"]:
+        record.update(state="outcome_unknown", error="unexpected_orca_runtime")
+        return
+    result = orca_result(body)
+    error = obj(obj(body).get("error"))
+    data = obj(error.get("data"))
+    operation = result.get("operationId") or data.get("operationId")
+    if replay and operation and operation != record.get("operation_id"):
+        record.update(state="outcome_unknown", error="unexpected_operation_id")
+        return
+    if isinstance(operation, str) and OPERATION_ID.fullmatch(operation):
+        record["operation_id"] = operation
+    outcome, prompt = obj(result.get("outcome")), obj(result.get("prompt"))
+    handle = outcome.get("handle")
+    valid_handle = isinstance(handle, str) and handle and outcome.get("kind") in ("structured", "terminal")
+    if valid_handle:
+        record["outcome"] = {key: outcome[key] for key in ("kind", "handle", "sessionId") if key in outcome}
+    if isinstance(prompt.get("outcome"), str):
+        record["prompt_outcome"] = prompt["outcome"]
+    if (not problem and valid_handle and
+            result.get("worktreeId") == record["worktree_id"] and
+            prompt.get("outcome") in {"journaled", "handed-to-terminal"}):
+        record["state"] = "launched"
+        record.pop("error", None)
+        return
+    code = error_code(body)
+    refused = (not result and data.get("launchOutcome") != "unknown" and
+               code in {"invalid_argument", "incompatible_runtime", "agent_launch_surface_unavailable"})
+    record["state"] = "failed" if not replay and (refused or problem == "could_not_execute") else "outcome_unknown"
+    record["error"] = code or problem or "unconfirmed_launch_receipt"
+
+
+def send_launch(args, job, record):
+    request = record["request"]
+    snapshot = snapshot_bytes(job, request)
+    command = ["agent", "launch", "--agent", request["agent"], "--worktree",
+               record["resolved_worktree"], "--surface", request["surface"]]
+    for name in ("model", "effort"):
+        if request[name]:
+            command += [f"--{name}", request[name]]
+    command += ["--prompt", record["preamble"] + snapshot.decode("utf-8")]
+    if args.retry_launch:
+        command += ["--retry-launch", args.retry_launch]
+    record["state"] = "in_flight"
+    save_record(job, record)
+    body, problem = orca(args, *command, cwd=record["cwd"], timeout=90)
+    launch_receipt(record, body, problem, replay=bool(args.retry_launch))
+    save_record(job, record)
+    return print_launch(record)
+
+
+def launch(args):
+    job = args.state_dir / require_match(ID, args.id, "stable launch ID")
+    private_dir(args.state_dir)
+    private_dir(job)
+    executable = shutil.which(args.orca)
+    orca_path = str(Path(executable or args.orca).absolute())
+    user_data_path = os.environ.get("ORCA_USER_DATA_PATH")
+    with launch_lock(job):
+        record_path, snapshot_path = job / "launch.json", job / "spec.md"
+        record = load_record(job) if record_path.exists() or record_path.is_symlink() else None
+        if record is None and (snapshot_path.exists() or snapshot_path.is_symlink()):
+            raise BridgeError("The spec snapshot has no launch record. Inspect Orca before acting.")
+        if record and record["state"] == "in_flight":
+            record.update(state="outcome_unknown", error="interrupted_without_receipt")
+            save_record(job, record)
+        if args.retry_launch:
+            require_match(OPERATION_ID, args.retry_launch, "Orca operation ID")
+            if any((args.worktree, args.spec_file, args.agent, args.model, args.effort, args.surface)):
+                raise BridgeError("An explicit replay uses the stored request. Pass only --id and --retry-launch.")
+            if (not record or record["state"] != "outcome_unknown" or
+                    record.get("operation_id") != args.retry_launch):
+                raise BridgeError("There is no ambiguous launch with that recorded operation ID.")
+            if (record["orca_executable"] != orca_path or record.get("orca_user_data_path") != user_data_path):
+                raise BridgeError("Replay requires the original Orca CLI and user data path.")
+            args.orca = orca_path
+            verify_replay_runtime(args, record)
+            return send_launch(args, job, record)
+        request, data = launch_arguments(args)
+        if record and record["request"] != request:
+            raise BridgeError("This launch ID is already bound to different arguments or spec contents.")
+        if not record:
+            record = {"id": args.id, "request": request, "state": "prepared",
+                      "cwd": os.getcwd(), "preamble": PREAMBLE.format(id=args.id),
+                      "orca_executable": orca_path, "orca_user_data_path": user_data_path}
+            atomic_write(snapshot_path, data)
+            save_record(job, record)
+        if record["state"] != "prepared":
+            return print_launch(record)
+        # A previous preflight may have failed before Orca was available on PATH.
+        record.update(orca_executable=orca_path, orca_user_data_path=user_data_path)
+        if executable:
+            args.orca = orca_path
+        try:
+            selector, worktree_id, identity = resolve_workspace(args, args.worktree, record["cwd"])
+        except BridgeError as exc:
+            record["error"] = str(exc)
+            save_record(job, record)
+            return print_launch(record)
+        record.update(resolved_worktree=selector, worktree_id=worktree_id, orca_runtime_id=identity)
+        record.pop("error", None)
+        wt_path = extract_worktree_path(selector) or extract_worktree_path(args.worktree)
+        preflight_warnings(args, request["agent"], wt_path)
+        return send_launch(args, job, record)
+
+
+def xdg_runtime_hint():
+    if not os.environ.get("XDG_RUNTIME_DIR"):
+        return " XDG_RUNTIME_DIR is unset; set XDG_RUNTIME_DIR to the supervisor's runtime directory."
+    return ""
+
+
+def run_action(args):
+    if args.command == "show" and args.launch is not None:
+        job = args.state_dir / require_match(ID, args.launch, "stable launch ID")
+        if not (job / "launch.json").is_file():
+            raise BridgeError("No launch record for that ID.")
+        return print_launch(load_record(job))
+    if args.command == "list":
+        body, problem = so(args, "runs", "list", *(["--all"] if args.all else []))
+        if problem or not isinstance(body, list):
+            raise BridgeError(f"Could not list superorchestrator Runs ({problem or 'invalid_receipt'}).{xdg_runtime_hint()}")
+        emit(body)
+        return 0
+    run = require_match(RUN_ID, args.run, "full superorchestrator Run ID")
+    verb = "cancel" if args.command == "stop" else "show"
+    body, problem = so(args, "runs", verb, run)
+    receipt_key = "run" if args.command == "stop" else "run_id"
+    if problem or obj(body).get(receipt_key) != run or (args.command == "stop" and body.get("ok") is not True):
+        raise BridgeError(f"superorchestrator runs {verb} failed ({problem or 'unexpected_run_receipt'}).{xdg_runtime_hint()}")
+    if args.command == "read":
+        body = {key: body[key] for key in ("run_id", "state", "result", "recent_events") if key in body}
+    emit(body)
+    return 1 if args.command == "stop" and body.get("state") != "cancelled" else 0
+
+
+def profile_entry(path):
+    data = path.read_bytes()
+    config = tomllib.loads(data.decode()) if path.suffix == ".toml" else json.loads(data)
+    return obj(obj(config).get("mcp_servers", obj(config).get("mcpServers"))).get("superorchestrator")
+
+
+def profile_uses_mcp(entry, executable):
+    command, argv = entry.get("command"), entry.get("args")
+    if (entry.get("enabled", True) is not True or entry.get("disabled", False) is not False or
+            not isinstance(command, str) or not isinstance(argv, list) or argv[:1] != ["mcp"] or
+            not all(isinstance(arg, str) and arg and "\0" not in arg for arg in argv)):
+        return False
+    configured, selected = shutil.which(command), shutil.which(executable)
+    try:
+        if not configured or not selected or not os.path.samefile(configured, selected):
+            return False
+    except OSError:
+        return False
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
+    parser.add_argument("--config-dir")
+    parser.add_argument("--client")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("-y", "--yes", action="store_true")
+    try:
+        _, remaining = parser.parse_known_args(argv[1:])
+    except argparse.ArgumentError:
+        return False
+    return not remaining
+
+
+def claude_config_path():
+    claude_dir = os.environ.get("CLAUDE_CONFIG_DIR")
+    return Path(claude_dir) / ".claude.json" if claude_dir else Path.home() / ".claude.json"
+
+
+def codex_home_path():
+    codex_home = os.environ.get("CODEX_HOME")
+    return Path(codex_home) if codex_home else Path.home() / ".codex"
+
+
+def extract_worktree_path(selector):
+    if not isinstance(selector, str) or not selector:
+        return None
+    if selector.startswith("path:"):
+        return selector[5:]
+    if selector.startswith("id:") and "::/" in selector:
+        return "/" + selector.split("::/", 1)[1]
+    if selector.startswith("folder:") and selector[7:].startswith("/"):
+        return selector[7:]
+    if selector.startswith("/"):
+        return selector
+    return None
+
+
+def path_candidates(worktree_path):
+    seen, candidates = set(), []
+    raw = Path(os.path.normpath(worktree_path))
+    bases = [raw]
+    try:
+        resolved = raw.resolve()
+    except OSError:
+        resolved = raw
+    if resolved != raw:
+        bases.append(resolved)
+    for base in bases:
+        for p in (base, *base.parents):
+            s = str(p)
+            if s not in seen:
+                seen.add(s)
+                candidates.append(s)
+    return candidates
+
+
+def check_claude_trust(worktree_path):
+    cfg = claude_config_path()
+    try:
+        data = obj(json.loads(cfg.read_bytes()))
+    except (OSError, ValueError):
+        return False, {
+            "path": worktree_path,
+            "config": str(cfg),
+            "warning": "Claude workspace is not trusted (missing or unreadable .claude.json). Project hooks, MCP servers from .mcp.json and settings are skipped/prompt, so coordinator may stall on a dialog.",
+        }
+    projects = obj(data.get("projects"))
+    for candidate in path_candidates(worktree_path):
+        if obj(projects.get(candidate)).get("hasTrustDialogAccepted") is True:
+            return True, {"path": worktree_path, "matched_path": candidate, "config": str(cfg)}
+    return False, {
+        "path": worktree_path,
+        "config": str(cfg),
+        "warning": "Claude workspace is not trusted (hasTrustDialogAccepted not true). Project hooks, MCP servers from .mcp.json and settings are skipped/prompt, so coordinator may stall on a dialog.",
+    }
+
+
+def check_codex_trust(worktree_path):
+    cfg = codex_home_path() / "config.toml"
+    try:
+        config = obj(tomllib.loads(cfg.read_bytes().decode()))
+    except (OSError, ValueError, UnicodeDecodeError):
+        config = {}
+    projects = obj(config.get("projects"))
+    project_trusted, matched_project = False, None
+    for candidate in path_candidates(worktree_path):
+        entry = obj(projects.get(candidate))
+        if "trust_level" in entry:
+            matched_project = candidate
+            project_trusted = entry.get("trust_level") == "trusted"
+            break
+    warnings = []
+    if not project_trusted:
+        warnings.append(f"Codex project {worktree_path} is not trusted in {cfg} ([projects.\"{worktree_path}\"] trust_level = \"trusted\"); coordinator may prompt or skip project settings.")
+    hooks_file = Path(worktree_path) / ".codex" / "hooks.json"
+    untrusted_hooks = []
+    if hooks_file.exists() or hooks_file.is_symlink():
+        try:
+            hooks_data = obj(json.loads(hooks_file.read_bytes()))
+        except (OSError, ValueError):
+            untrusted_hooks.append("<unreadable .codex/hooks.json>")
+        else:
+            hooks_state = obj(obj(config.get("hooks")).get("state"))
+            hp_candidates = [str(Path(os.path.normpath(hooks_file)))]
+            try:
+                resolved_hp = str(hooks_file.resolve())
+                if resolved_hp not in hp_candidates:
+                    hp_candidates.append(resolved_hp)
+            except OSError:
+                pass
+            for event, groups in obj(hooks_data.get("hooks")).items():
+                if not isinstance(groups, list):
+                    continue
+                for i, group in enumerate(groups):
+                    hook_list = obj(group).get("hooks")
+                    if not isinstance(hook_list, list):
+                        continue
+                    for j, _hook in enumerate(hook_list):
+                        trusted = False
+                        for hp in hp_candidates:
+                            entry = obj(hooks_state.get(f"{hp}:{event}:{i}:{j}"))
+                            th = entry.get("trusted_hash")
+                            if isinstance(th, str) and th.strip() and entry.get("status") not in ("untrusted", "rejected"):
+                                trusted = True
+                                break
+                        if not trusted:
+                            untrusted_hooks.append(f"{event}:{i}:{j}")
+    if untrusted_hooks:
+        warnings.append(f"Codex project hooks in {hooks_file} are untrusted or modified ({', '.join(untrusted_hooks)}); hooks will not run or will prompt.")
+    ok = project_trusted and not untrusted_hooks
+    detail = {"path": worktree_path, "config": str(cfg), "project_trusted": project_trusted,
+              "matched_project": matched_project, "untrusted_hooks": untrusted_hooks}
+    if warnings:
+        detail["warnings"] = warnings
+    return ok, detail
+
+
+def check_mcp_registration(agent, executable, worktree_path=None):
+    checked = []
+    if agent == "claude":
+        candidates = [claude_config_path()]
+        if worktree_path:
+            candidates.append(Path(worktree_path) / ".mcp.json")
+    else:
+        candidates = [codex_home_path() / "config.toml"]
+    for path in candidates:
+        checked.append(str(path))
+        try:
+            entry = obj(profile_entry(path))
+        except (OSError, ValueError):
+            entry = {}
+        if profile_uses_mcp(entry, executable):
+            return True, {"matched": str(path), "checked": checked}
+    return False, {"checked": checked}
+
+
+def preflight_warnings(args, agent, worktree_path):
+    if not os.environ.get("XDG_RUNTIME_DIR"):
+        print("so-orca: warning: XDG_RUNTIME_DIR is unset; superorchestrator supervisor may be unreachable.", file=sys.stderr)
+    if worktree_path:
+        if agent == "claude":
+            ok, detail = check_claude_trust(worktree_path)
+            if not ok:
+                print(f"so-orca: warning: {detail['warning']}", file=sys.stderr)
+        elif agent == "codex":
+            ok, detail = check_codex_trust(worktree_path)
+            for warning in detail.get("warnings", []):
+                print(f"so-orca: warning: {warning}", file=sys.stderr)
+    if agent in ("claude", "codex"):
+        mcp_ok, mcp_detail = check_mcp_registration(agent, args.superorchestrator, worktree_path)
+        if not mcp_ok:
+            print(f"so-orca: warning: superorchestrator MCP server not registered for {agent} ({', '.join(mcp_detail['checked'])}). Coordinator may not be able to delegate.", file=sys.stderr)
+
+
+def doctor(args):
+    checks = []
+
+    def check(name, passed, detail):
+        checks.append({"check": name, "ok": bool(passed), "detail": detail})
+
+    body, problem = orca(args, "status")
+    result = orca_result(body)
+    runtime = obj(result.get("runtime"))
+    check("orca", not problem and ready_local_runtime(result),
+          {"version": runtime.get("appVersion"), "error": error_code(body) or problem,
+           "guidance": "Use a reachable local Orca runtime."})
+    status, problem = so(args, "status")
+    supervisor = obj(obj(status).get("supervisor"))
+    sup_detail = "Check `superorchestrator --json status` for supervisor reachability and a stale build."
+    if not os.environ.get("XDG_RUNTIME_DIR"):
+        sup_detail += " XDG_RUNTIME_DIR is unset; supervisor socket may be unreachable."
+    check("superorchestrator", not problem and supervisor.get("pid") and supervisor.get("stale") is False, sup_detail)
+    accounts = obj(status).get("accounts")
+    signed = [a for a in accounts if obj(a).get("signed_in") == "yes" and a.get("enabled") is True] if isinstance(accounts, list) else []
+    check("signed_accounts", {"codex", "agy"} <= {a.get("harness") for a in signed},
+          {"enabled_signed_in": [a.get("name") for a in signed],
+           "guidance": "Enable an already signed-in Codex and Antigravity account in superorchestrator."})
+    levels, problem = so(args, "levels", "list")
+    rows = obj(levels).get("levels")
+    choices = []
+    if isinstance(rows, list):
+        for row in rows:
+            models = obj(row).get("models")
+            if isinstance(models, list):
+                choices.extend(model for model in models if obj(model).get("state") == "on")
+    old = [m.get("ref") or m["model"] for m in choices
+           if re.search(r"(?:^|[/:])gpt-6\.1(?:$|[-.:/])", str(m.get("model", "")), re.IGNORECASE)]
+    codex_62 = any(m.get("harness") == "codex" and re.search(r"(?:^|[/:])gpt-6\.2(?:$|[-.:/])", str(m.get("model", "")), re.IGNORECASE)
+                   for m in choices)
+    check("configured_routes", not problem and codex_62 and not old,
+          {"active_gpt_6_1": old, "active_refs": sorted({m["ref"] for m in choices if isinstance(m.get("ref"), str)}),
+           "guidance": "Inspect `superorchestrator --json levels list` for active GPT-6.2 and GPT-6.1 choices."})
+    explicit_profile = args.profile_config
+    profile_config = explicit_profile or (claude_config_path() if args.agent == "claude" else codex_home_path() / "config.toml")
+    wt_path = (extract_worktree_path(args.worktree) or args.worktree) if args.worktree else os.getcwd()
+    try:
+        entry = obj(profile_entry(profile_config))
+    except (OSError, ValueError):
+        entry = {}
+    mcp_ok = profile_uses_mcp(entry, args.superorchestrator)
+    mcp_detail = {"file": str(profile_config), "guidance": "Register the helper's superorchestrator executable directly with mcp as its first argument."}
+    if not mcp_ok and explicit_profile is None and args.agent == "claude" and args.worktree:
+        mcp_ok, reg_detail = check_mcp_registration("claude", args.superorchestrator, wt_path)
+        mcp_detail["checked"] = reg_detail["checked"]
+    check("profile_mcp", mcp_ok, mcp_detail)
+    advisory = args.worktree is None
+    if args.agent in (None, "claude"):
+        c_ok, c_detail = check_claude_trust(wt_path)
+        if advisory and not c_ok:
+            c_detail["advisory"] = True
+        check("claude_trust", True if advisory else c_ok, c_detail)
+    if args.agent in (None, "codex"):
+        x_ok, x_detail = check_codex_trust(wt_path)
+        if advisory and not x_ok:
+            x_detail["advisory"] = True
+        check("codex_trust", True if advisory else x_ok, x_detail)
+    emit({"ok": all(row["ok"] for row in checks), "checks": checks})
+    return 0 if all(row["ok"] for row in checks) else 1
+
+
+def parser():
+    root = argparse.ArgumentParser(description=__doc__)
+    root.add_argument("--orca", default="orca", help="Orca CLI executable")
+    root.add_argument("--superorchestrator", default="superorchestrator", help="superorchestrator CLI executable")
+    root.add_argument("--so-config-dir", type=Path, help="superorchestrator config directory for native CLI reads and stop")
+    state_home = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    root.add_argument("--state-dir", type=Path, default=state_home / "so-orca", help="private coordinator launch records")
+    commands = root.add_subparsers(dest="command", required=True)
+    start = commands.add_parser("launch", help="launch an Orca coordinator in an existing local workspace")
+    start.add_argument("--id", required=True, help="stable ID for this request")
+    start.add_argument("--worktree", help="exact existing local workspace selector")
+    start.add_argument("--spec-file", type=Path, help="UTF-8 task spec file")
+    start.add_argument("--agent", help="Orca agent (default codex)")
+    start.add_argument("--model", help="provider model (default gpt-6.2-sol for Codex)")
+    start.add_argument("--effort", help="provider effort (default medium for the default Codex model)")
+    start.add_argument("--surface", choices=("chat", "terminal"), help="Orca surface (default chat)")
+    start.add_argument("--retry-launch", metavar="OPERATION_ID", help="explicitly replay this launch's stored request")
+    show = commands.add_parser("show", help="show a native Run or a local coordinator launch receipt")
+    target = show.add_mutually_exclusive_group(required=True)
+    target.add_argument("--run", help="full superorchestrator Run ID")
+    target.add_argument("--launch", help="stable coordinator launch ID")
+    for verb, help_text in (("read", "read a native Run result and recent events"), ("stop", "cancel a native Run and its subtree")):
+        commands.add_parser(verb, help=help_text).add_argument("--run", required=True, help="full superorchestrator Run ID")
+    commands.add_parser("list", help="list native superorchestrator Runs").add_argument("--all", action="store_true")
+    health = commands.add_parser("doctor", help="check the local runtime, routing, accounts, workspace trust and coordinator MCP profile")
+    health.add_argument("--profile-config", type=Path, default=None,
+                        help="coordinator's Codex TOML or Claude/Antigravity JSON MCP configuration")
+    health.add_argument("--worktree", help="worktree path or selector to check Claude/Codex trust and hooks")
+    health.add_argument("--agent", choices=("codex", "claude"), help="coordinator agent to check")
+    return root
+
+
+def main():
+    os.umask(0o077)
+    args = parser().parse_args()
+    try:
+        if args.command == "launch":
+            return launch(args)
+        if args.command == "doctor":
+            return doctor(args)
+        return run_action(args)
+    except (BridgeError, OSError, ValueError) as exc:
+        print(f"so-orca: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("so-orca: interrupted. Inspect the launch receipt before repeating a request.", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())
