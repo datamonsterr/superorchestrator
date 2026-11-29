@@ -56,3 +56,17 @@ examples across the Rust workspace for this task.
 
 Review: implementer at review gate, independent spec review then quality review,
 merge into feature branch, and final branch review before live installation.
+
+## Task 1 final revision — native MCP from an Orca coordinator
+
+This revision supersedes Task 1's external-terminal launcher, separate account-cap store and plugin alternatives. Orca hosts the coordinator chat or terminal. The coordinator calls existing superorchestrator MCP tools. Superorchestrator owns delegated Runs, their signed-in account selection, concurrency, cancellation, reviews and results. The user does not require a separate Orca tab for each delegate.
+
+Orca 1.4.282 records a pre-created terminal attached with `worker-start --terminal` as external custody. Its guarded stop cannot close that process. The running headless host also reports that the Orca plugin service is unavailable. Neither approach meets the lifecycle requirement on this host. Native MCP already provides the required lifecycle.
+
+### Deliverables and acceptance
+
+- Add the optional Python 3.11+ stdlib `so-orca` helper, global skill, scoped installer and integration guide under `integrations/orca/`. Launch a coordinator in an exact local workspace via `orca agent launch`. Preserve a private spec snapshot and stable launch receipt, reject changed requests, and replay only an explicitly supplied Orca operation ID from that receipt.
+- Provide `show`, `read`, `stop` and `list` for native superorchestrator Runs and a read-only `doctor` for Orca reachability, native signed accounts, active routing choices and the coordinator's registered MCP profile. Document sharing the explicit superorchestrator configuration path and runtime endpoint for isolated provider homes.
+- Verify with `python3 -m unittest discover -s integrations/orca/tests -v`, command help, syntax checks, and `cargo test --workspace`. Review the feature branch before installing. The main session handles live host validation and user installation.
+
+The main session verified Codex GPT-6.2 in Orca delegating to Antigravity Gemini 4 Hydrogen Low on `agy-3` (Run `01a228ba-88b2-765a-a19d-e39ba93f6e0c`), two concurrent delegates on `agy-4` and `agy-2` with exact cancellation of one while the other completed, and Orca Claude delegating to `codex-worker` with GPT-6.2 (Run `01a228bc-b47d-77d5-9845-51c5f2896dc2`). The isolated Antigravity coordinator also reached the shared MCP endpoint. No Orca lifecycle plugin, account launcher edits, Quick Commands or native driver changes are part of this delivery.
