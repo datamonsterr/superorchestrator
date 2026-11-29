@@ -498,6 +498,16 @@ pub struct Router {
     pub levels: Vec<Level>,
 }
 
+impl Router {
+    /// Whether the decider should be asked for the task family: some level lists models
+    /// for at least one family.
+    pub fn asks_task_family(&self) -> bool {
+        self.levels
+            .iter()
+            .any(|l| l.families.values().any(|m| !m.is_empty()))
+    }
+}
+
 impl Default for Router {
     fn default() -> Self {
         Self {
@@ -1188,6 +1198,17 @@ mod tests {
             TaskFamily::UiDesign
         );
         assert!("unknown".parse::<TaskFamily>().is_err());
+    }
+
+    #[test]
+    fn asks_task_family_only_when_a_family_lists_models() {
+        let mut r = Router::default();
+        assert!(!r.asks_task_family());
+        r.levels[0].families.insert(TaskFamily::Debugging, vec![]);
+        assert!(!r.asks_task_family());
+        let c: Choice = "codex/gpt-6.1-sol/high".parse().unwrap();
+        r.levels[1].families.insert(TaskFamily::Debugging, vec![c]);
+        assert!(r.asks_task_family());
     }
 
     #[test]

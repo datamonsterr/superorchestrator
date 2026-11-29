@@ -2,7 +2,7 @@
 //! The API key is never logged, printed or placed in an error message.
 //!
 //! The decider rates the complexity of the task against fixed anchors (a `score` question).
-//! `state` carries only the task text (capped at `DECIDER_TASK_CHARS`, head and tail kept) and the
+//! `state` carries only the task text (over `DECIDER_TASK_CHARS` it keeps the first 6000 and last 2000 characters) and the
 //! agent profile name. The routing instruction travels once, as `questions.complexity.instructions`.
 //! The `task_family` question is sent only when a level configures `families`.
 //! Privacy: choices, account names, quota, credentials and tokens are never sent.
@@ -70,7 +70,8 @@ pub fn resolve_key(cfg: &Jev, env: EnvFn) -> Option<String> {
         .filter(|k| !k.is_empty())
 }
 
-/// Most task characters sent to the decider; longer text keeps its head and tail.
+/// Task text over this many characters keeps its first 6000 and last 2000 characters, with an
+/// omission marker between.
 pub const DECIDER_TASK_CHARS: usize = 8000;
 const DECIDER_TASK_HEAD: usize = 6000;
 const DECIDER_TASK_TAIL: usize = 2000;
@@ -926,6 +927,23 @@ mod tests {
         let t = "ệ".repeat(DECIDER_TASK_CHARS);
         assert!(matches!(decider_task(&t), Cow::Borrowed(_)));
         assert_eq!(decider_task(&t), t);
+    }
+
+    #[test]
+    fn decider_task_just_over_the_cap_omits_one_char() {
+        let t: String = (0..=DECIDER_TASK_CHARS)
+            .map(|i| if i % 2 == 0 { 'ạ' } else { 'b' })
+            .collect();
+        assert_eq!(t.chars().count(), 8001);
+        let out = decider_task(&t);
+        assert!(matches!(out, Cow::Owned(_)));
+        let chars: Vec<char> = t.chars().collect();
+        let head: String = chars[..6000].iter().collect();
+        let tail: String = chars[8001 - 2000..].iter().collect();
+        assert_eq!(
+            out,
+            format!("{head}\n[... 1 characters omitted ...]\n{tail}")
+        );
     }
 
     #[test]

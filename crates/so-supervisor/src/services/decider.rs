@@ -478,11 +478,7 @@ pub async fn test_decider(
             task: &prompt,
             routing_instruction: &config.router.instruction,
             agent: "worker",
-            ask_task_family: config
-                .router
-                .levels
-                .iter()
-                .any(|l| l.families.values().any(|m| !m.is_empty())),
+            ask_task_family: config.router.asks_task_family(),
         };
         jev::decide(
             http,
