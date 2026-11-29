@@ -33,6 +33,9 @@ def reply(result):
 if Path(sys.argv[0]).name == "orca":
     assert args[-3:] == ["--environment", "local", "--json"]
     if args[:2] == ["worktree", "show"]:
+        if settings.get("worktree_error"):
+            print(json.dumps({"ok": False, "error": {"code": settings["worktree_error"]}}))
+            sys.exit(1)
         if settings.get("edit_during_preflight"):
             (root / "task notes.md").write_text("workspace changed the input")
         reply({"worktree": {"id": settings["worktree"], "hostId": settings.get("host", "local"),
@@ -62,13 +65,15 @@ if Path(sys.argv[0]).name == "orca":
         sys.exit(2)
 else:
     assert args.pop(0) == "--json"
+    if settings.get("so_fail"):
+        sys.exit(1)
     if args[:2] == ["runs", "show"]:
         print(json.dumps({"run_id": settings.get("different_run", args[2]), "state": "succeeded", "result": "done",
                           "recent_events": [{"type": "finish"}], "account": "agy-2"}))
     elif args[:2] == ["runs", "cancel"]:
         print(json.dumps({"ok": True, "run": args[2], "state": settings.get("cancel_result", "cancelled")}))
     elif args[:2] == ["runs", "list"]:
-        print(json.dumps([{"id": settings["run"], "state": "running"}]))
+        print(json.dumps(settings.get("runs_list", [{"id": settings["run"], "state": "running"}])))
     elif args == ["status"]:
         print(json.dumps({"supervisor": {"pid": 42, "stale": False}, "accounts": [
             {"name": "codex-worker", "harness": "codex", "signed_in": "yes", "enabled": True},
@@ -104,8 +109,8 @@ class BridgeTests(unittest.TestCase):
         self.settings()
 
     def settings(self, **changes):
-        (self.root / "settings.json").write_text(json.dumps(dict(
-            {"runtime": RUNTIME, **changes}, run=RUN, op=OP, worktree=WORKTREE)))
+        (self.root / "settings.json").write_text(json.dumps(
+            {"runtime": RUNTIME, "run": RUN, "op": OP, "worktree": WORKTREE, **changes}))
 
     def call(self, *args):
         return subprocess.run([*self.command, *args], cwd=self.root, env=self.env,
@@ -379,6 +384,173 @@ class BridgeTests(unittest.TestCase):
                 self.assertFalse(bin_dir.exists())
                 self.assertEqual(list(unrelated.iterdir()), [])
                 skill_dir.unlink()
+
+    def _isolated_env(self, *, xdg_runtime_dir="/run/user/1000"):
+        home = self.root / "home"
+        codex_home = self.root / "codex-home"
+        claude_dir = self.root / "claude-config"
+        for d in (home, codex_home, claude_dir):
+            d.mkdir(exist_ok=True)
+        self.env["HOME"] = str(home)
+        self.env["CODEX_HOME"] = str(codex_home)
+        self.env["CLAUDE_CONFIG_DIR"] = str(claude_dir)
+        if xdg_runtime_dir is None:
+            self.env.pop("XDG_RUNTIME_DIR", None)
+        else:
+            self.env["XDG_RUNTIME_DIR"] = xdg_runtime_dir
+        return home, codex_home, claude_dir
+
+    def test_claude_trust_and_mcp_in_doctor_and_launch_preflight(self):
+        _, _, claude_dir = self._isolated_env()
+        parent = self.root / "repos"
+        ws = parent / "proj"
+        ws.mkdir(parents=True)
+        self.settings(worktree=f"repo::{ws}")
+        claude_json = claude_dir / ".claude.json"
+        mcp_entry = {"command": str(self.root / "superorchestrator"), "args": ["mcp"]}
+
+        # Untrusted + missing MCP: doctor fails, launch warns on stderr but succeeds
+        claude_json.write_text(json.dumps({"projects": {str(ws): {"hasTrustDialogAccepted": False}}}))
+        doc = self.call("doctor", "--agent", "claude", "--worktree", f"path:{ws}")
+        self.assertNotEqual(doc.returncode, 0)
+        checks = {row["check"]: row for row in json.loads(doc.stdout)["checks"]}
+        self.assertFalse(checks["claude_trust"]["ok"])
+        self.assertFalse(checks["profile_mcp"]["ok"])
+
+        launch_warn = self.call("launch", "--id", "claude-warn", "--agent", "claude",
+                                "--worktree", f"path:{ws}", "--spec-file", str(self.spec))
+        self.assertEqual(launch_warn.returncode, 0, launch_warn.stdout + launch_warn.stderr)
+        self.assertIn("not trusted", launch_warn.stderr)
+        self.assertIn("MCP server not registered", launch_warn.stderr)
+        argv = self.launches()[-1]["args"]
+        self.assertEqual(argv[:6], ["agent", "launch", "--agent", "claude", "--worktree", f"id:repo::{ws}"])
+        self.assertNotIn("--model", argv)
+        self.assertNotIn("--effort", argv)
+
+        # Parent path trusted + .mcp.json in worktree: doctor passes, launch has no warnings
+        claude_json.write_text(json.dumps({"projects": {str(parent): {"hasTrustDialogAccepted": True}}}))
+        (ws / ".mcp.json").write_text(json.dumps({"mcpServers": {"superorchestrator": mcp_entry}}))
+        doc_ok = self.call("doctor", "--agent", "claude", "--worktree", f"path:{ws}")
+        self.assertEqual(doc_ok.returncode, 0, doc_ok.stdout + doc_ok.stderr)
+        launch_ok = self.call("launch", "--id", "claude-ok", "--agent", "claude",
+                              "--worktree", f"path:{ws}", "--spec-file", str(self.spec))
+        self.assertEqual(launch_ok.returncode, 0, launch_ok.stdout + launch_ok.stderr)
+        self.assertEqual(launch_ok.stderr, "")
+
+    def test_codex_project_and_hooks_trust_and_mcp_in_doctor_and_launch_preflight(self):
+        _, codex_home, _ = self._isolated_env()
+        ws = self.root / "codex-ws"
+        (ws / ".codex").mkdir(parents=True)
+        hooks_file = ws / ".codex" / "hooks.json"
+        hooks_file.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+            {"type": "command", "command": "echo hi"}]}]}}))
+        self.settings(worktree=f"repo::{ws}")
+        cfg = codex_home / "config.toml"
+        so_bin = str(self.root / "superorchestrator")
+
+        # Untrusted project and missing hooks.state
+        cfg.write_text(f'[mcp_servers.superorchestrator]\ncommand = "{so_bin}"\nargs = ["mcp"]\n')
+        doc = self.call("doctor", "--agent", "codex", "--worktree", f"path:{ws}")
+        self.assertNotEqual(doc.returncode, 0)
+        checks = {row["check"]: row for row in json.loads(doc.stdout)["checks"]}
+        self.assertFalse(checks["codex_trust"]["ok"])
+        self.assertFalse(checks["codex_trust"]["detail"]["project_trusted"])
+        self.assertEqual(checks["codex_trust"]["detail"]["untrusted_hooks"], ["PreToolUse:0:0"])
+
+        launch_warn = self.call("launch", "--id", "codex-warn", "--worktree", f"path:{ws}",
+                                "--spec-file", str(self.spec))
+        self.assertEqual(launch_warn.returncode, 0, launch_warn.stdout + launch_warn.stderr)
+        self.assertIn("not trusted", launch_warn.stderr)
+        self.assertIn("hooks will not run or will prompt", launch_warn.stderr)
+
+        # Trusted project + trusted hook hash -> passes cleanly
+        cfg.write_text(
+            f'[mcp_servers.superorchestrator]\ncommand = "{so_bin}"\nargs = ["mcp"]\n\n'
+            f'[projects."{ws}"]\ntrust_level = "trusted"\n\n'
+            f'[hooks.state."{hooks_file}:PreToolUse:0:0"]\ntrusted_hash = "abc123"\n'
+        )
+        doc_ok = self.call("doctor", "--agent", "codex", "--worktree", f"path:{ws}")
+        self.assertEqual(doc_ok.returncode, 0, doc_ok.stdout + doc_ok.stderr)
+        launch_ok = self.call("launch", "--id", "codex-ok", "--worktree", f"path:{ws}",
+                              "--spec-file", str(self.spec))
+        self.assertEqual(launch_ok.returncode, 0, launch_ok.stdout + launch_ok.stderr)
+        self.assertEqual(launch_ok.stderr, "")
+
+        # Modified hooks.json adding a second hook -> warns again
+        hooks_file.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+            {"type": "command", "command": "echo hi"},
+            {"type": "command", "command": "echo new"}]}]}}))
+        doc_mod = self.call("doctor", "--agent", "codex", "--worktree", f"path:{ws}")
+        self.assertNotEqual(doc_mod.returncode, 0)
+        checks_mod = {row["check"]: row for row in json.loads(doc_mod.stdout)["checks"]}
+        self.assertEqual(checks_mod["codex_trust"]["detail"]["untrusted_hooks"], ["PreToolUse:0:1"])
+
+    def test_orca_edge_cases_give_distinct_actionable_errors(self):
+        self._isolated_env(xdg_runtime_dir=None)
+        # Missing --worktree / missing --spec-file
+        res = self.call("launch", "--id", "e1", "--spec-file", str(self.spec))
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("--worktree", res.stderr)
+
+        res = self.call("launch", "--id", "e2", "--worktree", "path:/tmp")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("--spec-file", res.stderr)
+
+        # Spec file missing, too large, non-UTF-8
+        missing_spec = self.root / "missing.md"
+        res = self.call("launch", "--id", "e3", "--worktree", "path:/tmp", "--spec-file", str(missing_spec))
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("does not exist", res.stderr)
+
+        big_spec = self.root / "big.md"
+        big_spec.write_bytes(b"a" * (80 * 1024 + 1))
+        res = self.call("launch", "--id", "e4", "--worktree", "path:/tmp", "--spec-file", str(big_spec))
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("exceeds", res.stderr)
+
+        bad_utf8 = self.root / "bad.md"
+        bad_utf8.write_bytes(b"\xff\xfe\xfd")
+        res = self.call("launch", "--id", "e5", "--worktree", "path:/tmp", "--spec-file", str(bad_utf8))
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("UTF-8", res.stderr)
+
+        # Ambiguous worktree selector & Orca not running
+        self.settings(worktree_error="ambiguous_worktree")
+        res = self.call(*self.launch_args("e6"))
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("ambiguous", json.loads(res.stdout)["error"])
+
+        self.settings(worktree_error="runtime_unavailable")
+        res = self.call(*self.launch_args("e7"))
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("not running", json.loads(res.stdout)["error"])
+
+        # Supervisor unreachable with XDG_RUNTIME_DIR unset
+        self.settings(so_fail=True)
+        res = self.call("list")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("XDG_RUNTIME_DIR", res.stderr)
+
+    def test_multi_agent_list_and_single_stop(self):
+        run2 = "01a228ba-88b2-765a-a19d-e39ba93f6e0d"
+        run3 = "01a228ba-88b2-765a-a19d-e39ba93f6e0e"
+        runs = [
+            {"id": RUN, "state": "running", "account": "codex-worker", "harness": "codex"},
+            {"id": run2, "state": "running", "account": "agy-1", "harness": "agy"},
+            {"id": run3, "state": "running", "account": "claude-1", "harness": "claude"},
+        ]
+        self.settings(runs_list=runs)
+        listed = self.call("list")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        items = json.loads(listed.stdout)
+        self.assertEqual([r["id"] for r in items], [RUN, run2, run3])
+        self.assertEqual([r["account"] for r in items], ["codex-worker", "agy-1", "claude-1"])
+
+        stopped = self.call("stop", "--run", run2)
+        self.assertEqual(stopped.returncode, 0, stopped.stderr)
+        self.assertEqual(json.loads(stopped.stdout)["run"], run2)
+        cancel_calls = [c["args"] for c in self.calls() if c["args"][:3] == ["--json", "runs", "cancel"]]
+        self.assertEqual(cancel_calls, [["--json", "runs", "cancel", run2]])
 
 
 if __name__ == "__main__":

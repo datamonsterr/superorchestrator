@@ -21,10 +21,17 @@ The installer adds `~/.local/bin/so-orca` and `~/.agents/skills/so-orca/SKILL.md
 
 ## Check the coordinator profile
 
+## First run checklist
+
+1. **Workspace trust**: Codex `[projects."<path>"] trust_level = "trusted"` in `~/.codex/config.toml` (`$CODEX_HOME`); Claude `hasTrustDialogAccepted: true` in `~/.claude.json` (`$CLAUDE_CONFIG_DIR`). Untrusted workspaces skip project hooks/`.mcp.json` or stall on dialogs.
+2. **Codex hooks trust**: Trust `.codex/hooks.json` entries via `[hooks.state."<hooks.json>:<event>:i:j"]` `trusted_hash` in `config.toml`; untrusted/modified hooks will not run or will prompt.
+3. **MCP registration**: Register `superorchestrator mcp` in Codex `[mcp_servers.superorchestrator]` or Claude `mcpServers` (`~/.claude.json` or `<worktree>/.mcp.json`).
+4. **Doctor**: Run `so-orca doctor --worktree path:/path/to/repo` (add `--agent claude` for Claude, or `--profile-config <path>`).
+
 The **coordinator's** Codex, Claude, or Antigravity configuration must register the existing `superorchestrator mcp` command. Check the actual profile used by Orca, which might differ from the surrounding shell. For Codex, use the profile's `config.toml`. For Claude or Antigravity, use its JSON file with the `mcpServers` entry.
 
 ```sh
-so-orca doctor --profile-config /path/to/coordinator/config.toml
+so-orca doctor --worktree path:/path/to/repo --profile-config /path/to/coordinator/config.toml
 ```
 
 `doctor` checks the local Orca runtime, superorchestrator supervisor, enabled signed-in Codex and Antigravity accounts, active configured route choices, and the profile's MCP entry. It checks for an active Codex GPT-6.2 route and reports active GPT-6.1 routes under any harness. It expects the profile to invoke the same superorchestrator executable as the helper, with `mcp` as the first argument. A completed inference via the coordinator's MCP tools verifies the end-to-end path.

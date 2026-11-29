@@ -175,20 +175,30 @@ def print_launch(record):
 
 
 def spec_bytes(path):
+    if not path.exists():
+        raise BridgeError(f"The task spec file does not exist: {path}")
     if not path.is_file():
-        raise BridgeError("The task spec must be a readable regular file.")
+        raise BridgeError(f"The task spec must be a readable regular file: {path}")
     with path.open("rb") as source:
         data = source.read(MAX_SPEC_BYTES + 1)
     if len(data) > MAX_SPEC_BYTES:
-        raise BridgeError(f"The task spec may contain at most {MAX_SPEC_BYTES} bytes.")
-    if b"\0" in data or not data.decode("utf-8").strip():
-        raise BridgeError("The task spec must contain nonempty UTF-8 text without NULs.")
+        raise BridgeError(f"The task spec exceeds the {MAX_SPEC_BYTES} byte limit.")
+    if b"\0" in data:
+        raise BridgeError("The task spec must not contain NUL bytes.")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise BridgeError(f"The task spec must be valid UTF-8 text: {exc}") from exc
+    if not text.strip():
+        raise BridgeError("The task spec must contain nonempty UTF-8 text.")
     return data
 
 
 def launch_arguments(args):
-    if not args.worktree or args.spec_file is None:
-        raise BridgeError("A fresh launch requires --worktree and --spec-file.")
+    if not args.worktree:
+        raise BridgeError("A fresh launch requires --worktree with an exact local workspace selector.")
+    if args.spec_file is None:
+        raise BridgeError("A fresh launch requires --spec-file.")
     if not re.fullmatch(r"(?:identity:.+|id:.+::/.+|folder:.+|path:/.*)", args.worktree):
         raise BridgeError("Use an exact identity:, id:, folder: or absolute path: workspace selector.")
     agent = args.agent or "codex"
@@ -210,12 +220,23 @@ def runtime_id(body):
 
 def resolve_workspace(args, selector, cwd):
     body, problem = orca(args, "worktree", "show", "--worktree", selector, cwd=cwd)
+    if problem == "could_not_execute":
+        raise BridgeError("Orca CLI could not be executed. Ensure 'orca' is installed and on PATH.")
+    if problem == "timeout":
+        raise BridgeError("Orca CLI timed out; check that the local Orca runtime is running.")
+    code = error_code(body)
+    if code in {"runtime_unavailable", "orca_not_running", "not_running", "offline", "daemon_not_running", "ipc_unavailable"}:
+        raise BridgeError(f"Local Orca runtime is not running or unreachable ({code}). Start Orca and retry.")
+    if code in {"ambiguous_worktree", "multiple_matches", "ambiguous"}:
+        raise BridgeError(f"Worktree selector '{selector}' is ambiguous ({code}); use an exact id: or path: selector.")
+    if code in {"not_found", "worktree_not_found"}:
+        raise BridgeError(f"Worktree selector '{selector}' did not match a local workspace ({code}).")
     workspace = obj(orca_result(body).get("worktree"))
     address = obj(workspace.get("address"))
     if (problem or workspace.get("hostId") != "local" or address.get("environment") != "local"
             or not isinstance(address.get("worktree"), str) or not address["worktree"]
             or not isinstance(workspace.get("id"), str) or not workspace["id"]):
-        raise BridgeError(f"Orca could not verify an exact local workspace ({error_code(body) or problem or 'invalid_workspace'}).")
+        raise BridgeError(f"Orca could not verify an exact local workspace ({code or problem or 'invalid_workspace'}).")
     identity = runtime_id(body)
     if identity is None:
         raise BridgeError("Orca workspace preflight did not identify the local runtime.")
@@ -342,7 +363,15 @@ def launch(args):
             return print_launch(record)
         record.update(resolved_worktree=selector, worktree_id=worktree_id, orca_runtime_id=identity)
         record.pop("error", None)
+        wt_path = extract_worktree_path(selector) or extract_worktree_path(args.worktree)
+        preflight_warnings(args, request["agent"], wt_path)
         return send_launch(args, job, record)
+
+
+def xdg_runtime_hint():
+    if not os.environ.get("XDG_RUNTIME_DIR"):
+        return " XDG_RUNTIME_DIR is unset; set XDG_RUNTIME_DIR to the supervisor's runtime directory."
+    return ""
 
 
 def run_action(args):
@@ -354,7 +383,7 @@ def run_action(args):
     if args.command == "list":
         body, problem = so(args, "runs", "list", *(["--all"] if args.all else []))
         if problem or not isinstance(body, list):
-            raise BridgeError(f"Could not list superorchestrator Runs ({problem or 'invalid_receipt'}).")
+            raise BridgeError(f"Could not list superorchestrator Runs ({problem or 'invalid_receipt'}).{xdg_runtime_hint()}")
         emit(body)
         return 0
     run = require_match(RUN_ID, args.run, "full superorchestrator Run ID")
@@ -362,7 +391,7 @@ def run_action(args):
     body, problem = so(args, "runs", verb, run)
     receipt_key = "run" if args.command == "stop" else "run_id"
     if problem or obj(body).get(receipt_key) != run or (args.command == "stop" and body.get("ok") is not True):
-        raise BridgeError(f"superorchestrator runs {verb} failed ({problem or 'unexpected_run_receipt'}).")
+        raise BridgeError(f"superorchestrator runs {verb} failed ({problem or 'unexpected_run_receipt'}).{xdg_runtime_hint()}")
     if args.command == "read":
         body = {key: body[key] for key in ("run_id", "state", "result", "recent_events") if key in body}
     emit(body)
@@ -399,6 +428,167 @@ def profile_uses_mcp(entry, executable):
     return not remaining
 
 
+def claude_config_path():
+    claude_dir = os.environ.get("CLAUDE_CONFIG_DIR")
+    return Path(claude_dir) / ".claude.json" if claude_dir else Path.home() / ".claude.json"
+
+
+def codex_home_path():
+    codex_home = os.environ.get("CODEX_HOME")
+    return Path(codex_home) if codex_home else Path.home() / ".codex"
+
+
+def extract_worktree_path(selector):
+    if not isinstance(selector, str) or not selector:
+        return None
+    if selector.startswith("path:"):
+        return selector[5:]
+    if selector.startswith("id:") and "::/" in selector:
+        return "/" + selector.split("::/", 1)[1]
+    if selector.startswith("folder:") and selector[7:].startswith("/"):
+        return selector[7:]
+    if selector.startswith("/"):
+        return selector
+    return None
+
+
+def path_candidates(worktree_path):
+    seen, candidates = set(), []
+    raw = Path(os.path.normpath(worktree_path))
+    bases = [raw]
+    try:
+        resolved = raw.resolve()
+    except OSError:
+        resolved = raw
+    if resolved != raw:
+        bases.append(resolved)
+    for base in bases:
+        for p in (base, *base.parents):
+            s = str(p)
+            if s not in seen:
+                seen.add(s)
+                candidates.append(s)
+    return candidates
+
+
+def check_claude_trust(worktree_path):
+    cfg = claude_config_path()
+    try:
+        data = obj(json.loads(cfg.read_bytes()))
+    except (OSError, ValueError):
+        return False, {
+            "path": worktree_path,
+            "config": str(cfg),
+            "warning": "Claude workspace is not trusted (missing or unreadable .claude.json). Project hooks, MCP servers from .mcp.json and settings are skipped/prompt, so coordinator may stall on a dialog.",
+        }
+    projects = obj(data.get("projects"))
+    for candidate in path_candidates(worktree_path):
+        if obj(projects.get(candidate)).get("hasTrustDialogAccepted") is True:
+            return True, {"path": worktree_path, "matched_path": candidate, "config": str(cfg)}
+    return False, {
+        "path": worktree_path,
+        "config": str(cfg),
+        "warning": "Claude workspace is not trusted (hasTrustDialogAccepted not true). Project hooks, MCP servers from .mcp.json and settings are skipped/prompt, so coordinator may stall on a dialog.",
+    }
+
+
+def check_codex_trust(worktree_path):
+    cfg = codex_home_path() / "config.toml"
+    try:
+        config = obj(tomllib.loads(cfg.read_bytes().decode()))
+    except (OSError, ValueError, UnicodeDecodeError):
+        config = {}
+    projects = obj(config.get("projects"))
+    project_trusted, matched_project = False, None
+    for candidate in path_candidates(worktree_path):
+        entry = obj(projects.get(candidate))
+        if "trust_level" in entry:
+            matched_project = candidate
+            project_trusted = entry.get("trust_level") == "trusted"
+            break
+    warnings = []
+    if not project_trusted:
+        warnings.append(f"Codex project {worktree_path} is not trusted in {cfg} ([projects.\"{worktree_path}\"] trust_level = \"trusted\"); coordinator may prompt or skip project settings.")
+    hooks_file = Path(worktree_path) / ".codex" / "hooks.json"
+    untrusted_hooks = []
+    if hooks_file.exists() or hooks_file.is_symlink():
+        try:
+            hooks_data = obj(json.loads(hooks_file.read_bytes()))
+        except (OSError, ValueError):
+            untrusted_hooks.append("<unreadable .codex/hooks.json>")
+        else:
+            hooks_state = obj(obj(config.get("hooks")).get("state"))
+            hp_candidates = [str(Path(os.path.normpath(hooks_file)))]
+            try:
+                resolved_hp = str(hooks_file.resolve())
+                if resolved_hp not in hp_candidates:
+                    hp_candidates.append(resolved_hp)
+            except OSError:
+                pass
+            for event, groups in obj(hooks_data.get("hooks")).items():
+                if not isinstance(groups, list):
+                    continue
+                for i, group in enumerate(groups):
+                    hook_list = obj(group).get("hooks")
+                    if not isinstance(hook_list, list):
+                        continue
+                    for j, _hook in enumerate(hook_list):
+                        trusted = False
+                        for hp in hp_candidates:
+                            entry = obj(hooks_state.get(f"{hp}:{event}:{i}:{j}"))
+                            th = entry.get("trusted_hash")
+                            if isinstance(th, str) and th.strip() and entry.get("status") not in ("untrusted", "rejected"):
+                                trusted = True
+                                break
+                        if not trusted:
+                            untrusted_hooks.append(f"{event}:{i}:{j}")
+    if untrusted_hooks:
+        warnings.append(f"Codex project hooks in {hooks_file} are untrusted or modified ({', '.join(untrusted_hooks)}); hooks will not run or will prompt.")
+    ok = project_trusted and not untrusted_hooks
+    detail = {"path": worktree_path, "config": str(cfg), "project_trusted": project_trusted,
+              "matched_project": matched_project, "untrusted_hooks": untrusted_hooks}
+    if warnings:
+        detail["warnings"] = warnings
+    return ok, detail
+
+
+def check_mcp_registration(agent, executable, worktree_path=None):
+    checked = []
+    if agent == "claude":
+        candidates = [claude_config_path()]
+        if worktree_path:
+            candidates.append(Path(worktree_path) / ".mcp.json")
+    else:
+        candidates = [codex_home_path() / "config.toml"]
+    for path in candidates:
+        checked.append(str(path))
+        try:
+            entry = obj(profile_entry(path))
+        except (OSError, ValueError):
+            entry = {}
+        if profile_uses_mcp(entry, executable):
+            return True, {"matched": str(path), "checked": checked}
+    return False, {"checked": checked}
+
+
+def preflight_warnings(args, agent, worktree_path):
+    if not os.environ.get("XDG_RUNTIME_DIR"):
+        print("so-orca: warning: XDG_RUNTIME_DIR is unset; superorchestrator supervisor may be unreachable.", file=sys.stderr)
+    if worktree_path:
+        if agent == "claude":
+            ok, detail = check_claude_trust(worktree_path)
+            if not ok:
+                print(f"so-orca: warning: {detail['warning']}", file=sys.stderr)
+        elif agent == "codex":
+            ok, detail = check_codex_trust(worktree_path)
+            for warning in detail.get("warnings", []):
+                print(f"so-orca: warning: {warning}", file=sys.stderr)
+    if agent in ("claude", "codex"):
+        mcp_ok, mcp_detail = check_mcp_registration(agent, args.superorchestrator, worktree_path)
+        if not mcp_ok:
+            print(f"so-orca: warning: superorchestrator MCP server not registered for {agent} ({', '.join(mcp_detail['checked'])}). Coordinator may not be able to delegate.", file=sys.stderr)
+
+
 def doctor(args):
     checks = []
 
@@ -413,8 +603,10 @@ def doctor(args):
            "guidance": "Use a reachable local Orca runtime."})
     status, problem = so(args, "status")
     supervisor = obj(obj(status).get("supervisor"))
-    check("superorchestrator", not problem and supervisor.get("pid") and supervisor.get("stale") is False,
-          "Check `superorchestrator --json status` for supervisor reachability and a stale build.")
+    sup_detail = "Check `superorchestrator --json status` for supervisor reachability and a stale build."
+    if not os.environ.get("XDG_RUNTIME_DIR"):
+        sup_detail += " XDG_RUNTIME_DIR is unset; supervisor socket may be unreachable."
+    check("superorchestrator", not problem and supervisor.get("pid") and supervisor.get("stale") is False, sup_detail)
     accounts = obj(status).get("accounts")
     signed = [a for a in accounts if obj(a).get("signed_in") == "yes" and a.get("enabled") is True] if isinstance(accounts, list) else []
     check("signed_accounts", {"codex", "agy"} <= {a.get("harness") for a in signed},
@@ -435,12 +627,30 @@ def doctor(args):
     check("configured_routes", not problem and codex_62 and not old,
           {"active_gpt_6_1": old, "active_refs": sorted({m["ref"] for m in choices if isinstance(m.get("ref"), str)}),
            "guidance": "Inspect `superorchestrator --json levels list` for active GPT-6.2 and GPT-6.1 choices."})
+    explicit_profile = args.profile_config
+    profile_config = explicit_profile or (claude_config_path() if args.agent == "claude" else codex_home_path() / "config.toml")
+    wt_path = (extract_worktree_path(args.worktree) or args.worktree) if args.worktree else os.getcwd()
     try:
-        entry = obj(profile_entry(args.profile_config))
+        entry = obj(profile_entry(profile_config))
     except (OSError, ValueError):
         entry = {}
-    check("profile_mcp", profile_uses_mcp(entry, args.superorchestrator),
-          {"file": str(args.profile_config), "guidance": "Register the helper's superorchestrator executable directly with mcp as its first argument."})
+    mcp_ok = profile_uses_mcp(entry, args.superorchestrator)
+    mcp_detail = {"file": str(profile_config), "guidance": "Register the helper's superorchestrator executable directly with mcp as its first argument."}
+    if not mcp_ok and explicit_profile is None and args.agent == "claude" and args.worktree:
+        mcp_ok, reg_detail = check_mcp_registration("claude", args.superorchestrator, wt_path)
+        mcp_detail["checked"] = reg_detail["checked"]
+    check("profile_mcp", mcp_ok, mcp_detail)
+    advisory = args.worktree is None
+    if args.agent in (None, "claude"):
+        c_ok, c_detail = check_claude_trust(wt_path)
+        if advisory and not c_ok:
+            c_detail["advisory"] = True
+        check("claude_trust", True if advisory else c_ok, c_detail)
+    if args.agent in (None, "codex"):
+        x_ok, x_detail = check_codex_trust(wt_path)
+        if advisory and not x_ok:
+            x_detail["advisory"] = True
+        check("codex_trust", True if advisory else x_ok, x_detail)
     emit({"ok": all(row["ok"] for row in checks), "checks": checks})
     return 0 if all(row["ok"] for row in checks) else 1
 
@@ -469,10 +679,11 @@ def parser():
     for verb, help_text in (("read", "read a native Run result and recent events"), ("stop", "cancel a native Run and its subtree")):
         commands.add_parser(verb, help=help_text).add_argument("--run", required=True, help="full superorchestrator Run ID")
     commands.add_parser("list", help="list native superorchestrator Runs").add_argument("--all", action="store_true")
-    health = commands.add_parser("doctor", help="check the local runtime, routing, accounts and coordinator MCP profile")
-    codex_home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    health.add_argument("--profile-config", type=Path, default=codex_home / "config.toml",
+    health = commands.add_parser("doctor", help="check the local runtime, routing, accounts, workspace trust and coordinator MCP profile")
+    health.add_argument("--profile-config", type=Path, default=None,
                         help="coordinator's Codex TOML or Claude/Antigravity JSON MCP configuration")
+    health.add_argument("--worktree", help="worktree path or selector to check Claude/Codex trust and hooks")
+    health.add_argument("--agent", choices=("codex", "claude"), help="coordinator agent to check")
     return root
 
 
