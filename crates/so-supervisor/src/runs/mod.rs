@@ -141,6 +141,8 @@ struct Inner {
     driver_cfg: DriverConfig,
     /// For the route decider. Never follows redirects, so the bearer key cannot be forwarded.
     http: reqwest::Client,
+    /// Accepted decider answers, shared with the supervisor's `route`.
+    decisions: Arc<so_router::DecisionCache>,
     /// The single place run state lives. Held only for short, non-awaiting sections.
     runs: Mutex<HashMap<String, RunRt>>,
     /// Orchestrator sessions with a connected client.
@@ -202,6 +204,7 @@ impl RunManager {
         host: Option<HostEnv>,
         socket_path: PathBuf,
         mcp_exe: Option<PathBuf>,
+        decisions: Arc<so_router::DecisionCache>,
     ) -> Self {
         let mcp_exe = mcp_exe
             .or_else(|| std::env::current_exe().ok())
@@ -213,6 +216,7 @@ impl RunManager {
         let inner = Arc::new(Inner {
             store,
             config,
+            decisions,
             paths,
             host,
             socket_path,
@@ -480,6 +484,7 @@ pub(crate) mod testutil {
             None,
             dir.path().join("s.sock"),
             None,
+            Default::default(),
         );
         (m, dir)
     }

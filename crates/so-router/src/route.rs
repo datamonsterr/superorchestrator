@@ -13,13 +13,14 @@ use so_core::proto::{RouteAlternative, RouteParams, RouteResult, RouteSource, Ro
 use so_core::{AccountFile, Choice, Config, Harness};
 use so_store::Store;
 
+use crate::cache::{DecisionCache, decision_key};
 use crate::catalog::Catalog;
 use crate::eligible::{Candidate, Snapshot, apply_claude_rank, candidate, eligible};
 use crate::error::{Result, RouterError};
 use crate::heuristic::{
     Complexity, ScoreInputs, effort_gap, estimate_complexity_score, harness_priority, score,
 };
-use crate::jev::{EnvFn, JevFailure, JevRequest, decide, process_env, resolve_key};
+use crate::jev::{EnvFn, JevDecision, JevFailure, JevRequest, decide, process_env, resolve_key};
 use crate::levels;
 use crate::select::{headroom_of, rank_accounts, select_account, winner_with_reason};
 
@@ -33,6 +34,8 @@ pub struct RouteCtx<'a> {
     pub snapshot: &'a Snapshot,
     pub http: &'a reqwest::Client,
     pub env: EnvFn,
+    /// Accepted decider answers to reuse; `None` always asks (the CLI and `route eval`).
+    pub cache: Option<&'a DecisionCache>,
 }
 
 /// Inputs of the convenience [`route`]: it reads the store itself.
@@ -108,6 +111,7 @@ pub async fn route_detailed(
         snapshot: &snapshot,
         http: inputs.http,
         env: inputs.env,
+        cache: None,
     };
     route_with(&ctx, params).await
 }
@@ -346,6 +350,7 @@ pub async fn route_with(ctx: &RouteCtx<'_>, params: &RouteParams) -> Result<Rout
         decider_model: fail.and_then(|f| f.model.clone()),
         decider_models: None,
         forced_why: None,
+        cached: false,
     };
     let done = |rated: Rated, fallback_reason: Option<String>| RouteOutcome {
         result: finish(ctx, &cands, &fingerprint, rated),
@@ -386,6 +391,19 @@ pub async fn route_with(ctx: &RouteCtx<'_>, params: &RouteParams) -> Result<Rout
         ask_task_family: ctx.config.router.asks_task_family(),
     };
     let models = ctx.config.router.jev.resolve_models(ctx.env);
+    let cache_key = ctx.cache.map(|_| {
+        decision_key(
+            &ctx.config.router.jev,
+            &models,
+            &ctx.config.router.policy,
+            &request,
+        )
+    });
+    if let (Some(cache), Some(k)) = (ctx.cache, &cache_key)
+        && let Some(d) = cache.get(k)
+    {
+        return Ok(done(jev_rated(d, models, true), None));
+    }
     match decide(
         ctx.http,
         &ctx.config.router.jev,
@@ -396,22 +414,12 @@ pub async fn route_with(ctx: &RouteCtx<'_>, params: &RouteParams) -> Result<Rout
     )
     .await
     {
-        Ok(d) => Ok(done(
-            Rated {
-                complexity: d.validated.complexity,
-                source: RouteSource::Jev,
-                note: None,
-                confidence: Some(d.validated.confidence),
-                probabilities: d.validated.probabilities,
-                task_family: d.validated.task_family,
-                task_family_probabilities: d.validated.task_family_probabilities,
-                usage: d.usage,
-                decider_model: Some(d.model),
-                decider_models: Some(models),
-                forced_why: None,
-            },
-            None,
-        )),
+        Ok(d) => {
+            if let (Some(cache), Some(k)) = (ctx.cache, cache_key) {
+                cache.put(k, d.clone());
+            }
+            Ok(done(jev_rated(d, models, false), None))
+        }
         Err(f) if f.unreachable && ctx.config.router.jev.on_unreachable == OnUnreachable::Error => {
             Err(RouterError::DeciderUnreachable(f.reason))
         }
@@ -423,6 +431,27 @@ pub async fn route_with(ctx: &RouteCtx<'_>, params: &RouteParams) -> Result<Rout
             };
             Ok(done(rated, Some(reason)))
         }
+    }
+}
+
+fn jev_rated(d: JevDecision, models: JevModels, cached: bool) -> Rated {
+    Rated {
+        complexity: d.validated.complexity,
+        source: RouteSource::Jev,
+        note: None,
+        confidence: Some(d.validated.confidence),
+        probabilities: d.validated.probabilities,
+        task_family: d.validated.task_family,
+        task_family_probabilities: d.validated.task_family_probabilities,
+        usage: if cached {
+            RouteUsage::default()
+        } else {
+            d.usage
+        },
+        decider_model: Some(d.model),
+        decider_models: Some(models),
+        forced_why: None,
+        cached,
     }
 }
 
@@ -441,6 +470,8 @@ struct Rated {
     decider_models: Option<JevModels>,
     /// Replaces the level's reason for the pick (a single eligible choice).
     forced_why: Option<String>,
+    /// The answer came from the decision cache.
+    cached: bool,
 }
 
 /// Steps 3-7: level, choice, account, result.
@@ -519,8 +550,9 @@ fn finish(
             let family_info = rated
                 .task_family
                 .map_or(String::new(), |f| format!(", task family `{}`", f.as_str()));
+            let cached = if rated.cached { "cached, " } else { "" };
             format!(
-                "Jev rated complexity {c:.1} (confidence {:.2}{family_info}); {level}; `{id}` chosen: {}; {account_note}.",
+                "Jev rated complexity {c:.1} ({cached}confidence {:.2}{family_info}); {level}; `{id}` chosen: {}; {account_note}.",
                 conf.unwrap_or(0.0),
                 sel.why
             )
@@ -555,6 +587,7 @@ fn finish(
         decider_model: rated.decider_model,
         decider_models: rated.decider_models,
         ranked_accounts,
+        decider_cached: rated.cached,
     }
 }
 

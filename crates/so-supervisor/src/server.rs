@@ -147,6 +147,8 @@ pub struct SupervisorState {
     pub host: Option<HostEnv>,
     /// Runs: spawn, queue, wait, cancel.
     pub runs: RunManager,
+    /// Accepted decider answers (SPEC 8.3), shared with the run manager.
+    pub decisions: Arc<so_router::DecisionCache>,
     /// Shared HTTP client for outbound calls (the route decider). Never follows redirects, so
     /// the bearer key cannot be forwarded to another host.
     pub http: reqwest::Client,
@@ -298,6 +300,7 @@ impl Supervisor {
         };
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let host = host.or_else(|| HostEnv::detect().ok());
+        let decisions = Arc::new(so_router::DecisionCache::default());
         let runs = RunManager::new(
             store.clone(),
             config.clone(),
@@ -305,6 +308,7 @@ impl Supervisor {
             host.clone(),
             socket_path.clone(),
             mcp_exe,
+            decisions.clone(),
         );
         let state = Arc::new(SupervisorState {
             store,
@@ -313,6 +317,7 @@ impl Supervisor {
             router: Router::default(),
             host,
             runs,
+            decisions,
             http: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .build()

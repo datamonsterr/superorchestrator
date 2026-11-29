@@ -1,6 +1,7 @@
 //! Catalog, choices, scorer, Jev decider, account selection and failover.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
+pub mod cache;
 pub mod catalog;
 pub mod eligible;
 pub mod error;
@@ -13,6 +14,7 @@ pub mod levels;
 pub mod route;
 pub mod select;
 
+pub use cache::DecisionCache;
 pub use catalog::{Catalog, Cost, Tier};
 pub use eligible::{AccountState, Candidate, PoolState, Snapshot};
 pub use error::{Result, RouterError};
