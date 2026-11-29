@@ -191,6 +191,7 @@ async fn run_eval(
         snapshot: &snapshot,
         http: &http,
         env: process_env,
+        cache: None,
     };
     let report = eval::evaluate(&rc, &cases).await;
     ctx.emit(&report, |w| human_report(w, &report))?;

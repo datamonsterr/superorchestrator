@@ -476,9 +476,9 @@ pub async fn test_decider(
             prompt.unwrap_or_else(|| "Add a small unit test for an existing function.".into());
         let req = JevRequest {
             task: &prompt,
-            system_instruction: "",
             routing_instruction: &config.router.instruction,
             agent: "worker",
+            ask_task_family: config.router.asks_task_family(),
         };
         jev::decide(
             http,

@@ -158,6 +158,7 @@ async fn fx_cfg(token: Option<&str>, config: Config) -> Fx {
         decider_model: None,
         decider_models: None,
         ranked_accounts: Default::default(),
+        decider_cached: false,
     };
     store
         .append_event(&event(

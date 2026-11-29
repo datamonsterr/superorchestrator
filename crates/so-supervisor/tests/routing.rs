@@ -1295,9 +1295,82 @@ async fn a_failover_during_a_decider_outage_degrades_to_the_heuristic() {
 #[tokio::test]
 async fn a_queued_reroute_during_a_decider_outage_degrades_to_the_heuristic() {
     use std::sync::atomic::Ordering;
-    // The decider answers the spawn (hit 1) and is down afterwards.
-    let (url, hits) = flaky_decider(1).await;
+    // The decider is down from the start. An answer it gave earlier would be reused from the
+    // decision cache, so the outage has to cover the spawn too (it degrades by opt-out).
+    let (url, hits) = flaky_decider(0).await;
     let mut env = outage_env(&url, "SO_OUTAGE_QUEUE_KEY");
+    env.config.router.jev.on_unreachable = so_core::config::OnUnreachable::Heuristic;
+    env.config.router.levels[0]
+        .models
+        .retain(|m| m.harness == Harness::Claude);
+    env.account("claude-a", 1, &idle_script());
+    env.account("claude-b", 1, &idle_script());
+    let h = env.start().await;
+    let c = env.client(&h).await;
+    let hold = |acct: &str| {
+        let mut p = env.spawn_params(acct);
+        p.isolation = Some(Isolation::None);
+        p
+    };
+    let r1 = spawn(&c, hold("claude-a")).await;
+    let r2 = spawn(&c, hold("claude-b")).await;
+    wait_state(&c, &r1.run_id, RunState::Running).await;
+    wait_state(&c, &r2.run_id, RunState::Running).await;
+
+    let mut p = auto_params(&env);
+    p.wait = false;
+    let q = spawn(&c, p).await;
+    assert_eq!(q.state, RunState::Queued);
+    let spawn_hits = hits.load(Ordering::SeqCst);
+    assert!((1..=2).contains(&spawn_hits), "decider hits: {spawn_hits}");
+    let first = view(&c, &q.run_id).await.account.unwrap();
+    let (stay, free) = if first == "claude-a" {
+        (r1.run_id.clone(), r2.run_id.clone())
+    } else {
+        (r2.run_id.clone(), r1.run_id.clone())
+    };
+    let other = if first == "claude-a" {
+        "claude-b"
+    } else {
+        "claude-a"
+    };
+
+    let _: RunView = c
+        .call(METHOD_CANCEL_AGENT, RunRef { run: free })
+        .await
+        .unwrap();
+    wait_state(&c, &q.run_id, RunState::Running).await;
+    let v = view(&c, &q.run_id).await;
+    assert_eq!(v.account.as_deref(), Some(other));
+    let ev = events(&v, "route_decision");
+    assert!(ev.len() >= 2, "spawn and reroute decisions: {}", ev.len());
+    let why = ev.last().unwrap().data["fallback_reason"]
+        .as_str()
+        .unwrap_or("");
+    assert!(why.contains("decider unreachable"), "{why}");
+    let n = hits.load(Ordering::SeqCst);
+    // The reroute asks once more (primary, then fallback) and does not retry within itself.
+    assert!(
+        (spawn_hits + 1..=spawn_hits + 2).contains(&n),
+        "decider hits: {n}"
+    );
+    for r in [q.run_id, stay] {
+        let _: RunView = c
+            .call(METHOD_CANCEL_AGENT, RunRef { run: r })
+            .await
+            .unwrap();
+    }
+    h.shutdown().await;
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_queued_reroute_reuses_the_cached_decider_answer() {
+    use std::sync::atomic::Ordering;
+    // The decider answers every request, so the reroute can only be a cache hit if no new one
+    // is made.
+    let (url, hits) = flaky_decider(usize::MAX).await;
+    let mut env = outage_env(&url, "SO_CACHE_QUEUE_KEY");
     env.config.router.levels[0]
         .models
         .retain(|m| m.harness == Harness::Claude);
@@ -1340,12 +1413,13 @@ async fn a_queued_reroute_during_a_decider_outage_degrades_to_the_heuristic() {
     let v = view(&c, &q.run_id).await;
     assert_eq!(v.account.as_deref(), Some(other));
     let ev = events(&v, "route_decision");
-    let why = ev.last().unwrap().data["fallback_reason"]
-        .as_str()
-        .unwrap_or("");
-    assert!(why.contains("decider unreachable"), "{why}");
-    let n = hits.load(Ordering::SeqCst);
-    assert!((2..=3).contains(&n), "decider hits: {n}");
+    assert!(ev.len() >= 2, "spawn and reroute decisions: {}", ev.len());
+    let first_d: RouteResult = serde_json::from_value(ev[0].data.clone()).unwrap();
+    let last_d: RouteResult = serde_json::from_value(ev.last().unwrap().data.clone()).unwrap();
+    assert!(!first_d.decider_cached);
+    assert_eq!(last_d.source, RouteSource::Jev);
+    assert!(last_d.decider_cached, "{last_d:?}");
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "the reroute asked again");
     for r in [q.run_id, stay] {
         let _: RunView = c
             .call(METHOD_CANCEL_AGENT, RunRef { run: r })
@@ -1585,5 +1659,36 @@ async fn a_config_error_on_a_harness_only_pin_fails_at_once() {
     let v = view(&c, &r.run_id).await;
     assert!(events(&v, "failover").is_empty(), "{:?}", types(&v));
     assert_eq!(env.launches("oc-a").len() + env.launches("oc-b").len(), 1);
+    h.shutdown().await;
+}
+
+#[tokio::test]
+async fn two_routes_of_the_same_prompt_ask_the_decider_once() {
+    use std::sync::atomic::Ordering;
+    let (url, hits) = flaky_decider(usize::MAX).await;
+    let mut env = unreachable_decider_env();
+    env.config.router.jev.endpoint = url;
+    env.account("claude-a", 2, &ok_script(&[]));
+    let h = env.start().await;
+    let c = env.client(&h).await;
+
+    let route = |prompt: &'static str| {
+        let c = &c;
+        async move {
+            c.call::<_, RouteResult>("route", json!({"prompt": prompt}))
+                .await
+                .unwrap()
+        }
+    };
+    let a = route("refactor the scheduler").await;
+    let b = route("refactor the scheduler").await;
+    assert_eq!(a.source, RouteSource::Jev, "{a:?}");
+    assert!(!a.decider_cached);
+    assert!(b.decider_cached);
+    assert_eq!(b.usage, Default::default());
+    assert_eq!(b.complexity, a.complexity);
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    route("a different prompt").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
     h.shutdown().await;
 }

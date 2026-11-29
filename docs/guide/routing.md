@@ -164,7 +164,9 @@ The web Routing page shows the same report in its Insights panel, and the TUI Le
 5. **Pick.** Within the level, the first eligible model in the [task family's list](#task-family-preferences) wins when one is available. Otherwise the first eligible model in the level's usual order wins. The rationale explains the selection.
 6. **Account.** Among the chosen model's harness accounts (see [Account choice](#account-choice)).
 
-The decider sees only the task text, the agent profile name and the routing instruction. It never sees account names, quota or usage, and it does not choose a model. A rejected answer is ignored, and the heuristic estimate is used instead. The answer is accepted only when it is a complete score with probabilities over the five anchors that sum to 1 (within 0.02), and its confidence is at least `router.policy.min_confidence` (0.45). `router.policy.min_margin` is deprecated and ignored.
+The decider sees only the task text (text over 8000 characters keeps its first 6000 and last 2000 characters, with an omission marker between), the agent profile name and the routing instruction. The task family question is sent only when a level configures `families`. It never sees account names, quota or usage, and it does not choose a model. A rejected answer is ignored, and the heuristic estimate is used instead. The answer is accepted only when it is a complete score with probabilities over the five anchors that sum to 1 (within 0.02), and its confidence is at least `router.policy.min_confidence` (0.45). `router.policy.min_margin` is deprecated and ignored.
+
+The supervisor remembers accepted decider answers in memory for an hour (up to 256), keyed by the full request. Asking again for the same task, as a retry, a failover, a queued reroute or a repeated `route` does, then makes no request: the result has `decider_cached: true` and zero usage. Rejected answers and heuristic results are never remembered. A hit also hides a decider outage or a revoked key for up to an hour. `route eval` and the CLI's local route always ask the decider.
 
 Task text is data. It cannot change which models are eligible.
 

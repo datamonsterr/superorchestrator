@@ -257,18 +257,50 @@ async fn valid_answer_is_source_jev_and_request_has_the_score_shape() {
     let anchors = q["criteria"].as_array().unwrap();
     assert_eq!(anchors.len(), 5);
     assert_eq!(anchors[0], so_core::config::COMPLEXITY_ANCHORS[0]);
+    // No level configures families: the task_family question is not sent.
+    assert!(b["questions"].get("task_family").is_none());
+    assert_eq!(b["questions"].as_object().unwrap().len(), 1);
+    let mut keys: Vec<&str> = b["state"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort();
+    assert_eq!(keys, ["agent", "task_content"]);
+}
+
+#[tokio::test]
+async fn task_family_question_is_sent_when_a_level_configures_families() {
+    let (url, fake) = serve(vec![(200, answer(3.4, 0.9), 0)]).await;
+    let mut w = world(&url, true);
+    let choice_fast: Choice = AGY_FAST.parse().unwrap();
+    let mut high_level = level("high", 63, 100, &[CODEX_BIG, AGY_FAST]);
+    high_level
+        .families
+        .insert(so_core::config::TaskFamily::CodeReview, vec![choice_fast]);
+    w.config.router.levels = vec![high_level];
+    route_detailed(&w.inputs(), &params("do the thing"))
+        .await
+        .unwrap();
+    let seen = fake.seen.lock().unwrap();
+    let b = &seen[0].1;
     let tf = &b["questions"]["task_family"];
     assert_eq!(tf["type"], "choice");
     let tf_criteria = tf["criteria"].as_object().unwrap();
     assert_eq!(tf_criteria.len(), 8);
-    assert!(tf_criteria.contains_key("code_implementation"));
-    assert!(tf_criteria.contains_key("code_review"));
-    assert!(tf_criteria.contains_key("debugging"));
-    assert!(tf_criteria.contains_key("documentation"));
-    assert!(tf_criteria.contains_key("research"));
-    assert!(tf_criteria.contains_key("planning"));
-    assert!(tf_criteria.contains_key("ui_design"));
-    assert!(tf_criteria.contains_key("other"));
+    for k in [
+        "code_implementation",
+        "code_review",
+        "debugging",
+        "documentation",
+        "research",
+        "planning",
+        "ui_design",
+        "other",
+    ] {
+        assert!(tf_criteria.contains_key(k), "missing {k}");
+    }
 }
 
 #[tokio::test]
@@ -693,6 +725,7 @@ async fn eval_reports_without_task_text() {
         snapshot: &snap,
         http: &w.http,
         env: |_| None,
+        cache: None,
     };
     let cases = parse_cases(
         r#"{"id":"easy","task":"SECRET-TASK-TEXT rename a variable","expected_choices":["agy/gemini-3.8-flash-low/medium"]}
@@ -928,6 +961,7 @@ async fn env_model_beats_config_and_is_reported() {
         snapshot: &snap,
         http: &w.http,
         env: env_model,
+        cache: None,
     };
     let out = so_router::route_with(&ctx, &params("x")).await.unwrap();
     assert_eq!(models_seen(&fake), vec!["env/model"]);
@@ -978,6 +1012,7 @@ async fn eval_records_decider_model_and_probabilities() {
         snapshot: &snap,
         http: &w.http,
         env: |_| None,
+        cache: None,
     };
     let cases =
         parse_cases(r#"{"id":"a","task":"x","expected_choices":["agy/gemini-3.8-flash-low/medium"],"reason":"r"}"#)
@@ -1022,6 +1057,7 @@ async fn eval_counts_an_unreachable_decider_as_an_error_not_a_fallback() {
         snapshot: &snap,
         http: &w.http,
         env: |_| None,
+        cache: None,
     };
     let cases = parse_cases(
         r#"{"id":"a","task":"x","expected_choices":["agy/gemini-3.8-flash-low/medium"]}"#,
@@ -1108,6 +1144,7 @@ async fn route_with_state(
         snapshot: &snap,
         http: &w.http,
         env: |_| None,
+        cache: None,
     };
     so_router::route_with(&ctx, p).await.unwrap().result
 }
@@ -1467,6 +1504,7 @@ async fn route_edited(
         snapshot: &snap,
         http: &w.http,
         env: |_| None,
+        cache: None,
     };
     so_router::route_with(&ctx, p).await.unwrap().result
 }
@@ -2060,4 +2098,81 @@ async fn task_family_choice_probability_used_when_confidence_key_missing() {
     // Choice probability >= policy threshold allows preferred model to win
     assert_eq!(out.result.choice_id, AGY_FAST);
     assert!(out.result.rationale.contains("preferred for code_review"));
+}
+
+// ---- decision cache ----
+
+async fn route_cached(
+    w: &World,
+    cache: Option<&so_router::DecisionCache>,
+    prompt: &str,
+) -> so_core::proto::RouteResult {
+    let snap = Snapshot::collect(&w.store, &w.accounts, 15.0, chrono::Utc::now()).unwrap();
+    let ctx = RouteCtx {
+        config: &w.config,
+        catalog: &w.catalog,
+        snapshot: &snap,
+        http: &w.http,
+        env: |_| None,
+        cache,
+    };
+    so_router::route_with(&ctx, &params(prompt))
+        .await
+        .unwrap()
+        .result
+}
+
+#[tokio::test]
+async fn a_repeated_prompt_is_answered_from_the_cache() {
+    let (url, fake) = serve(vec![(200, answer(3.4, 0.9), 0)]).await;
+    let w = world(&url, true);
+    let cache = so_router::DecisionCache::default();
+    let a = route_cached(&w, Some(&cache), "fix the thing").await;
+    let b = route_cached(&w, Some(&cache), "fix the thing").await;
+    assert_eq!(fake.hits.load(Ordering::SeqCst), 1);
+    assert!(!a.decider_cached && a.usage.input_tokens > 0);
+    assert!(b.decider_cached);
+    assert_eq!(b.usage, so_core::proto::RouteUsage::default());
+    assert_eq!(b.source, RouteSource::Jev);
+    assert_eq!((b.complexity, &b.choice_id), (a.complexity, &a.choice_id));
+    assert_eq!(b.decider_model, a.decider_model);
+    assert!(
+        b.rationale.contains("(cached, confidence"),
+        "{}",
+        b.rationale
+    );
+}
+
+#[tokio::test]
+async fn a_different_prompt_asks_again() {
+    let (url, fake) = serve(vec![(200, answer(3.4, 0.9), 0)]).await;
+    let w = world(&url, true);
+    let cache = so_router::DecisionCache::default();
+    route_cached(&w, Some(&cache), "one").await;
+    let b = route_cached(&w, Some(&cache), "two").await;
+    assert_eq!(fake.hits.load(Ordering::SeqCst), 2);
+    assert!(!b.decider_cached);
+}
+
+#[tokio::test]
+async fn a_rejected_answer_is_not_cached() {
+    let (url, fake) = serve(vec![(200, answer(3.4, 0.2), 0)]).await;
+    let w = world(&url, true);
+    let cache = so_router::DecisionCache::default();
+    let a = route_cached(&w, Some(&cache), "tweak").await;
+    let b = route_cached(&w, Some(&cache), "tweak").await;
+    assert_eq!(a.source, RouteSource::Heuristic);
+    assert_eq!(b.source, RouteSource::Heuristic);
+    assert!(!b.decider_cached);
+    assert_eq!(fake.hits.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn without_a_cache_every_call_asks() {
+    let (url, fake) = serve(vec![(200, answer(3.4, 0.9), 0)]).await;
+    let w = world(&url, true);
+    route_cached(&w, None, "same").await;
+    let b = route_cached(&w, None, "same").await;
+    assert!(!b.decider_cached);
+    assert_eq!(fake.hits.load(Ordering::SeqCst), 2);
 }

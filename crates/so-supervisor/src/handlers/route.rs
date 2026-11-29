@@ -28,6 +28,8 @@ pub struct RouteEnv<'a> {
     /// Treat every account as idle, so a choice whose accounts are all at their cap can
     /// still be picked: a spawn then waits in the queue (SPEC 7.7) instead of failing.
     pub ignore_caps: bool,
+    /// Accepted decider answers; a hit makes no request.
+    pub cache: Option<&'a so_router::DecisionCache>,
 }
 
 /// Helper to map `RouterError::NoEligible` message to a concise actionable error with concrete recovery.
@@ -89,6 +91,7 @@ pub async fn route_decide(
         snapshot: &snapshot,
         http: env.http,
         env: so_router::jev::process_env,
+        cache: env.cache,
     };
     route_with(&rc, params).await.map_err(|e| match e {
         RouterError::NoEligible(m) => RpcError {
@@ -158,6 +161,7 @@ pub async fn route_for(
         paths: &state.paths,
         http: &state.http,
         ignore_caps: false,
+        cache: Some(&state.decisions),
     };
     let outcome = route_decide(&env, params).await?;
     if let Some(session_id) = session_id {
@@ -223,6 +227,7 @@ mod tests {
                 decider_model: None,
                 decider_models: None,
                 ranked_accounts: vec![],
+                decider_cached: false,
             },
             fallback_reason: fallback.map(String::from),
         }

@@ -564,6 +564,8 @@ export interface RouteResult {
   complexity?: number | null;
   confidence?: number | null;
   config_fingerprint?: string;
+  /** The decider's answer came from the supervisor's decision cache: no request was made and `usage` is zero. */
+  decider_cached?: boolean;
   /** The decider model that produced the answer (the response's model id when it gave one). Also set when its answer was rejected; absent for pinned and key-less routing. */
   decider_model?: string | null;
   /** The decider models in effect for this call and where each came from. Absent when no decider was configured (no key) and for pinned calls. */

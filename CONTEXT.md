@@ -97,6 +97,10 @@ _Avoid_: Model id, model name (for the full string)
 The 0 to 100 estimate of how much reasoning, analysis and multi-step work a task needs. The decider scores it against fixed anchors, or the heuristic estimates it when no decider answers.
 _Avoid_: Difficulty, size
 
+**Decision cache**:
+The supervisor's in-memory store of accepted decider answers, keyed by the full decider request. A repeat of the same task reuses the answer instead of asking again; the result then has `decider_cached` set and zero usage. It is not a persistent cache and `route eval` never uses it.
+_Avoid_: Route cache, prompt cache
+
 **Level**:
 A named, operator-defined range of complexity, with the models allowed for tasks in that range, in preference order, or a model tier when it lists none. A level's model list is not a Pool.
 _Avoid_: Tier, bucket, band, pool

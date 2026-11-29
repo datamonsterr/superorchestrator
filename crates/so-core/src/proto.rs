@@ -322,6 +322,9 @@ pub struct RouteResult {
     /// walks this list, then re-routes with `exclude_accounts`.
     #[serde(default)]
     pub ranked_accounts: Vec<String>,
+    /// The decider's answer came from the supervisor's decision cache: no request was made and `usage` is zero.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub decider_cached: bool,
 }
 
 /// Parameters of `spawn_agent` (SPEC 7.2).
@@ -1010,6 +1013,7 @@ mod tests {
             decider_model: None,
             decider_models: None,
             ranked_accounts: vec![],
+            decider_cached: false,
         };
         let j = serde_json::to_string(&r).unwrap();
         assert_eq!(serde_json::from_str::<RouteResult>(&j).unwrap(), r);

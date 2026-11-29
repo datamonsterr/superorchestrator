@@ -104,6 +104,7 @@ impl RunManager {
             paths: &self.inner.paths,
             http: &self.inner.http,
             ignore_caps,
+            cache: Some(&self.inner.decisions),
         }
     }
 
@@ -330,6 +331,7 @@ impl RunManager {
                 decider_model: None,
                 decider_models: None,
                 ranked_accounts: ranked,
+                decider_cached: false,
             },
             fallback_reason: Some(why.message.clone()),
         })
@@ -508,6 +510,7 @@ mod tests {
             Some(host),
             dir.path().join("s.sock"),
             None,
+            Default::default(),
         );
         (m, dir)
     }
