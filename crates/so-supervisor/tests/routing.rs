@@ -1343,6 +1343,7 @@ async fn a_queued_reroute_during_a_decider_outage_degrades_to_the_heuristic() {
     let v = view(&c, &q.run_id).await;
     assert_eq!(v.account.as_deref(), Some(other));
     let ev = events(&v, "route_decision");
+    assert!(ev.len() >= 2, "spawn and reroute decisions: {}", ev.len());
     let why = ev.last().unwrap().data["fallback_reason"]
         .as_str()
         .unwrap_or("");
@@ -1353,6 +1354,72 @@ async fn a_queued_reroute_during_a_decider_outage_degrades_to_the_heuristic() {
         (spawn_hits + 1..=spawn_hits + 2).contains(&n),
         "decider hits: {n}"
     );
+    for r in [q.run_id, stay] {
+        let _: RunView = c
+            .call(METHOD_CANCEL_AGENT, RunRef { run: r })
+            .await
+            .unwrap();
+    }
+    h.shutdown().await;
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_queued_reroute_reuses_the_cached_decider_answer() {
+    use std::sync::atomic::Ordering;
+    // The decider answers every request, so the reroute can only be a cache hit if no new one
+    // is made.
+    let (url, hits) = flaky_decider(usize::MAX).await;
+    let mut env = outage_env(&url, "SO_CACHE_QUEUE_KEY");
+    env.config.router.levels[0]
+        .models
+        .retain(|m| m.harness == Harness::Claude);
+    env.account("claude-a", 1, &idle_script());
+    env.account("claude-b", 1, &idle_script());
+    let h = env.start().await;
+    let c = env.client(&h).await;
+    let hold = |acct: &str| {
+        let mut p = env.spawn_params(acct);
+        p.isolation = Some(Isolation::None);
+        p
+    };
+    let r1 = spawn(&c, hold("claude-a")).await;
+    let r2 = spawn(&c, hold("claude-b")).await;
+    wait_state(&c, &r1.run_id, RunState::Running).await;
+    wait_state(&c, &r2.run_id, RunState::Running).await;
+
+    let mut p = auto_params(&env);
+    p.wait = false;
+    let q = spawn(&c, p).await;
+    assert_eq!(q.state, RunState::Queued);
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    let first = view(&c, &q.run_id).await.account.unwrap();
+    let (stay, free) = if first == "claude-a" {
+        (r1.run_id.clone(), r2.run_id.clone())
+    } else {
+        (r2.run_id.clone(), r1.run_id.clone())
+    };
+    let other = if first == "claude-a" {
+        "claude-b"
+    } else {
+        "claude-a"
+    };
+
+    let _: RunView = c
+        .call(METHOD_CANCEL_AGENT, RunRef { run: free })
+        .await
+        .unwrap();
+    wait_state(&c, &q.run_id, RunState::Running).await;
+    let v = view(&c, &q.run_id).await;
+    assert_eq!(v.account.as_deref(), Some(other));
+    let ev = events(&v, "route_decision");
+    assert!(ev.len() >= 2, "spawn and reroute decisions: {}", ev.len());
+    let first_d: RouteResult = serde_json::from_value(ev[0].data.clone()).unwrap();
+    let last_d: RouteResult = serde_json::from_value(ev.last().unwrap().data.clone()).unwrap();
+    assert!(!first_d.decider_cached);
+    assert_eq!(last_d.source, RouteSource::Jev);
+    assert!(last_d.decider_cached, "{last_d:?}");
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "the reroute asked again");
     for r in [q.run_id, stay] {
         let _: RunView = c
             .call(METHOD_CANCEL_AGENT, RunRef { run: r })
