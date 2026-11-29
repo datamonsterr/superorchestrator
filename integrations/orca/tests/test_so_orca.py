@@ -415,6 +415,7 @@ class BridgeTests(unittest.TestCase):
         self.assertNotEqual(doc.returncode, 0)
         checks = {row["check"]: row for row in json.loads(doc.stdout)["checks"]}
         self.assertFalse(checks["claude_trust"]["ok"])
+        self.assertIn("stall on a dialog", checks["claude_trust"]["detail"]["warning"])
         self.assertFalse(checks["profile_mcp"]["ok"])
 
         launch_warn = self.call("launch", "--id", "claude-warn", "--agent", "claude",
@@ -519,6 +520,11 @@ class BridgeTests(unittest.TestCase):
         res = self.call(*self.launch_args("e6"))
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("ambiguous", json.loads(res.stdout)["error"])
+
+        self.settings(worktree_error="worktree_not_found")
+        res = self.call(*self.launch_args("e6b"))
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("did not match", json.loads(res.stdout)["error"])
 
         self.settings(worktree_error="runtime_unavailable")
         res = self.call(*self.launch_args("e7"))

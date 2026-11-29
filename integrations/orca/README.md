@@ -19,14 +19,14 @@ so-orca --help
 
 The installer adds `~/.local/bin/so-orca` and `~/.agents/skills/so-orca/SKILL.md`. It accepts `--bin-dir` and `--skills-dir` for other user-level locations. It leaves existing files in place and refuses conflicting files or a symlink at the `so-orca` skill directory. Install this only on a host where you want the helper and skill. The installer has no provider configuration, credential, service, or Quick Command setup steps.
 
-## Check the coordinator profile
-
 ## First run checklist
 
 1. **Workspace trust**: Codex `[projects."<path>"] trust_level = "trusted"` in `~/.codex/config.toml` (`$CODEX_HOME`); Claude `hasTrustDialogAccepted: true` in `~/.claude.json` (`$CLAUDE_CONFIG_DIR`). Untrusted workspaces skip project hooks/`.mcp.json` or stall on dialogs.
 2. **Codex hooks trust**: Trust `.codex/hooks.json` entries via `[hooks.state."<hooks.json>:<event>:i:j"]` `trusted_hash` in `config.toml`; untrusted/modified hooks will not run or will prompt.
 3. **MCP registration**: Register `superorchestrator mcp` in Codex `[mcp_servers.superorchestrator]` or Claude `mcpServers` (`~/.claude.json` or `<worktree>/.mcp.json`).
 4. **Doctor**: Run `so-orca doctor --worktree path:/path/to/repo` (add `--agent claude` for Claude, or `--profile-config <path>`).
+
+## Check the coordinator profile
 
 The **coordinator's** Codex, Claude, or Antigravity configuration must register the existing `superorchestrator mcp` command. Check the actual profile used by Orca, which might differ from the surrounding shell. For Codex, use the profile's `config.toml`. For Claude or Antigravity, use its JSON file with the `mcpServers` entry.
 
