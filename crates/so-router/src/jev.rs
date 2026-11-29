@@ -2,9 +2,12 @@
 //! The API key is never logged, printed or placed in an error message.
 //!
 //! The decider rates the complexity of the task against fixed anchors (a `score` question).
-//! Privacy: only the task text, the agent profile name and the routing instruction are sent.
-//! Choices, account names, quota, credentials and tokens are not.
+//! `state` carries only the task text (capped at `DECIDER_TASK_CHARS`, head and tail kept) and the
+//! agent profile name. The routing instruction travels once, as `questions.complexity.instructions`.
+//! The `task_family` question is sent only when a level configures `families`.
+//! Privacy: choices, account names, quota, credentials and tokens are never sent.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -67,13 +70,41 @@ pub fn resolve_key(cfg: &Jev, env: EnvFn) -> Option<String> {
         .filter(|k| !k.is_empty())
 }
 
+/// Most task characters sent to the decider; longer text keeps its head and tail.
+pub const DECIDER_TASK_CHARS: usize = 8000;
+const DECIDER_TASK_HEAD: usize = 6000;
+const DECIDER_TASK_TAIL: usize = 2000;
+
+/// The task text as the decider sees it: unchanged up to `DECIDER_TASK_CHARS` characters,
+/// else the first 6000, an omission marker, and the last 2000 characters.
+pub fn decider_task(task: &str) -> Cow<'_, str> {
+    let total = task.chars().count();
+    if total <= DECIDER_TASK_CHARS {
+        return Cow::Borrowed(task);
+    }
+    let head_end = task
+        .char_indices()
+        .nth(DECIDER_TASK_HEAD)
+        .map_or(task.len(), |(i, _)| i);
+    let tail_start = task
+        .char_indices()
+        .nth(total - DECIDER_TASK_TAIL)
+        .map_or(task.len(), |(i, _)| i);
+    Cow::Owned(format!(
+        "{}\n[... {} characters omitted ...]\n{}",
+        &task[..head_end],
+        total - DECIDER_TASK_CHARS,
+        &task[tail_start..]
+    ))
+}
+
 pub struct JevRequest<'a> {
     pub task: &'a str,
-    /// The caller's own system prompt, when it has one; routing never supplies it today.
-    pub system_instruction: &'a str,
     pub routing_instruction: &'a str,
     /// Agent profile name the work is for (`worker` by default).
     pub agent: &'a str,
+    /// Whether to send the `task_family` question (a level configures `families`).
+    pub ask_task_family: bool,
 }
 
 /// An answer that passed validation.
@@ -251,30 +282,31 @@ fn parse_usage(data: &Value) -> RouteUsage {
 }
 
 pub fn build_payload(model: &str, req: &JevRequest<'_>) -> Value {
-    let mut criteria_map = serde_json::Map::new();
-    for (k, v) in TASK_FAMILY_CRITERIA {
-        criteria_map.insert(k.to_string(), json!(v));
+    let mut questions = json!({
+        "complexity": {
+            "type": "score",
+            "instructions": req.routing_instruction,
+            "criteria": COMPLEXITY_ANCHORS,
+        },
+    });
+    if req.ask_task_family {
+        let mut criteria_map = serde_json::Map::new();
+        for (k, v) in TASK_FAMILY_CRITERIA {
+            criteria_map.insert(k.to_string(), json!(v));
+        }
+        questions["task_family"] = json!({
+            "type": "choice",
+            "instructions": DEFAULT_TASK_FAMILY_INSTRUCTION,
+            "criteria": criteria_map,
+        });
     }
     json!({
         "model": model,
         "state": {
-            "task_content": req.task,
-            "system_instruction": req.system_instruction,
-            "routing_instruction": req.routing_instruction,
+            "task_content": decider_task(req.task),
             "agent": req.agent,
         },
-        "questions": {
-            "complexity": {
-                "type": "score",
-                "instructions": req.routing_instruction,
-                "criteria": COMPLEXITY_ANCHORS,
-            },
-            "task_family": {
-                "type": "choice",
-                "instructions": DEFAULT_TASK_FAMILY_INSTRUCTION,
-                "criteria": criteria_map,
-            },
-        },
+        "questions": questions,
     })
 }
 
@@ -825,9 +857,9 @@ mod tests {
     fn payload_asks_complexity_and_task_family_and_sends_no_account_context() {
         let req = JevRequest {
             task: "t",
-            system_instruction: "",
             routing_instruction: "rate it",
             agent: "worker",
+            ask_task_family: true,
         };
         let b = build_payload("m", &req);
         let q = &b["questions"]["complexity"];
@@ -851,6 +883,66 @@ mod tests {
         assert_eq!(b["questions"].as_object().unwrap().len(), 2);
         assert!(b["state"].get("context").is_none());
         assert_eq!(b["state"]["task_content"], "t");
+    }
+
+    #[test]
+    fn state_has_only_task_content_and_agent() {
+        let req = JevRequest {
+            task: "t",
+            routing_instruction: "rate it",
+            agent: "worker",
+            ask_task_family: false,
+        };
+        let b = build_payload("m", &req);
+        let mut keys: Vec<&str> = b["state"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort();
+        assert_eq!(keys, ["agent", "task_content"]);
+        assert_eq!(b["questions"]["complexity"]["instructions"], "rate it");
+    }
+
+    #[test]
+    fn task_family_question_only_when_asked() {
+        let mut req = JevRequest {
+            task: "t",
+            routing_instruction: "rate it",
+            agent: "worker",
+            ask_task_family: false,
+        };
+        let b = build_payload("m", &req);
+        assert!(b["questions"].get("task_family").is_none());
+        assert_eq!(b["questions"].as_object().unwrap().len(), 1);
+        req.ask_task_family = true;
+        let b = build_payload("m", &req);
+        assert!(b["questions"].get("task_family").is_some());
+    }
+
+    #[test]
+    fn decider_task_is_unchanged_at_the_cap() {
+        let t = "ệ".repeat(DECIDER_TASK_CHARS);
+        assert!(matches!(decider_task(&t), Cow::Borrowed(_)));
+        assert_eq!(decider_task(&t), t);
+    }
+
+    #[test]
+    fn decider_task_keeps_head_and_tail_by_chars() {
+        let t = format!(
+            "{}{}{}",
+            "Xin chào ".repeat(1000), // 9000 chars, multi-byte
+            "ở",
+            "Việt Nam!".repeat(100) // 900 chars
+        );
+        let total = t.chars().count();
+        assert_eq!(total, 9901);
+        let chars: Vec<char> = t.chars().collect();
+        let head: String = chars[..6000].iter().collect();
+        let tail: String = chars[total - 2000..].iter().collect();
+        let expected = format!("{head}\n[... 1901 characters omitted ...]\n{tail}");
+        assert_eq!(decider_task(&t), expected);
     }
 
     #[test]

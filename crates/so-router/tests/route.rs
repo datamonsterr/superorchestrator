@@ -257,18 +257,50 @@ async fn valid_answer_is_source_jev_and_request_has_the_score_shape() {
     let anchors = q["criteria"].as_array().unwrap();
     assert_eq!(anchors.len(), 5);
     assert_eq!(anchors[0], so_core::config::COMPLEXITY_ANCHORS[0]);
+    // No level configures families: the task_family question is not sent.
+    assert!(b["questions"].get("task_family").is_none());
+    assert_eq!(b["questions"].as_object().unwrap().len(), 1);
+    let mut keys: Vec<&str> = b["state"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort();
+    assert_eq!(keys, ["agent", "task_content"]);
+}
+
+#[tokio::test]
+async fn task_family_question_is_sent_when_a_level_configures_families() {
+    let (url, fake) = serve(vec![(200, answer(3.4, 0.9), 0)]).await;
+    let mut w = world(&url, true);
+    let choice_fast: Choice = AGY_FAST.parse().unwrap();
+    let mut high_level = level("high", 63, 100, &[CODEX_BIG, AGY_FAST]);
+    high_level
+        .families
+        .insert(so_core::config::TaskFamily::CodeReview, vec![choice_fast]);
+    w.config.router.levels = vec![high_level];
+    route_detailed(&w.inputs(), &params("do the thing"))
+        .await
+        .unwrap();
+    let seen = fake.seen.lock().unwrap();
+    let b = &seen[0].1;
     let tf = &b["questions"]["task_family"];
     assert_eq!(tf["type"], "choice");
     let tf_criteria = tf["criteria"].as_object().unwrap();
     assert_eq!(tf_criteria.len(), 8);
-    assert!(tf_criteria.contains_key("code_implementation"));
-    assert!(tf_criteria.contains_key("code_review"));
-    assert!(tf_criteria.contains_key("debugging"));
-    assert!(tf_criteria.contains_key("documentation"));
-    assert!(tf_criteria.contains_key("research"));
-    assert!(tf_criteria.contains_key("planning"));
-    assert!(tf_criteria.contains_key("ui_design"));
-    assert!(tf_criteria.contains_key("other"));
+    for k in [
+        "code_implementation",
+        "code_review",
+        "debugging",
+        "documentation",
+        "research",
+        "planning",
+        "ui_design",
+        "other",
+    ] {
+        assert!(tf_criteria.contains_key(k), "missing {k}");
+    }
 }
 
 #[tokio::test]

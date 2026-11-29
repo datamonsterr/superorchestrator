@@ -381,9 +381,14 @@ pub async fn route_with(ctx: &RouteCtx<'_>, params: &RouteParams) -> Result<Rout
     };
     let request = JevRequest {
         task: &params.prompt,
-        system_instruction: "",
         routing_instruction: &ctx.config.router.instruction,
         agent: &agent,
+        ask_task_family: ctx
+            .config
+            .router
+            .levels
+            .iter()
+            .any(|l| l.families.values().any(|m| !m.is_empty())),
     };
     let models = ctx.config.router.jev.resolve_models(ctx.env);
     match decide(
