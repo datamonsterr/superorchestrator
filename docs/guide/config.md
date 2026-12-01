@@ -267,4 +267,4 @@ Each `SO_*` variable falls back to the corresponding `SUPERORCHESTRATOR_*` varia
 | `SO_DISCORD_WEBHOOK` | The Discord webhook URL (name set by `notifications.discord_webhook_env`) |
 | `SO_INSTALL_DIR`, `SO_RELEASE_URL` | Used by `install.sh` only |
 
-The socket is `$XDG_RUNTIME_DIR/so.sock` on Linux (or `/run/user/<uid>/so.sock` if safely usable when `XDG_RUNTIME_DIR` is unset; clients fall back to a live `superorchestrator.sock` or `/tmp/superorchestrator-<uid>/` socket if `so.sock` does not exist). On macOS it is `~/Library/Caches/so/sock`.
+The socket is `$XDG_RUNTIME_DIR/so.sock` on Linux (or `/run/user/<uid>/so.sock` if safely usable when `XDG_RUNTIME_DIR` is unset; clients fall back to a live `superorchestrator.sock` or `/tmp/superorchestrator-<uid>/` socket if `so.sock` does not exist). On macOS it is `~/Library/Caches/superorchestrator/sock`.

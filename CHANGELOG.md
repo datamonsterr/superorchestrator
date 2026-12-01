@@ -63,21 +63,21 @@ Fixes for the GitHub security advisories below. Several change behaviour; see "C
 - **Renamed product and CLI from `superorchestrator` to `SO` (`so`)** (see ADR-0017 and [Migration from superorchestrator](#migration-from-superorchestrator)):
   - Binary crate `crates/so`, primary binary `so` (`superorchestrator` is kept as a deprecated alias binary for one release, warning when stderr is a TTY).
   - Environment variables renamed to `SO_*` (`SO_CONFIG_DIR`, `SO_SOCKET`, `SO_RUN_ID`, `SO_RUN_TOKEN`, `SO_LOG`, `SO_ROUTER_MODEL`, `SO_ROUTER_FALLBACK_MODEL`, `SO_DECIDER`, `SO_CLEF_MODEL`, `SO_CLEF_ESCALATE_MODEL`, `SO_DISCORD_WEBHOOK`, `SO_INSTALL_DIR`).
-  - Default paths renamed to `~/.config/so`, `$XDG_RUNTIME_DIR/so.sock` (macOS `~/Library/Caches/so/sock`), and `.so/`.
+  - Default paths renamed to `~/.config/so`, `$XDG_RUNTIME_DIR/so.sock` (macOS `~/Library/Caches/superorchestrator/sock`), and `.so/`.
   - MCP server renamed to `so` (`mcp__so__*` tools); shipped skills renamed to `use-so-mcp`, `so-cli`, and `so-config`; managed blocks use `<!-- so:begin -->` / `<!-- so:end -->` and `<!-- so:managed -->`.
 
 ### Migration from superorchestrator
 
 - **What happens automatically**:
   - On first run, if `~/.config/so` does not exist and `~/.config/superorchestrator` is a real directory, `so` renames it to `~/.config/so` and leaves a symlink at `~/.config/superorchestrator` (falling back to the old path if the rename fails).
-  - `SO_*` environment variables fall back to `SUPERORCHESTRATOR_*`; supervisor-launched children receive both.
+  - `SO_*` environment variables (including `SO_DISCORD_WEBHOOK` and any `SO_*` name configured in `notifications.discord_webhook_env`) fall back to `SUPERORCHESTRATOR_*`; supervisor-launched children receive both.
   - Clients check `so.sock` first and fall back to `superorchestrator.sock` if a live listener is running there.
   - Project `.superorchestrator/` directories are still read if `.so/` is absent (`.so/` wins when both exist).
   - `so install` replaces managed legacy `superorchestrator` MCP entries, removes legacy `superorchestrator*` skill directories, and replaces `<!-- superorchestrator:begin -->` blocks.
 - **What you should do**:
   1. Install the new release (e.g. via `install.sh`).
   2. Run `so install` to update MCP registrations, skills, and managed `CLAUDE.md` / `AGENTS.md` blocks.
-  3. Restart the supervisor (`so daemon stop` or restart the service) once no runs are active so it binds `so.sock`.
+  3. Restart the supervisor (stop the running supervisor process or its service) once no runs are active so it binds `so.sock`.
   4. Update scripts, CI, and environment files from `superorchestrator` / `SUPERORCHESTRATOR_*` to `so` / `SO_*`.
   5. Reinstall the Claude Code / Codex plugins under the `so` name.
 - **Deprecation timeline**: the `superorchestrator` alias binary will be removed in the **next release**.
