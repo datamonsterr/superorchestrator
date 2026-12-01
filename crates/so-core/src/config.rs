@@ -122,6 +122,177 @@ pub enum OnUnreachable {
     Heuristic,
 }
 
+pub const ENV_DECIDER: &str = "SUPERORCHESTRATOR_DECIDER";
+pub const ENV_CLEF_MODEL: &str = "SUPERORCHESTRATOR_CLEF_MODEL";
+pub const ENV_CLEF_ESCALATE_MODEL: &str = "SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Decider {
+    #[default]
+    Clef,
+    Jev,
+}
+
+impl Decider {
+    fn is_jev(&self) -> bool {
+        *self == Self::Jev
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Clef => "clef",
+            Self::Jev => "jev",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Clef => "Clef",
+            Self::Jev => "Jev",
+        }
+    }
+}
+
+impl std::str::FromStr for Decider {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
+        match value.trim() {
+            "clef" => Ok(Self::Clef),
+            "jev" => Ok(Self::Jev),
+            _ => Err("expected clef or jev"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClefModel {
+    Clef,
+    #[default]
+    ClefFlash,
+}
+
+impl ClefModel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Clef => "clef",
+            Self::ClefFlash => "clef-flash",
+        }
+    }
+}
+
+impl std::str::FromStr for ClefModel {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
+        match value.trim() {
+            "clef" => Ok(Self::Clef),
+            "clef-flash" => Ok(Self::ClefFlash),
+            _ => Err("expected clef or clef-flash"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ClefModel {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        String::deserialize(deserializer)?
+            .parse()
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Clef {
+    /// Dotenv file holding the Cloudflare account ID and API token.
+    pub key_file: String,
+    /// Workers AI URL, with account ID and model placeholders.
+    pub endpoint: String,
+    pub model: ClefModel,
+    /// Tried after a gate rejection or a model error. `none` or empty disables escalation.
+    pub escalate_model: Option<String>,
+    pub timeout: HumanDuration,
+    pub on_unreachable: OnUnreachable,
+    pub min_confidence: Option<f64>,
+}
+
+impl Default for Clef {
+    fn default() -> Self {
+        Self {
+            key_file: "~/.config/superorchestrator/cloudflare.env".into(),
+            endpoint: "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}".into(),
+            model: ClefModel::default(),
+            escalate_model: Some(ClefModel::Clef.as_str().into()),
+            timeout: HumanDuration::from_secs(10),
+            on_unreachable: OnUnreachable::Error,
+            min_confidence: Some(0.40),
+        }
+    }
+}
+
+impl Clef {
+    fn parse_escalate_model(
+        value: Option<&str>,
+    ) -> std::result::Result<Option<ClefModel>, &'static str> {
+        value
+            .map(str::trim)
+            .filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("none"))
+            .map(str::parse)
+            .transpose()
+    }
+
+    pub fn resolve_model(
+        &self,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> std::result::Result<(ClefModel, ModelSource), &'static str> {
+        match env(ENV_CLEF_MODEL).filter(|v| !v.trim().is_empty()) {
+            Some(value) => value
+                .parse()
+                .map(|model| (model, ModelSource::Env))
+                .map_err(|_| "SUPERORCHESTRATOR_CLEF_MODEL must be clef or clef-flash"),
+            None if self.model == ClefModel::default() => Ok((self.model, ModelSource::Default)),
+            None => Ok((self.model, ModelSource::Config)),
+        }
+    }
+
+    /// An empty environment override counts as unset, as for the Jev fallback model.
+    pub fn resolve_models(
+        &self,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> std::result::Result<JevModels, &'static str> {
+        let (primary, primary_source) = self.resolve_model(&env)?;
+        let override_value = env(ENV_CLEF_ESCALATE_MODEL).filter(|v| !v.trim().is_empty());
+        let (fallback, fallback_source) = if let Some(value) = override_value.as_deref() {
+            let model = Self::parse_escalate_model(Some(value)).map_err(
+                |_| "SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL must be clef, clef-flash or none",
+            )?;
+            (model, ModelSource::Env)
+        } else {
+            let model = Self::parse_escalate_model(self.escalate_model.as_deref())
+                .map_err(|_| "router.clef.escalate_model must be clef, clef-flash or none")?;
+            let source = if model == Some(ClefModel::Clef) {
+                ModelSource::Default
+            } else {
+                ModelSource::Config
+            };
+            (model, source)
+        };
+        Ok(JevModels {
+            backend: Decider::Clef,
+            primary: primary.as_str().into(),
+            primary_source,
+            fallback: fallback
+                .filter(|&model| model != primary)
+                .map(|model| model.as_str().into()),
+            fallback_source,
+        })
+    }
+}
+
 /// Environment variable that overrides `router.jev.model`.
 pub const ENV_ROUTER_MODEL: &str = "SUPERORCHESTRATOR_ROUTER_MODEL";
 /// Environment variable that overrides `router.jev.fallback_model` (`none` disables it).
@@ -149,6 +320,8 @@ impl std::fmt::Display for ModelSource {
 /// The decider models in effect, with where each came from (env > config > default).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct JevModels {
+    #[serde(default, skip_serializing_if = "Decider::is_jev")]
+    pub backend: Decider,
     pub primary: String,
     pub primary_source: ModelSource,
     /// `None` when there is no fallback.
@@ -163,7 +336,11 @@ impl JevModels {
             Some(m) => format!("{m} ({})", self.fallback_source),
             None => format!("none ({})", self.fallback_source),
         };
-        format!("{} ({}); fallback {fb}", self.primary, self.primary_source)
+        let action = match self.backend {
+            Decider::Clef => "escalate",
+            Decider::Jev => "fallback",
+        };
+        format!("{} ({}); {action} {fb}", self.primary, self.primary_source)
     }
 }
 
@@ -195,6 +372,7 @@ impl Jev {
             .map(|m| m.trim().to_string())
             .filter(|m| !m.is_empty() && !m.eq_ignore_ascii_case("none") && *m != primary);
         JevModels {
+            backend: Decider::Jev,
             primary,
             primary_source,
             fallback,
@@ -493,12 +671,26 @@ pub struct Router {
     pub priority: Vec<Harness>,
     pub weights: Weights,
     pub instruction: String,
+    pub decider: Decider,
+    pub clef: Clef,
     pub jev: Jev,
     pub policy: Policy,
     pub levels: Vec<Level>,
 }
 
 impl Router {
+    pub fn resolve_decider(
+        &self,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> std::result::Result<Decider, &'static str> {
+        match env(ENV_DECIDER).filter(|v| !v.trim().is_empty()) {
+            Some(value) => value
+                .parse()
+                .map_err(|_| "SUPERORCHESTRATOR_DECIDER must be clef or jev"),
+            None => Ok(self.decider),
+        }
+    }
+
     /// Whether the decider should be asked for the task family: some level lists models
     /// for at least one family.
     pub fn asks_task_family(&self) -> bool {
@@ -519,6 +711,8 @@ impl Default for Router {
             ],
             weights: Weights::default(),
             instruction: DEFAULT_ROUTER_INSTRUCTION.to_string(),
+            decider: Decider::default(),
+            clef: Clef::default(),
             jev: Jev::default(),
             policy: Policy::default(),
             levels: default_levels(),
@@ -802,6 +996,17 @@ impl Config {
         }
         if self.limits.max_children == 0 {
             return Err("limits.max_children must be at least 1".into());
+        }
+        if Clef::parse_escalate_model(self.router.clef.escalate_model.as_deref()).is_err() {
+            return Err("router.clef.escalate_model must be clef, clef-flash or none".into());
+        }
+        if self
+            .router
+            .clef
+            .min_confidence
+            .is_some_and(|confidence| !(0.0..=1.0).contains(&confidence))
+        {
+            return Err("router.clef.min_confidence must be between 0 and 1".into());
         }
         let clairic = &self.review.clairic;
         if !(0.0..=1.0).contains(&clairic.min_confidence) {
@@ -1638,6 +1843,7 @@ mod tests {
         let mut full = Config::default();
         full.ui.token = Some("t".into());
         full.router.jev.key_file = Some("f".into());
+        full.router.clef.min_confidence = Some(0.4);
         full.defaults = Defaults {
             harness: Some(Harness::Agy),
             model: Some("m".into()),
@@ -1910,6 +2116,117 @@ mod tests {
         let encoded = toml::to_string(&c).unwrap();
         let decoded: Config = toml::from_str(&encoded).unwrap();
         assert_eq!(decoded.orchestrator.reserved_accounts, vec!["codex-1"]);
+    }
+
+    #[test]
+    fn clef_defaults_and_dotted_keys() {
+        let mut cfg = Config::default();
+        for (key, value) in [
+            ("router.decider", "clef"),
+            ("router.clef.model", "clef-flash"),
+            ("router.clef.escalate_model", "clef"),
+            ("router.clef.timeout", "10s"),
+            ("router.clef.on_unreachable", "error"),
+            (
+                "router.clef.key_file",
+                "~/.config/superorchestrator/cloudflare.env",
+            ),
+            (
+                "router.clef.endpoint",
+                "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}",
+            ),
+        ] {
+            assert_eq!(cfg.get(key).unwrap().as_deref(), Some(value));
+        }
+        assert_eq!(cfg.router.clef.min_confidence, Some(0.40));
+        cfg.set("router.decider", "jev").unwrap();
+        cfg.set("router.clef.min_confidence", "0.35").unwrap();
+        assert_eq!(cfg.get("router.decider").unwrap().as_deref(), Some("jev"));
+        assert_eq!(
+            cfg.get("router.clef.min_confidence").unwrap().as_deref(),
+            Some("0.35")
+        );
+        assert!(cfg.set("router.clef.model", "unknown").is_err());
+    }
+
+    #[test]
+    fn clef_table_rejects_unknown_fields_and_invalid_models() {
+        let path = std::path::Path::new("config.toml");
+        let valid = "[router]\ndecider = 'clef'\n[router.clef]\nmodel = ' clef '\n";
+        assert!(Config::parse(valid, path).is_ok());
+        for field in ["unknown = 'x'", "model = 'CLEF'", "model = 'clef-ultra'"] {
+            let text = format!("[router.clef]\n{field}\n");
+            assert!(Config::parse(&text, path).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn clef_escalation_model_can_be_set_disabled_and_reset() {
+        let (_d, paths) = tmp();
+        let key = "router.clef.escalate_model";
+        for value in ["clef-flash", " NoNe ", "", "clef"] {
+            let config = Config::set_in_file(&paths, key, value).unwrap();
+            assert_eq!(config.get(key).unwrap().as_deref(), Some(value));
+            assert_eq!(Config::load(&paths).unwrap(), config);
+        }
+        assert!(Config::set_in_file(&paths, key, "clef-ultra").is_err());
+        assert!(Config::parse("[router.clef]\nescalate_model = 1", &paths.config_toml()).is_err());
+        let config = Config::unset_in_file(&paths, key).unwrap();
+        assert_eq!(config.get(key).unwrap().as_deref(), Some("clef"));
+    }
+
+    #[test]
+    fn clef_escalation_environment_uses_jev_precedence() {
+        let mut clef = Clef::default();
+        let defaults = clef.resolve_models(|_| None).unwrap();
+        assert_eq!(
+            defaults.describe(),
+            "clef-flash (default); escalate clef (default)"
+        );
+        let empty_override = clef
+            .resolve_models(|name| (name == ENV_CLEF_ESCALATE_MODEL).then(|| "  ".into()))
+            .unwrap();
+        assert_eq!(empty_override, defaults);
+        clef.escalate_model = Some("none".into());
+        let enabled = clef
+            .resolve_models(|name| (name == ENV_CLEF_ESCALATE_MODEL).then(|| " clef ".into()))
+            .unwrap();
+        assert_eq!(enabled.fallback.as_deref(), Some("clef"));
+        assert_eq!(enabled.fallback_source, ModelSource::Env);
+        let equal_to_primary = clef
+            .resolve_models(|name| match name {
+                ENV_CLEF_MODEL | ENV_CLEF_ESCALATE_MODEL => Some("clef".into()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(equal_to_primary.fallback, None);
+    }
+
+    #[test]
+    fn decider_and_clef_model_environment_overrides_are_validated() {
+        let router = Router::default();
+        assert_eq!(router.resolve_decider(|_| None), Ok(Decider::Clef));
+        assert_eq!(
+            router.resolve_decider(|name| (name == ENV_DECIDER).then(|| " jev ".into())),
+            Ok(Decider::Jev)
+        );
+        assert!(router.resolve_decider(|_| Some("other".into())).is_err());
+        assert_eq!(
+            router.clef.resolve_model(|_| Some(" ".into())),
+            Ok((ClefModel::ClefFlash, ModelSource::Default))
+        );
+        assert_eq!(
+            router
+                .clef
+                .resolve_model(|name| (name == ENV_CLEF_MODEL).then(|| " clef ".into())),
+            Ok((ClefModel::Clef, ModelSource::Env))
+        );
+        assert!(
+            router
+                .clef
+                .resolve_model(|_| Some("clef-preview".into()))
+                .is_err()
+        );
     }
 
     #[test]

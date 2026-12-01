@@ -149,6 +149,8 @@ List configured levels and their model refs from the CLI:
 superorchestrator levels list
 ```
 
+The default complexity decider is Cloudflare's Clef on Workers AI (`clef-flash`, escalating to `clef`), then Jev if an OpenRouter key is set, then a local heuristic. One Cloudflare API token in `~/.config/superorchestrator/cloudflare.env` enables it; see [Clef decider (Workers AI)](docs/guide/routing.md#clef-decider-workers-ai).
+
 Read the [routing guide](docs/guide/routing.md) to configure levels, model refs, task family preferences, the complexity decider, and finding a System One model.
 
 ## Web UI

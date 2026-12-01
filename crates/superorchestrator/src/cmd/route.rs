@@ -5,7 +5,8 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use so_core::AccountFile;
-use so_core::proto::{METHOD_ROUTE, RouteParams, RouteResult};
+use so_core::config::Decider;
+use so_core::proto::{METHOD_ROUTE, RouteParams, RouteResult, RouteSource};
 use so_router::eval::{self, EvalReport};
 use so_router::jev::{process_env, resolve_key};
 use so_router::{Catalog, RouteCtx, Snapshot};
@@ -22,12 +23,14 @@ pub fn run(ctx: &Ctx, args: RouteArgs) -> Result<ExitCode> {
     match args.sub {
         Some(RouteSub::Eval {
             cases,
+            decider,
             require_live,
             min_accuracy,
             min_complexity_accuracy,
         }) => runtime()?.block_on(run_eval(
             ctx,
             cases,
+            decider,
             require_live,
             min_accuracy,
             min_complexity_accuracy,
@@ -72,11 +75,13 @@ async fn route(
             r.choice_id, r.harness, r.model
         )?;
         writeln!(w, "account:    {}", r.account)?;
-        let source = serde_json::to_value(r.source).unwrap_or_default();
-        let source = source.as_str().unwrap_or("");
+        let source = r.source.as_str();
         match r.complexity {
             Some(x) => writeln!(w, "complexity: {x:.1} ({source})")?,
             None => writeln!(w, "source:     {source}")?,
+        }
+        if explain && r.source == RouteSource::Clef && r.complexity.is_some() {
+            writeln!(w, "source: {source}")?;
         }
         if let Some(level) = &r.level {
             writeln!(w, "level:      {level}")?;
@@ -139,6 +144,7 @@ async fn route(
 async fn run_eval(
     ctx: &Ctx,
     cases: Option<std::path::PathBuf>,
+    selected: Option<Decider>,
     require_live: bool,
     min_accuracy: Option<f64>,
     min_complexity_accuracy: Option<f64>,
@@ -154,15 +160,33 @@ async fn run_eval(
         }
     }
     let config = ctx.config()?;
-    if require_live && resolve_key(&config.router.jev, process_env).is_none() {
-        return Err(CliError::new(
-            FAILURE,
-            format!(
+    let decider = match selected {
+        Some(d) => d,
+        None => config
+            .router
+            .resolve_decider(process_env)
+            .map_err(|e| CliError::new(USAGE, e))?,
+    };
+    if decider == Decider::Clef {
+        config
+            .router
+            .clef
+            .resolve_models(process_env)
+            .map_err(|e| CliError::new(USAGE, e))?;
+    }
+    if require_live {
+        let missing = match decider {
+            Decider::Clef if so_router::clef::resolve_credentials(&config.router.clef, process_env).is_none() =>
+                Some("--require-live needs Cloudflare credentials: set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN or router.clef.key_file".to_string()),
+            Decider::Jev if resolve_key(&config.router.jev, process_env).is_none() => Some(format!(
                 "--require-live needs an OpenRouter key: set {} or router.jev.key_file",
-                config.router.jev.key_env
-            ),
-        )
-        .into());
+                config.router.jev.key_env,
+            )),
+            _ => None,
+        };
+        if let Some(message) = missing {
+            return Err(CliError::new(FAILURE, message).into());
+        }
     }
     let cases = match cases {
         Some(p) => {
@@ -193,7 +217,7 @@ async fn run_eval(
         env: process_env,
         cache: None,
     };
-    let report = eval::evaluate(&rc, &cases).await;
+    let report = eval::evaluate_with_decider(&rc, &cases, decider).await;
     ctx.emit(&report, |w| human_report(w, &report))?;
 
     let mut failures = Vec::new();
@@ -225,11 +249,12 @@ async fn run_eval(
         let without_live_score = report
             .cases
             .iter()
-            .filter(|case| case.error.is_none() && case.source != "jev")
+            .filter(|case| case.error.is_none() && case.source != decider.as_str())
             .count();
         if without_live_score > 0 {
             failures.push(format!(
-                "{without_live_score} case(s) routed without a live Jev score"
+                "{without_live_score} case(s) routed without a live {} score",
+                decider.name(),
             ));
         }
     }
@@ -256,7 +281,8 @@ fn human_report(w: &mut dyn Write, r: &EvalReport) -> std::io::Result<()> {
     writeln!(w, "errors:              {}", r.errors_count)?;
     writeln!(
         w,
-        "decider:             {} (this shell's environment)",
+        "decider:             {} {} (this shell's environment)",
+        r.decider.name(),
         r.decider_models.describe()
     )?;
     let sources: Vec<String> = r.sources.iter().map(|(k, v)| format!("{k}={v}")).collect();

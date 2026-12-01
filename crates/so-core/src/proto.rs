@@ -250,9 +250,21 @@ pub struct RouteParams {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RouteSource {
+    Clef,
     Jev,
     Heuristic,
     Pinned,
+}
+
+impl RouteSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Clef => "clef",
+            Self::Jev => "jev",
+            Self::Heuristic => "heuristic",
+            Self::Pinned => "pinned",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -322,7 +334,8 @@ pub struct RouteResult {
     /// walks this list, then re-routes with `exclude_accounts`.
     #[serde(default)]
     pub ranked_accounts: Vec<String>,
-    /// The decider's answer came from the supervisor's decision cache: no request was made and `usage` is zero.
+    /// The answer came from the supervisor's decision cache. A failed backend earlier in the
+    /// route can still contribute to `usage`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub decider_cached: bool,
 }

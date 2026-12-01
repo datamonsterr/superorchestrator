@@ -18,7 +18,14 @@
 # default_cooldown = "5h"
 
 # [router]
+# decider = "clef"                          # or "jev"; env SUPERORCHESTRATOR_DECIDER
 # priority = ["agy", "opencode", "codex", "claude"]
+#
+# [router.clef]
+# key_file = "~/.config/superorchestrator/cloudflare.env"   # CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN
+# model = "clef-flash"                      # or "clef"; env SUPERORCHESTRATOR_CLEF_MODEL
+# escalate_model = "clef"                   # "none" disables; env SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL
+# min_confidence = 0.40                     # gate for both Clef models
 #
 # [router.jev]
 # model = "typesafe/jev-1.14"   # any OpenRouter id; env SUPERORCHESTRATOR_ROUTER_MODEL

@@ -114,27 +114,56 @@ pub fn run_checks(paths: &Paths, host: &HostEnv) -> DoctorReport {
 /// differ.
 fn check_decider(c: &mut Checks, cfg: Option<&Config>) {
     let Some(cfg) = cfg else { return };
-    let jev = &cfg.router.jev;
-    let models = jev.resolve_models(so_router::jev::process_env);
-    let has_key = so_router::jev::resolve_key(jev, so_router::jev::process_env).is_some();
-    let policy = match jev.on_unreachable {
-        so_core::config::OnUnreachable::Error => "error",
-        so_core::config::OnUnreachable::Heuristic => "heuristic",
+    use so_core::config::{Decider, OnUnreachable};
+    use so_router::jev::process_env;
+
+    let router = &cfg.router;
+    let active = router.resolve_decider(process_env);
+    let clef_models = router.clef.resolve_models(process_env);
+    let clef_has_key = so_router::clef::resolve_credentials(&router.clef, process_env).is_some();
+    let jev = &router.jev;
+    let jev_models = jev.resolve_models(process_env);
+    let jev_has_key = so_router::jev::resolve_key(jev, process_env).is_some();
+    let policy = |setting| match setting {
+        OnUnreachable::Error => "error",
+        OnUnreachable::Heuristic => "heuristic",
+    };
+    let clef_model_detail = clef_models
+        .as_ref()
+        .map_or_else(|reason| (*reason).into(), |models| models.describe());
+    let clef_key_status = if clef_has_key {
+        "Cloudflare credentials available"
+    } else {
+        "Cloudflare credentials missing (CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN or router.clef.key_file)"
+    };
+    let jev_key_status = if jev_has_key {
+        "OpenRouter key available".into()
+    } else {
+        format!("no OpenRouter key ({} or router.jev.key_file)", jev.key_env)
+    };
+    let active_detail = active.map_or_else(str::to_string, |backend| {
+        format!("active {}", backend.name())
+    });
+    let jev_label = if active == Ok(Decider::Clef) {
+        "Jev fallback"
+    } else {
+        "Jev"
     };
     let detail = format!(
-        "{}; on_unreachable = {policy}; read from this shell's environment",
-        models.describe()
+        "{active_detail}. Clef model {clef_model_detail}, {clef_key_status}, on_unreachable = {}. {jev_label} {}: {jev_key_status}, on_unreachable = {}. Read from this shell's environment.",
+        policy(router.clef.on_unreachable),
+        jev_models.describe(),
+        policy(jev.on_unreachable),
     );
-    if has_key {
+    let ready = match active {
+        Ok(Decider::Clef) => clef_has_key && clef_models.is_ok(),
+        Ok(Decider::Jev) => jev_has_key,
+        Err(_) => false,
+    };
+    if ready {
         c.ok("router decider", detail);
     } else {
-        c.warn(
-            "router decider",
-            format!(
-                "no OpenRouter key ({} or router.jev.key_file): routing uses the heuristic only; {detail}",
-                jev.key_env
-            ),
-        );
+        c.warn("router decider", detail);
     }
 }
 
