@@ -1,548 +1,39 @@
 //! Jev decider client (SPEC 8.3): OpenRouter `POST /api/alpha/decisions`.
 //! The API key is never logged, printed or placed in an error message.
-//!
-//! The decider rates the complexity of the task against fixed anchors (a `score` question).
-//! `state` carries only the task text (over `DECIDER_TASK_CHARS` it keeps the first 6000 and last 2000 characters) and the
-//! agent profile name. The routing instruction travels once, as `questions.complexity.instructions`.
-//! The `task_family` question is sent only when a level configures `families`.
-//! Privacy: choices, account names, quota, credentials and tokens are never sent.
 
-use std::borrow::Cow;
-use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use serde_json::{Value, json};
-use so_core::config::{
-    COMPLEXITY_ANCHORS, DEFAULT_TASK_FAMILY_INSTRUCTION, Jev, JevModels, Policy,
-    TASK_FAMILY_CRITERIA, TaskFamily,
+use so_core::config::{Decider, Jev, JevModels, Policy};
+
+pub use crate::decider::{
+    DECIDER_TASK_CHARS, DeciderDecision as JevDecision, DeciderFailure as JevFailure,
+    DeciderRequest as JevRequest, EnvFn, MAX_RESPONSE, Validated, build_payload, complexity_of,
+    decider_task, endpoint_allowed, gate, parse_dotenv, process_env, validate,
 };
-use so_core::expand_tilde;
-use so_core::proto::RouteUsage;
+use crate::decider::{DeciderClient, Failed, read_dotenv};
 
-use crate::http::read_capped;
-
-pub const MAX_RESPONSE: usize = 1_000_000;
-const SUM_TOLERANCE: f64 = 0.02;
-/// Largest gap between the reported score and the probability-weighted mean of the anchors.
-const SCORE_TOLERANCE: f64 = 0.25;
-
-/// Environment lookup, a plain function so tests never touch the process environment.
-pub type EnvFn = fn(&str) -> Option<String>;
-
-pub fn process_env(name: &str) -> Option<String> {
-    std::env::var(name).ok()
-}
-
-/// `KEY=VALUE` lines; `export ` prefixes, quotes and `#` comments are handled.
-pub fn parse_dotenv(text: &str) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let line = line.strip_prefix("export ").unwrap_or(line);
-        let Some((k, v)) = line.split_once('=') else {
-            continue;
-        };
-        let mut v = v.trim();
-        if let Some(q) = v.chars().next().filter(|c| *c == '"' || *c == '\'')
-            && let Some(end) = v[1..].find(q)
-        {
-            v = &v[1..=end];
-        } else if let Some(i) = v.find(" #") {
-            v = v[..i].trim();
-        }
-        out.insert(k.trim().to_string(), v.to_string());
-    }
-    out
-}
+#[cfg(test)]
+use {
+    serde_json::{Value, json},
+    so_core::config::{
+        COMPLEXITY_ANCHORS, DEFAULT_TASK_FAMILY_INSTRUCTION, TASK_FAMILY_CRITERIA, TaskFamily,
+    },
+    std::borrow::Cow,
+};
 
 /// The key from `key_env`, else from the dotenv `key_file`. `None` when neither has one.
 pub fn resolve_key(cfg: &Jev, env: EnvFn) -> Option<String> {
     if let Some(k) = env(&cfg.key_env).filter(|k| !k.trim().is_empty()) {
         return Some(k.trim().to_string());
     }
-    let path = expand_tilde(cfg.key_file.as_deref()?).ok()?;
-    let text = std::fs::read_to_string(path).ok()?;
-    parse_dotenv(&text)
+    read_dotenv(cfg.key_file.as_deref()?)?
         .remove(&cfg.key_env)
         .filter(|k| !k.is_empty())
-}
-
-/// Task text over this many characters keeps its first 6000 and last 2000 characters, with an
-/// omission marker between.
-pub const DECIDER_TASK_CHARS: usize = 8000;
-const DECIDER_TASK_HEAD: usize = 6000;
-const DECIDER_TASK_TAIL: usize = 2000;
-
-/// The task text as the decider sees it: unchanged up to `DECIDER_TASK_CHARS` characters,
-/// else the first 6000, an omission marker, and the last 2000 characters.
-pub fn decider_task(task: &str) -> Cow<'_, str> {
-    let total = task.chars().count();
-    if total <= DECIDER_TASK_CHARS {
-        return Cow::Borrowed(task);
-    }
-    let head_end = task
-        .char_indices()
-        .nth(DECIDER_TASK_HEAD)
-        .map_or(task.len(), |(i, _)| i);
-    let tail_start = task
-        .char_indices()
-        .nth(total - DECIDER_TASK_TAIL)
-        .map_or(task.len(), |(i, _)| i);
-    Cow::Owned(format!(
-        "{}\n[... {} characters omitted ...]\n{}",
-        &task[..head_end],
-        total - DECIDER_TASK_CHARS,
-        &task[tail_start..]
-    ))
-}
-
-pub struct JevRequest<'a> {
-    pub task: &'a str,
-    pub routing_instruction: &'a str,
-    /// Agent profile name the work is for (`worker` by default).
-    pub agent: &'a str,
-    /// Whether to send the `task_family` question (a level configures `families`).
-    pub ask_task_family: bool,
-}
-
-/// An answer that passed validation.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Validated {
-    /// The probability-weighted anchor index, 0 to `anchors - 1`.
-    pub score: f64,
-    /// `score` mapped to 0 to 100, one decimal.
-    pub complexity: f64,
-    pub confidence: f64,
-    /// Probability per anchor, keyed "0" to "n-1".
-    pub probabilities: BTreeMap<String, f64>,
-    /// Selected task family, if answered and valid.
-    pub task_family: Option<TaskFamily>,
-    /// Task family confidence, if answered.
-    pub task_family_confidence: Option<f64>,
-    /// Task family probabilities, keyed by family name.
-    pub task_family_probabilities: BTreeMap<String, f64>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct JevDecision {
-    pub validated: Validated,
-    pub usage: RouteUsage,
-    /// The model that answered: the response's model id, else the requested one.
-    pub model: String,
-}
-
-/// Why the decider did not decide. `reason` carries no secrets.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct JevFailure {
-    pub reason: String,
-    pub confidence: Option<f64>,
-    pub probabilities: BTreeMap<String, f64>,
-    pub usage: RouteUsage,
-    /// The model that gave the rejected answer; `None` when no model answered.
-    pub model: Option<String>,
-    /// The decider could not be reached or refused the request (transport error, timeout,
-    /// 429, 5xx, a missing model, or a rejected key), as opposed to an answer that validation
-    /// or the gate rejected. `reason` then names the models, the cause and the next step.
-    pub unreachable: bool,
-}
-
-impl JevFailure {
-    fn new(reason: impl Into<String>) -> Self {
-        Self {
-            reason: reason.into(),
-            ..Self::default()
-        }
-    }
-}
-
-fn unit(v: &Value) -> Option<f64> {
-    v.as_f64()
-        .filter(|x| x.is_finite() && (0.0..=1.0).contains(x))
-}
-
-/// Maps an anchor index in `[0, anchors - 1]` to complexity 0 to 100, one decimal.
-pub fn complexity_of(score: f64, anchors: usize) -> f64 {
-    let top = (anchors - 1) as f64;
-    (score / top * 100.0 * 10.0).round() / 10.0
-}
-
-/// Validation of a response body against the anchor list.
-pub fn validate(data: &Value) -> Result<Validated, String> {
-    let bad = |m: &str| Err(m.to_string());
-    let n = COMPLEXITY_ANCHORS.len();
-    let Some(answer) = data.pointer("/answers/complexity") else {
-        return bad("response has no complexity answer");
-    };
-    if answer.get("type").and_then(Value::as_str) != Some("score") {
-        return bad("answer type is not score");
-    }
-    let Some(score) = answer
-        .get("score")
-        .and_then(Value::as_f64)
-        .filter(|x| x.is_finite() && (0.0..=(n - 1) as f64).contains(x))
-    else {
-        return bad("score is not a finite number within the anchor range");
-    };
-    let Some(confidence) = answer.get("confidence").and_then(unit) else {
-        return bad("confidence is not a finite number in [0, 1]");
-    };
-    let Some(map) = answer.get("probabilities").and_then(Value::as_object) else {
-        return bad("probabilities missing");
-    };
-    let expected: Vec<String> = (0..n).map(|i| i.to_string()).collect();
-    if map.len() != n || !expected.iter().all(|k| map.contains_key(k)) {
-        return bad("probabilities do not cover exactly the anchors");
-    }
-    let mut probabilities = BTreeMap::new();
-    for (k, v) in map {
-        let Some(p) = unit(v) else {
-            return bad("a probability is not a finite number in [0, 1]");
-        };
-        probabilities.insert(k.clone(), p);
-    }
-    if (probabilities.values().sum::<f64>() - 1.0).abs() > SUM_TOLERANCE {
-        return bad("probabilities do not sum to 1");
-    }
-    let expected_score: f64 = probabilities
-        .iter()
-        .filter_map(|(k, p)| k.parse::<f64>().ok().map(|i| i * p))
-        .sum();
-    if (score - expected_score).abs() > SCORE_TOLERANCE {
-        return bad("score disagrees with probabilities");
-    }
-
-    // Optional task_family answer: if present and a valid choice, extract it;
-    // on missing or unknown data, gracefully fall back to None.
-    let mut task_family = None;
-    let mut task_family_confidence = None;
-    let mut task_family_probabilities = BTreeMap::new();
-    if let Some(tf_answer) = data.pointer("/answers/task_family")
-        && tf_answer.get("type").and_then(Value::as_str) == Some("choice")
-        && let Some(choice_str) = tf_answer.get("choice").and_then(Value::as_str)
-        && let Ok(fam) = choice_str.parse::<TaskFamily>()
-    {
-        task_family = Some(fam);
-        if let Some(map) = tf_answer.get("probabilities").and_then(Value::as_object) {
-            for (k, v) in map {
-                if let Some(p) = unit(v) {
-                    task_family_probabilities.insert(k.clone(), p);
-                }
-            }
-        }
-        task_family_confidence = tf_answer
-            .get("confidence")
-            .and_then(unit)
-            .or_else(|| task_family_probabilities.get(choice_str).copied());
-    }
-
-    Ok(Validated {
-        score,
-        complexity: complexity_of(score, n),
-        confidence,
-        probabilities,
-        task_family,
-        task_family_confidence,
-        task_family_probabilities,
-    })
-}
-
-/// Policy gate: checks complexity confidence, and applies the confidence threshold
-/// to optional task_family independently of valid complexity.
-pub fn gate(v: &mut Validated, policy: &Policy) -> Result<(), String> {
-    if v.confidence < policy.min_confidence {
-        return Err("confidence below the configured threshold".into());
-    }
-    // Optional task_family requires confidence >= min_confidence and > 0.0.
-    // If missing, zero, invalid, or below the policy threshold, drop it so ordinary
-    // level ordering is preserved without rejecting valid complexity.
-    if !v
-        .task_family_confidence
-        .is_some_and(|c| c >= policy.min_confidence && c > 0.0)
-    {
-        v.task_family = None;
-        v.task_family_confidence = None;
-        v.task_family_probabilities.clear();
-    }
-    Ok(())
-}
-
-fn parse_usage(data: &Value) -> RouteUsage {
-    let num = |k: &str| {
-        data.pointer(&format!("/usage/{k}"))
-            .and_then(Value::as_f64)
-            .filter(|x| x.is_finite() && *x >= 0.0)
-    };
-    RouteUsage {
-        input_tokens: num("input_tokens").map_or(0, |x| x as u64),
-        output_tokens: num("output_tokens").map_or(0, |x| x as u64),
-        cost: num("cost").unwrap_or(0.0),
-    }
-}
-
-pub fn build_payload(model: &str, req: &JevRequest<'_>) -> Value {
-    let mut questions = json!({
-        "complexity": {
-            "type": "score",
-            "instructions": req.routing_instruction,
-            "criteria": COMPLEXITY_ANCHORS,
-        },
-    });
-    if req.ask_task_family {
-        let mut criteria_map = serde_json::Map::new();
-        for (k, v) in TASK_FAMILY_CRITERIA {
-            criteria_map.insert(k.to_string(), json!(v));
-        }
-        questions["task_family"] = json!({
-            "type": "choice",
-            "instructions": DEFAULT_TASK_FAMILY_INSTRUCTION,
-            "criteria": criteria_map,
-        });
-    }
-    json!({
-        "model": model,
-        "state": {
-            "task_content": decider_task(req.task),
-            "agent": req.agent,
-        },
-        "questions": questions,
-    })
-}
-
-/// Longest wait honoured from `Retry-After`.
-const MAX_RETRY_WAIT: Duration = Duration::from_secs(3);
-/// Pause before retrying a failure that gave no `Retry-After`.
-const BACKOFF: Duration = Duration::from_millis(150);
-
-enum Attempt {
-    Done(Value),
-    /// Worth one retry after the given pause.
-    Transient(String, Duration),
-    /// Not retried.
-    Permanent(String, Perm),
-}
-
-/// Why a failure is permanent.
-#[derive(Clone, Copy)]
-enum Perm {
-    /// The model cannot be used (HTTP 400/404 for a missing model, or a request that never
-    /// completed): the fallback model may try.
-    Model,
-    /// The key was refused (HTTP 401/403): another model would be refused too.
-    Auth,
-    /// Anything else, such as an unreadable or oversized response.
-    Other,
-}
-
-fn retry_after(resp: &reqwest::Response) -> Duration {
-    resp.headers()
-        .get(reqwest::header::RETRY_AFTER)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .map_or(BACKOFF, |s| Duration::from_secs(s).min(MAX_RETRY_WAIT))
-}
-
-/// Whether a decider endpoint uses an allowed transport: https, or plain http to a loopback host
-/// (tests and local proxies). The bearer key must not travel in clear text.
-pub fn endpoint_allowed(endpoint: &str) -> bool {
-    let Ok(url) = reqwest::Url::parse(endpoint) else {
-        return false;
-    };
-    match url.scheme() {
-        "https" => true,
-        "http" => url.host_str().is_some_and(|h| {
-            h == "localhost"
-                || h.trim_matches(['[', ']'])
-                    .parse::<std::net::IpAddr>()
-                    .is_ok_and(|ip| ip.is_loopback())
-        }),
-        _ => false,
-    }
-}
-
-async fn attempt(
-    http: &reqwest::Client,
-    cfg: &Jev,
-    key: &str,
-    payload: &Value,
-    timeout: Duration,
-) -> Attempt {
-    let sent = http
-        .post(&cfg.endpoint)
-        .timeout(timeout)
-        .bearer_auth(key)
-        .json(payload)
-        .send()
-        .await;
-    let resp = match sent {
-        Ok(r) => r,
-        Err(e) => {
-            let mut chain = String::new();
-            let mut cur: Option<&dyn std::error::Error> = Some(&e);
-            while let Some(err) = cur {
-                if !chain.is_empty() {
-                    chain.push_str(": ");
-                }
-                chain.push_str(&err.to_string());
-                cur = err.source();
-            }
-            tracing::debug!(error_chain = %chain, "Jev request transport error");
-            let lower = chain.to_ascii_lowercase();
-            let cause = if lower.contains("proxy") {
-                "proxy config invalid"
-            } else if lower.contains("tls")
-                || lower.contains("ssl")
-                || lower.contains("certificate")
-                || lower.contains("rustls")
-            {
-                "tls"
-            } else if lower.contains("dns")
-                || lower.contains("resolve")
-                || lower.contains("name or service not known")
-                || lower.contains("failed to lookup address")
-            {
-                "dns"
-            } else if e.is_timeout() {
-                "timeout"
-            } else if e.is_connect() {
-                "connect"
-            } else {
-                "request"
-            };
-            if e.is_timeout() || e.is_connect() {
-                return Attempt::Transient(
-                    format!("Jev request timed out or could not connect ({cause})"),
-                    BACKOFF,
-                );
-            }
-            return Attempt::Permanent(format!("Jev request failed ({cause})"), Perm::Model);
-        }
-    };
-    let status = resp.status();
-    // 408 and 429 say "try again": 429 may carry Retry-After.
-    if status.is_server_error() || status.as_u16() == 408 || status.as_u16() == 429 {
-        return Attempt::Transient(
-            format!("Jev request failed (HTTP {})", status.as_u16()),
-            retry_after(&resp),
-        );
-    }
-    if !status.is_success() {
-        let code = status.as_u16();
-        return match code {
-            400 | 404 => Attempt::Permanent(
-                format!(
-                    "Jev request failed (HTTP {code}: the model id may not exist or the request was refused)"
-                ),
-                Perm::Model,
-            ),
-            401 | 403 => Attempt::Permanent(
-                format!("Jev request failed (HTTP {code}; the key was refused)"),
-                Perm::Auth,
-            ),
-            _ => Attempt::Permanent(format!("Jev request failed (HTTP {code})"), Perm::Other),
-        };
-    }
-    match read_capped(resp, MAX_RESPONSE).await {
-        Ok(body) => match serde_json::from_slice(&body) {
-            Ok(v) => Attempt::Done(v),
-            Err(_) => Attempt::Permanent("Jev returned an invalid response".into(), Perm::Other),
-        },
-        Err(e) if e.contains("size limit") => {
-            Attempt::Permanent("Jev response exceeds the size limit".into(), Perm::Other)
-        }
-        Err(_) => Attempt::Transient("Jev response could not be read".into(), BACKOFF),
-    }
 }
 
 /// Share of `router.jev.timeout` the primary model may use when a fallback is configured; the
 /// rest is left for the fallback, so the whole call stays within the timeout.
 const PRIMARY_SHARE: (u32, u32) = (3, 5);
-
-/// Why one model gave no usable answer.
-enum Failed {
-    /// The model could not be reached or refused the request: the fallback may try.
-    Unusable(JevFailure),
-    /// An answer arrived but validation or the gate rejected it, or the key was refused, or
-    /// the failure is permanent and not about the model: the fallback is not asked.
-    Final(JevFailure),
-}
-
-async fn decide_model(
-    http: &reqwest::Client,
-    cfg: &Jev,
-    model: &str,
-    policy: &Policy,
-    key: &str,
-    req: &JevRequest<'_>,
-    deadline: Instant,
-) -> Result<JevDecision, Failed> {
-    let payload = build_payload(model, req);
-    let mut last = String::new();
-    for n in 0..2 {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(Failed::Unusable(JevFailure::new(if last.is_empty() {
-                "Jev request timed out".to_string()
-            } else {
-                last
-            })));
-        }
-        match attempt(http, cfg, key, &payload, left).await {
-            Attempt::Done(data) => {
-                let usage = parse_usage(&data);
-                let answered = data
-                    .get("model")
-                    .and_then(Value::as_str)
-                    .filter(|m| !m.is_empty() && m.len() <= 200)
-                    .unwrap_or(model)
-                    .to_string();
-                let mut validated = validate(&data).map_err(|e| {
-                    Failed::Final(JevFailure {
-                        usage: usage.clone(),
-                        model: Some(answered.clone()),
-                        ..JevFailure::new(format!("Jev returned an invalid response ({e})"))
-                    })
-                })?;
-                return match gate(&mut validated, policy) {
-                    Ok(()) => Ok(JevDecision {
-                        validated,
-                        usage,
-                        model: answered,
-                    }),
-                    Err(e) => Err(Failed::Final(JevFailure {
-                        reason: format!("Jev decision rejected: {e}"),
-                        confidence: Some(validated.confidence),
-                        probabilities: validated.probabilities,
-                        usage,
-                        model: Some(answered),
-                        unreachable: false,
-                    })),
-                };
-            }
-            Attempt::Permanent(r, why) => {
-                let mut f = JevFailure::new(r);
-                return Err(match why {
-                    Perm::Model => Failed::Unusable(f),
-                    Perm::Auth => {
-                        f.unreachable = true;
-                        Failed::Final(f)
-                    }
-                    Perm::Other => Failed::Final(f),
-                });
-            }
-            Attempt::Transient(r, wait) => {
-                last = r;
-                if n == 0 {
-                    let pause = wait.min(deadline.saturating_duration_since(Instant::now()));
-                    tokio::time::sleep(pause).await;
-                }
-            }
-        }
-    }
-    Err(Failed::Unusable(JevFailure::new(last)))
-}
 
 const NEXT_STEP: &str = "Check the model id (it may not exist), the OpenRouter key and the network, or choose another model with router.jev.model (or SUPERORCHESTRATOR_ROUTER_MODEL).";
 
@@ -587,6 +78,14 @@ pub async fn decide(
             "Jev endpoint must use https (http is allowed only for loopback)",
         ));
     }
+    let client = DeciderClient {
+        backend: Decider::Jev,
+        http,
+        endpoint: &cfg.endpoint,
+        key,
+        policy,
+        input_price_per_million: None,
+    };
     let start = Instant::now();
     let total = cfg.timeout.as_duration();
     let fallback = models.fallback.as_deref();
@@ -595,7 +94,7 @@ pub async fn decide(
         None => start + total,
     };
     let primary = models.primary.as_str();
-    let first = match decide_model(http, cfg, primary, policy, key, req, primary_end).await {
+    let first = match client.decide_model(primary, req, primary_end).await {
         Ok(d) => return Ok(d),
         Err(Failed::Final(mut f)) => {
             if f.unreachable {
@@ -616,7 +115,7 @@ pub async fn decide(
             &[(primary, &first.reason, false)],
         )));
     };
-    match decide_model(http, cfg, fb, policy, key, req, start + total).await {
+    match client.decide_model(fb, req, start + total).await {
         Ok(d) => Ok(d),
         Err(Failed::Final(mut f)) => {
             if f.unreachable {

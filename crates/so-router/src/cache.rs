@@ -9,9 +9,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
-use so_core::config::{Jev, JevModels, Policy};
+use so_core::config::{Decider, JevModels, Policy};
 
-use crate::jev::{JevDecision, JevRequest, build_payload};
+use crate::decider::{DeciderDecision, DeciderRequest, build_payload};
 
 /// How long an answer is kept.
 pub const DEFAULT_TTL: Duration = Duration::from_secs(60 * 60);
@@ -20,15 +20,21 @@ pub const DEFAULT_CAPACITY: usize = 256;
 
 pub type Key = [u8; 32];
 
-/// SHA-256 over the endpoint, both models, the confidence gate and the exact request body the
-/// decider would get for the primary model.
-pub fn decision_key(cfg: &Jev, models: &JevModels, policy: &Policy, req: &JevRequest<'_>) -> Key {
+/// SHA-256 over the backend, endpoint, models, confidence gate and exact primary request body.
+pub fn decision_key(
+    backend: Decider,
+    endpoint: &str,
+    models: &JevModels,
+    policy: &Policy,
+    req: &DeciderRequest<'_>,
+) -> Key {
     let mut h = Sha256::new();
     let mut part = |bytes: &[u8]| {
         h.update((bytes.len() as u64).to_le_bytes());
         h.update(bytes);
     };
-    part(cfg.endpoint.as_bytes());
+    part(backend.as_str().as_bytes());
+    part(endpoint.as_bytes());
     part(models.primary.as_bytes());
     part(models.fallback.as_deref().unwrap_or("").as_bytes());
     part(&policy.min_confidence.to_bits().to_le_bytes());
@@ -37,7 +43,7 @@ pub fn decision_key(cfg: &Jev, models: &JevModels, policy: &Policy, req: &JevReq
 }
 
 struct Entry {
-    decision: JevDecision,
+    decision: DeciderDecision,
     inserted: Instant,
 }
 
@@ -63,11 +69,11 @@ impl DecisionCache {
         }
     }
 
-    pub fn get(&self, key: &Key) -> Option<JevDecision> {
+    pub fn get(&self, key: &Key) -> Option<DeciderDecision> {
         self.get_at(key, Instant::now())
     }
 
-    pub fn put(&self, key: Key, decision: JevDecision) {
+    pub fn put(&self, key: Key, decision: DeciderDecision) {
         self.put_at(key, decision, Instant::now());
     }
 
@@ -75,7 +81,7 @@ impl DecisionCache {
         now.saturating_duration_since(e.inserted) < self.ttl
     }
 
-    fn get_at(&self, key: &Key, now: Instant) -> Option<JevDecision> {
+    fn get_at(&self, key: &Key, now: Instant) -> Option<DeciderDecision> {
         let mut map = self.entries.lock().unwrap_or_else(|p| p.into_inner());
         match map.get(key) {
             Some(e) if self.live(e, now) => Some(e.decision.clone()),
@@ -87,7 +93,7 @@ impl DecisionCache {
         }
     }
 
-    fn put_at(&self, key: Key, decision: JevDecision, now: Instant) {
+    fn put_at(&self, key: Key, decision: DeciderDecision, now: Instant) {
         let mut map = self.entries.lock().unwrap_or_else(|p| p.into_inner());
         if !map.contains_key(&key) && map.len() >= self.capacity {
             let ttl = self.ttl;
@@ -112,12 +118,12 @@ impl DecisionCache {
 mod tests {
     use super::*;
     use crate::jev::Validated;
-    use so_core::config::ModelSource;
+    use so_core::config::{Jev, ModelSource};
     use so_core::proto::RouteUsage;
     use std::collections::BTreeMap;
 
-    fn decision(c: f64) -> JevDecision {
-        JevDecision {
+    fn decision(c: f64) -> DeciderDecision {
+        DeciderDecision {
             validated: Validated {
                 score: c,
                 complexity: c,
@@ -192,10 +198,11 @@ mod tests {
         instr: &str,
     ) -> Key {
         decision_key(
-            cfg,
+            Decider::Jev,
+            &cfg.endpoint,
             m,
             policy,
-            &JevRequest {
+            &DeciderRequest {
                 task,
                 routing_instruction: instr,
                 agent,

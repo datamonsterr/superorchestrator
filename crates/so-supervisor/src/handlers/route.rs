@@ -9,7 +9,9 @@ use so_core::proto::{
     DECIDER_UNREACHABLE, INVALID_PARAMS, METHOD_ROUTE, RouteParams, RpcError, UNAVAILABLE,
 };
 use so_core::{AccountFile, Config, Event, EventType, Paths, new_id};
-use so_router::{Catalog, RouteCtx, RouteOutcome, RouterError, Snapshot, route_with};
+use so_router::{
+    Catalog, DeciderMode, RouteCtx, RouteOutcome, RouterError, Snapshot, route_with_decider,
+};
 use so_store::Store;
 
 use crate::dispatch::internal;
@@ -30,6 +32,7 @@ pub struct RouteEnv<'a> {
     pub ignore_caps: bool,
     /// Accepted decider answers; a hit makes no request.
     pub cache: Option<&'a so_router::DecisionCache>,
+    pub decider_mode: DeciderMode,
 }
 
 /// Helper to map `RouterError::NoEligible` message to a concise actionable error with concrete recovery.
@@ -93,16 +96,18 @@ pub async fn route_decide(
         env: so_router::jev::process_env,
         cache: env.cache,
     };
-    route_with(&rc, params).await.map_err(|e| match e {
-        RouterError::NoEligible(m) => RpcError {
-            code: UNAVAILABLE,
-            message: map_no_eligible(&m),
-            data: Some(json!({"reason": NO_ELIGIBLE})),
-        },
-        RouterError::Invalid(m) => RpcError::new(INVALID_PARAMS, m),
-        RouterError::DeciderUnreachable(m) => RpcError::new(DECIDER_UNREACHABLE, m),
-        other => internal(other),
-    })
+    route_with_decider(&rc, params, env.decider_mode)
+        .await
+        .map_err(|e| match e {
+            RouterError::NoEligible(m) => RpcError {
+                code: UNAVAILABLE,
+                message: map_no_eligible(&m),
+                data: Some(json!({"reason": NO_ELIGIBLE})),
+            },
+            RouterError::Invalid(m) => RpcError::new(INVALID_PARAMS, m),
+            RouterError::DeciderUnreachable(m) => RpcError::new(DECIDER_UNREACHABLE, m),
+            other => internal(other),
+        })
 }
 
 /// The `route_decision` event data: the result (the shape `GET /runs/:id/route` and the
@@ -162,6 +167,7 @@ pub async fn route_for(
         http: &state.http,
         ignore_caps: false,
         cache: Some(&state.decisions),
+        decider_mode: DeciderMode::Configured,
     };
     let outcome = route_decide(&env, params).await?;
     if let Some(session_id) = session_id {

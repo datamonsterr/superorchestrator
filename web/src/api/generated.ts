@@ -117,6 +117,19 @@ export interface Check {
 /** Model ref `harness/model[/effort]`, for example `codex/gpt-6.1-sol/high` or `opencode/opencode/deepseek-v4.1-flash-free` */
 export type Choice = string;
 
+export interface Clef {
+  /** Workers AI URL, with account ID and model placeholders. */
+  endpoint?: string;
+  /** Dotenv file holding the Cloudflare account ID and API token. */
+  key_file?: string;
+  min_confidence?: number | null;
+  model?: ClefModel;
+  on_unreachable?: OnUnreachable;
+  timeout?: HumanDuration;
+}
+
+export type ClefModel = "clef" | "clef-flash";
+
 /** The whole of `config.toml`. Every section is optional in the file. */
 export interface Config {
   accounts?: AccountsCfg;
@@ -165,6 +178,8 @@ export interface DashboardView {
   live_runs: RunViewPublic[];
   status: StatusView;
 }
+
+export type Decider = "clef" | "jev";
 
 /** A partial update of the decider settings; absent fields are left alone. */
 export interface DeciderPatch {
@@ -564,7 +579,7 @@ export interface RouteResult {
   complexity?: number | null;
   confidence?: number | null;
   config_fingerprint?: string;
-  /** The decider's answer came from the supervisor's decision cache: no request was made and `usage` is zero. */
+  /** The answer came from the supervisor's decision cache. A failed backend earlier in the route can still contribute to `usage`. */
   decider_cached?: boolean;
   /** The decider model that produced the answer (the response's model id when it gave one). Also set when its answer was rejected; absent for pinned and key-less routing. */
   decider_model?: string | null;
@@ -588,7 +603,7 @@ export interface RouteResult {
   usage?: RouteUsage;
 }
 
-export type RouteSource = "jev" | "heuristic" | "pinned";
+export type RouteSource = "clef" | "jev" | "heuristic" | "pinned";
 
 export interface RouteUsage {
   cost?: number;
@@ -597,6 +612,8 @@ export interface RouteUsage {
 }
 
 export interface Router {
+  clef?: Clef;
+  decider?: Decider;
   instruction?: string;
   jev?: Jev;
   levels?: Level[];
