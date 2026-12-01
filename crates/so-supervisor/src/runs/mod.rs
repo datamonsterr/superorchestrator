@@ -6,6 +6,7 @@
 
 mod agent;
 pub(crate) mod ci_summary;
+pub(crate) mod clairic;
 mod comm;
 mod events;
 mod failover;

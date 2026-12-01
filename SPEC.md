@@ -726,6 +726,19 @@ idle_exit = "10m"
 [orchestrator]
 reserved_accounts = []                  # account names kept for the orchestrator (8.3)
 
+[review]
+check_attempts = 2                      # failed check retries before marking blocked (0 = never)
+summary_cap = 1500                      # rendered CI failure summary cap in characters
+
+[review.clairic]
+enabled = true
+key_file = "~/.config/superorchestrator/cloudflare.env"   # CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN
+endpoint = "https://api.cloudflare.com/client/v4"
+model = "clairic-flash"
+timeout_ms = 8000
+min_confidence = 0.7
+max_log_bytes = 24000
+
 [notifications]
 discord_webhook_env = "SO_DISCORD_WEBHOOK"
 desktop = true
