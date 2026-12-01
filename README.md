@@ -9,10 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/datamonsterr/superorchestrator/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/datamonsterr/superorchestrator/ci.yml?branch=main&label=CI" alt="CI status" /></a>
-  <a href="https://github.com/datamonsterr/superorchestrator/tags"><img src="https://img.shields.io/github/v/tag/datamonsterr/superorchestrator?label=release&sort=semver" alt="Latest release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/datamonsterr/superorchestrator" alt="MIT license" /></a>
-  <a href="https://github.com/datamonsterr/superorchestrator/stargazers"><img src="https://img.shields.io/github/stars/datamonsterr/superorchestrator" alt="GitHub stars" /></a>
+  <a href="https://github.com/datamonsterr/so/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/datamonsterr/so/ci.yml?branch=main&label=CI" alt="CI status" /></a>
+  <a href="https://github.com/datamonsterr/so/tags"><img src="https://img.shields.io/github/v/tag/datamonsterr/so?label=release&sort=semver" alt="Latest release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/datamonsterr/so" alt="MIT license" /></a>
+  <a href="https://github.com/datamonsterr/so/stargazers"><img src="https://img.shields.io/github/stars/datamonsterr/so" alt="GitHub stars" /></a>
 </p>
 
 > Renamed from `superorchestrator` (the `superorchestrator` binary remains as a deprecated alias for one release). See [Migration from superorchestrator](CHANGELOG.md#migration-from-superorchestrator).
@@ -52,7 +52,7 @@ SO puts one per-user **supervisor** behind a standard MCP server. Your **orchest
 Run the installer (verifies checksums and installs to `~/.local/bin`):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/datamonsterr/superorchestrator/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/datamonsterr/so/main/install.sh | sh
 ```
 
 Set `SO_INSTALL_DIR` to change the target directory, or pass a version tag with `sh install.sh <version>`.
@@ -231,10 +231,10 @@ MIT licensed. See [LICENSE](LICENSE).
 
 ## Star history
 
-<a href="https://star-history.com/#datamonsterr/superorchestrator&Date">
+<a href="https://star-history.com/#datamonsterr/so&Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=datamonsterr/superorchestrator&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=datamonsterr/superorchestrator&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=datamonsterr/superorchestrator&type=Date" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=datamonsterr/so&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=datamonsterr/so&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=datamonsterr/so&type=Date" />
   </picture>
 </a>

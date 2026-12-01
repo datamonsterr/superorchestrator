@@ -8,7 +8,7 @@ edition = "2024"
 rust-version = "1.90"
 license = "MIT"
 publish = false
-repository = "https://github.com/datamonsterr/superorchestrator"
+repository = "https://github.com/datamonsterr/so"
 
 [workspace.dependencies]
 tokio = { version = "1.54", features = ["full"] }

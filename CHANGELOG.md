@@ -333,5 +333,5 @@ First release.
 
 - The failover test that waits for a freed account no longer races the fake harness's stdin log.
 
-[Unreleased]: https://github.com/datamonsterr/superorchestrator/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/datamonsterr/superorchestrator/releases/tag/v0.1.0
+[Unreleased]: https://github.com/datamonsterr/so/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/datamonsterr/so/releases/tag/v0.1.0

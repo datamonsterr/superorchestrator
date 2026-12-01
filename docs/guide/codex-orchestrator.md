@@ -50,7 +50,7 @@ Codex defaults are 10 s to start a server and 60 s per tool call. Codex also sta
 The plugin lives in `plugin-codex/`, separate from the Claude Code `plugin/`. Add it with:
 
 ```sh
-codex plugin marketplace add datamonsterr/superorchestrator   # or a local path
+codex plugin marketplace add datamonsterr/so   # or a local path
 codex plugin add so@so
 ```
 

@@ -14,7 +14,7 @@ Rename the product, primary binary, configuration paths, environment variables, 
 - **Environment variables**: `SO_*` (`SO_CONFIG_DIR`, `SO_SOCKET`, `SO_RUN_ID`, `SO_RUN_TOKEN`, `SO_LOG`, `SO_ROUTER_MODEL`, `SO_ROUTER_FALLBACK_MODEL`, `SO_DECIDER`, `SO_CLEF_MODEL`, `SO_CLEF_ESCALATE_MODEL`, `SO_DISCORD_WEBHOOK`, `SO_INSTALL_DIR`).
 - **Paths**: config dir `$XDG_CONFIG_HOME/so` / `~/.config/so`; Unix socket `$XDG_RUNTIME_DIR/so.sock` (macOS `~/Library/Caches/superorchestrator/sock`); project directory `.so/`.
 - **MCP and skills**: MCP server name `so` (`mcp__so__*` tools); shipped skills `use-so-mcp`, `so-cli`, and `so-config`; managed blocks `<!-- so:begin -->` / `<!-- so:end -->` and skill marker `<!-- so:managed -->`.
-- **Repository URL**: `github.com/datamonsterr/superorchestrator` remains unchanged until the GitHub repository itself is renamed after merge.
+- **Repository URL**: renamed to `github.com/datamonsterr/so` after merge.
 
 ### Compatibility
 
