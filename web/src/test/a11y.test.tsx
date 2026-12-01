@@ -27,6 +27,7 @@ describe('axe: every page in its main state', () => {
   it.each<[string, string, () => Promise<unknown>]>([
     ['/dashboard', 'Dashboard', () => screen.findAllByRole('row', { name: /codex-acc1/ })],
     ['/sessions', 'Sessions', () => screen.findAllByRole('row', { name: /claude-code/ })],
+    ['/runs', 'Runs', () => screen.findByRole('heading', { level: 2, name: 'work/repo' })],
     ['/accounts', 'Accounts', () => screen.findByRole('row', { name: /agy-acc1/ })],
     ['/routing', 'Levels and routing', async () => (await screen.findByRole('region', { name: 'Level complex' }), await screen.findByText(/history runs/))],
     ['/agents', 'Agents', () => screen.findByRole('row', { name: /reviewer/ })],

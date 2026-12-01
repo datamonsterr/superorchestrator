@@ -59,6 +59,8 @@ pub struct RunViewPublic {
     /// Messages to and from the run, oldest first; bodies are redacted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub messages: Vec<MessageView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
 }
 
 impl From<RunView> for RunViewPublic {
@@ -110,6 +112,7 @@ impl From<RunView> for RunViewPublic {
             created_at,
             finished_at,
             messages,
+            level: None,
         }
     }
 }

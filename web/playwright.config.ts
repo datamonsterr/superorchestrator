@@ -24,12 +24,18 @@ export default defineConfig({
     ? [{ name: 'real', testMatch: 'real/*.spec.ts', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } } }]
     : [
     { name: 'smoke', testMatch: 'smoke.spec.ts', use: { ...devices['Desktop Chrome'] } },
+    { name: 'runs-tree', testMatch: 'runs-tree.spec.ts', use: { ...devices['Desktop Chrome'] } },
     // Responsive checks at the widths of design 7.3 (sm, md, lg).
     ...([375, 768, 1280] as const).map((width) => ({
       name: `responsive-${width}`,
       testMatch: 'responsive.spec.ts',
       use: { ...devices['Desktop Chrome'], viewport: { width, height: width === 375 ? 740 : 900 }, hasTouch: width === 375 },
     })),
+    ...(process.env.SCREENSHOTS ? [{
+      name: 'screenshots',
+      testMatch: 'screenshots.spec.ts',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    }] : []),
   ],
   webServer: real
     ? undefined

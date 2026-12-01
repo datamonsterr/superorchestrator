@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
 import { server } from '@/test/server'
 import { createTestQueryClient } from '@/test/render'
-import { qk, usePollingInterval, useSessions, useSignInStatus, useStatus } from './queries'
+import { qk, usePollingInterval, useRunsTree, useSessions, useSignInStatus, useStatus } from './queries'
 import { StreamContext } from './stream'
 
 const wrap = (polling = false) =>
@@ -57,7 +57,25 @@ describe('query hooks', () => {
     expect(calls).toBe(before)
   })
 
+  it('useRunsTree fetches /api/v1/runs with limit', async () => {
+    server.use(
+      http.get('*/api/v1/runs', ({ request }) => {
+        const limit = new URL(request.url).searchParams.get('limit')
+        return HttpResponse.json({
+          items: [{ run_id: 'r1', session_id: 's1', state: 'running', level: 'moderate', recent_events: [], depth: 0, usage: { cost: 0, input_tokens: 0, output_tokens: 0 } }],
+          next_cursor: limit === '50' ? null : 'more',
+        })
+      }),
+    )
+    const { result } = renderHook(() => useRunsTree(50), { wrapper: wrap() })
+    await waitFor(() => expect(result.current.data?.items).toHaveLength(1))
+    expect(result.current.data?.items[0].level).toBe('moderate')
+    expect(result.current.data?.next_cursor).toBeNull()
+  })
+
   it('exposes the design 2.2 key shapes', () => {
+    expect(qk.runsTreeRoot()).toEqual(['runs', 'tree'])
+    expect(qk.runsTree(50)).toEqual(['runs', 'tree', 50])
     expect(qk.session('s')).toEqual(['session', 's', 'summary'])
     expect(qk.run('r')).toEqual(['run', 'r', 'view'])
     expect(qk.sessionEvents('s')).toEqual(['session', 's', 'events'])
