@@ -121,6 +121,8 @@ pub struct DeciderDecision {
     pub model: String,
     /// Why an earlier model in this decider's chain was passed over.
     pub fallback_reason: Option<String>,
+    /// True when accepted below the confidence gate as the final step (not cached).
+    pub below_gate: bool,
 }
 
 /// Why the decider did not decide. `reason` carries no secrets.
@@ -250,6 +252,11 @@ pub fn gate(v: &mut Validated, policy: &Policy) -> Result<(), String> {
     if v.confidence < policy.min_confidence {
         return Err("confidence below the configured threshold".into());
     }
+    gate_task_family(v, policy);
+    Ok(())
+}
+
+pub(crate) fn gate_task_family(v: &mut Validated, policy: &Policy) {
     // Optional task_family requires confidence >= min_confidence and > 0.0.
     // If missing, zero, invalid, or below the policy threshold, drop it so ordinary
     // level ordering is preserved without rejecting valid complexity.
@@ -261,7 +268,6 @@ pub fn gate(v: &mut Validated, policy: &Policy) -> Result<(), String> {
         v.task_family_confidence = None;
         v.task_family_probabilities.clear();
     }
-    Ok(())
 }
 
 fn parse_usage(data: &Value) -> RouteUsage {
@@ -389,7 +395,7 @@ pub(crate) enum Failed {
     /// The request failed or the deadline elapsed.
     Unusable(DeciderFailure),
     /// A valid answer arrived but the gate rejected it.
-    Gated(DeciderFailure),
+    Gated(Box<(DeciderFailure, DeciderDecision)>),
     /// The answer failed validation, the key was refused, or another permanent error occurred.
     Final(DeciderFailure),
 }
@@ -538,15 +544,27 @@ impl DeciderClient<'_> {
                             usage,
                             model: answered,
                             fallback_reason: None,
+                            below_gate: false,
                         }),
-                        Err(e) => Err(Failed::Gated(DeciderFailure {
-                            reason: format!("{name} decision rejected: {e}"),
-                            confidence: Some(validated.confidence),
-                            probabilities: validated.probabilities,
-                            usage,
-                            model: Some(answered),
-                            unreachable: false,
-                        })),
+                        Err(e) => {
+                            gate_task_family(&mut validated, self.policy);
+                            let failure = DeciderFailure {
+                                reason: format!("{name} decision rejected: {e}"),
+                                confidence: Some(validated.confidence),
+                                probabilities: validated.probabilities.clone(),
+                                usage: usage.clone(),
+                                model: Some(answered.clone()),
+                                unreachable: false,
+                            };
+                            let decision = DeciderDecision {
+                                validated,
+                                usage,
+                                model: answered,
+                                fallback_reason: None,
+                                below_gate: false,
+                            };
+                            Err(Failed::Gated(Box::new((failure, decision))))
+                        }
                     };
                 }
                 Attempt::Permanent(r, why) => {

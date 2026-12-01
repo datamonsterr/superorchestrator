@@ -412,6 +412,11 @@ pub async fn route_with_decider(
     };
 
     let env = ctx.env;
+    let jev_config = router.jev.clone();
+    let key = tokio::task::spawn_blocking(move || jev::resolve_key(&jev_config, env))
+        .await
+        .ok()
+        .flatten();
     let (clef_failure, clef_models) = if backend == Decider::Clef {
         let models = router
             .clef
@@ -438,7 +443,15 @@ pub async fn route_with_decider(
                 &models,
                 &policy,
                 &request,
-                clef::decide(ctx.http, config, &models, &policy, &credentials, &request),
+                clef::decide(
+                    ctx.http,
+                    config,
+                    &models,
+                    &policy,
+                    &credentials,
+                    &request,
+                    key.is_none(),
+                ),
             )
             .await
             {
@@ -460,11 +473,6 @@ pub async fn route_with_decider(
         (None, None)
     };
 
-    let config = router.jev.clone();
-    let key = tokio::task::spawn_blocking(move || jev::resolve_key(&config, env))
-        .await
-        .ok()
-        .flatten();
     let (failure, models, on_unreachable) = if let Some(key) = key {
         let config = &router.jev;
         let models = config.resolve_models(env);
@@ -536,7 +544,9 @@ async fn rate_decider(
         return Ok(decider_rated(decision, models.clone(), backend, true));
     }
     let decision = decide.await?;
-    if let (Some(cache), Some(key)) = (cache, cache_key) {
+    if let (Some(cache), Some(key)) = (cache, cache_key)
+        && !decision.below_gate
+    {
         cache.put(key, decision.clone());
     }
     Ok(decider_rated(decision, models.clone(), backend, false))

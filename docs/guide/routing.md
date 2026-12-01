@@ -256,7 +256,7 @@ min_confidence = 0.40       # applies to both Clef models
 
 The default chain is `clef-flash` → `clef` → Jev → heuristic. A gate rejection or model error triggers the second Clef call using the same endpoint and credentials. Authentication errors (401/403) skip the second Clef model. The route includes usage from both Clef calls.
 
-Jev runs when an OpenRouter key resolves. When Clef is unreachable and no Jev key resolves, `router.clef.on_unreachable` controls whether `route` returns an error (`"error"`) or uses the heuristic (`"heuristic"`).
+Jev runs when an OpenRouter key resolves. When no OpenRouter key resolves, the last Clef step (`clef`, or the primary model if escalation is disabled) is final and accepted even below `min_confidence`; the heuristic is used only if Clef is unreachable or returns an invalid answer. When Clef is unreachable and no Jev key resolves, `router.clef.on_unreachable` controls whether `route` returns an error (`"error"`) or uses the heuristic (`"heuristic"`).
 
 `route --explain` shows `source: clef` when Clef answers:
 

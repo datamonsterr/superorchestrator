@@ -96,7 +96,14 @@ pub async fn decide(
     let primary = models.primary.as_str();
     let first = match client.decide_model(primary, req, primary_end).await {
         Ok(d) => return Ok(d),
-        Err(Failed::Final(mut f) | Failed::Gated(mut f)) => {
+        Err(Failed::Final(mut f)) => {
+            if f.unreachable {
+                f.reason = unreachable_reason(&cfg.key_env, &[(primary, &f.reason, true)]);
+            }
+            return Err(f);
+        }
+        Err(Failed::Gated(boxed)) => {
+            let mut f = boxed.0;
             if f.unreachable {
                 f.reason = unreachable_reason(&cfg.key_env, &[(primary, &f.reason, true)]);
             }
@@ -117,7 +124,17 @@ pub async fn decide(
     };
     match client.decide_model(fb, req, start + total).await {
         Ok(d) => Ok(d),
-        Err(Failed::Final(mut f) | Failed::Gated(mut f)) => {
+        Err(Failed::Final(mut f)) => {
+            if f.unreachable {
+                f.reason = unreachable_reason(
+                    &cfg.key_env,
+                    &[(primary, &first.reason, false), (fb, &f.reason, true)],
+                );
+            }
+            Err(f)
+        }
+        Err(Failed::Gated(boxed)) => {
+            let mut f = boxed.0;
             if f.unreachable {
                 f.reason = unreachable_reason(
                     &cfg.key_env,

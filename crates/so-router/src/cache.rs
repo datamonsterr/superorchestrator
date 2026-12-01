@@ -136,6 +136,7 @@ mod tests {
             usage: RouteUsage::default(),
             model: "m".into(),
             fallback_reason: None,
+            below_gate: false,
         }
     }
 

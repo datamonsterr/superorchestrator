@@ -2235,7 +2235,7 @@ async fn both_clef_models_rejected_fall_back_to_jev_or_heuristic() {
             if key {
                 RouteSource::Jev
             } else {
-                RouteSource::Heuristic
+                RouteSource::Clef
             }
         );
         assert_eq!(out.result.usage.input_tokens, if key { 390 } else { 378 });
@@ -2248,6 +2248,10 @@ async fn both_clef_models_rejected_fall_back_to_jev_or_heuristic() {
             reason.contains("clef confidence 0.22 below 0.40"),
             "{reason}"
         );
+        if !key {
+            assert_eq!(out.result.decider_model.as_deref(), Some("clef"));
+            assert!(reason.contains("final step"), "{reason}");
+        }
         assert_eq!(fake.hits.load(Ordering::SeqCst), 2);
         assert_eq!(jev_fake.hits.load(Ordering::SeqCst), usize::from(key));
     }
@@ -2304,7 +2308,7 @@ async fn clef_escalation_can_be_disabled_by_config_or_environment() {
     for value in ["none", "", "clef-flash"] {
         w.config.set("router.clef.escalate_model", value).unwrap();
         let out = route_detailed(&w.inputs(), &route).await.unwrap();
-        assert_eq!(out.result.source, RouteSource::Heuristic);
+        assert_eq!(out.result.source, RouteSource::Clef);
         assert!(out.result.decider_models.unwrap().fallback.is_none());
     }
     assert_eq!(fake.hits.load(Ordering::SeqCst), 3);
@@ -2581,7 +2585,7 @@ async fn clef_cache_stores_accepted_escalations_and_separates_model_chains() {
     w.config.set("router.clef.escalate_model", "none").unwrap();
     for _ in 0..2 {
         let rejected = route_cached(&w, Some(&cache), "same task").await;
-        assert_eq!(rejected.source, RouteSource::Heuristic);
+        assert_eq!(rejected.source, RouteSource::Clef);
         assert!(!rejected.decider_cached);
     }
     assert_eq!(fake.hits.load(Ordering::SeqCst), 4);
@@ -2630,5 +2634,89 @@ async fn without_a_cache_every_call_asks() {
     route_cached(&w, None, "same").await;
     let b = route_cached(&w, None, "same").await;
     assert!(!b.decider_cached);
+    assert_eq!(fake.hits.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn clef_without_jev_accepts_escalated_answer_below_gate_and_skips_cache() {
+    let (clef, fake) = serve(vec![
+        (200, clef_answer("clef-flash", 1.0, 0.21), 0),
+        (200, clef_answer("clef", 2.0, 0.22), 0),
+        (200, clef_answer("clef-flash", 1.0, 0.21), 0),
+        (200, clef_answer("clef", 2.0, 0.22), 0),
+    ])
+    .await;
+    let mut w = world(&clef, false);
+    enable_clef(&mut w, &clef);
+    let cache = so_router::DecisionCache::default();
+    let snap = Snapshot::collect(&w.store, &w.accounts, 15.0, chrono::Utc::now()).unwrap();
+    let ctx = RouteCtx {
+        config: &w.config,
+        catalog: &w.catalog,
+        snapshot: &snap,
+        http: &w.http,
+        env: |_| None,
+        cache: Some(&cache),
+    };
+    let out = so_router::route_with(&ctx, &params("scope the work"))
+        .await
+        .unwrap();
+    assert_eq!(out.result.source, RouteSource::Clef);
+    assert_eq!(out.result.decider_model.as_deref(), Some("clef"));
+    assert_eq!(out.result.complexity, Some(50.0));
+    assert_eq!(out.result.usage.input_tokens, 378);
+    assert!(!out.result.decider_cached);
+    let reason = out.fallback_reason.unwrap();
+    assert!(
+        reason.contains("clef-flash confidence 0.21 below 0.40")
+            && reason.contains("clef confidence 0.22 below 0.40")
+            && reason.contains("final step"),
+        "{reason}"
+    );
+    assert!(out.result.rationale.contains("final step"));
+
+    // Below-gate final answers are not cached, so a Jev key appearing later is not bypassed.
+    let second = so_router::route_with(&ctx, &params("scope the work"))
+        .await
+        .unwrap();
+    assert!(!second.result.decider_cached);
+    assert_eq!(fake.hits.load(Ordering::SeqCst), 4);
+}
+
+#[tokio::test]
+async fn clef_without_jev_and_escalation_disabled_accepts_primary_below_gate() {
+    let (clef, fake) = serve(vec![(200, clef_answer("clef-flash", 1.0, 0.21), 0)]).await;
+    let mut w = world(&clef, false);
+    enable_clef(&mut w, &clef);
+    w.config.set("router.clef.escalate_model", "none").unwrap();
+    let out = route_detailed(&w.inputs(), &params("scope the work"))
+        .await
+        .unwrap();
+    assert_eq!(out.result.source, RouteSource::Clef);
+    assert_eq!(out.result.decider_model.as_deref(), Some("clef-flash"));
+    assert_eq!(out.result.complexity, Some(25.0));
+    assert_eq!(out.result.usage.input_tokens, 189);
+    let reason = out.fallback_reason.unwrap();
+    assert!(
+        reason.contains("clef-flash confidence 0.21 below 0.40") && reason.contains("final step"),
+        "{reason}"
+    );
+    assert_eq!(fake.hits.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn clef_without_jev_and_invalid_escalate_answer_falls_back_to_heuristic() {
+    let invalid = json!({"result": {"model": "clef", "answers": {}}, "success": true});
+    let (clef, fake) = serve(vec![
+        (200, clef_answer("clef-flash", 1.0, 0.21), 0),
+        (200, invalid, 0),
+    ])
+    .await;
+    let mut w = world(&clef, false);
+    enable_clef(&mut w, &clef);
+    let out = route_detailed(&w.inputs(), &params("scope the work"))
+        .await
+        .unwrap();
+    assert_eq!(out.result.source, RouteSource::Heuristic);
     assert_eq!(fake.hits.load(Ordering::SeqCst), 2);
 }

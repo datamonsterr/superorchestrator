@@ -55,17 +55,31 @@ pub(crate) async fn decide(
     policy: &Policy,
     credentials: &Credentials,
     request: &DeciderRequest<'_>,
+    accept_below_gate: bool,
 ) -> Result<DeciderDecision, DeciderFailure> {
     let primary = &models.primary;
     let first = match attempt(http, config, primary, policy, credentials, request).await {
         Ok(decision) => return Ok(decision),
         Err(failure) => failure,
     };
-    let can_escalate = matches!(first, Failed::Gated(_) | Failed::Model(_));
-    let first = describe_failure(first, primary, policy);
+    let can_escalate = matches!(first, Failed::Gated(..) | Failed::Model(_));
     let Some(model) = models.fallback.as_deref().filter(|_| can_escalate) else {
-        return Err(first);
+        if models.fallback.is_none()
+            && accept_below_gate
+            && let Failed::Gated(boxed) = first
+        {
+            let (mut failure, mut decision) = *boxed;
+            gated_reason(&mut failure, primary, policy);
+            decision.fallback_reason = Some(format!(
+                "{}; accepted as final step (no Jev key)",
+                failure.reason.trim_end_matches('.'),
+            ));
+            decision.below_gate = true;
+            return Ok(decision);
+        }
+        return Err(describe_failure(first, primary, policy));
     };
+    let first = describe_failure(first, primary, policy);
     let escalation = format!(
         "{}; escalated to {model}",
         first.reason.trim_end_matches('.')
@@ -74,6 +88,17 @@ pub(crate) async fn decide(
         Ok(mut decision) => {
             add_usage(&mut decision.usage, &first.usage);
             decision.fallback_reason = Some(escalation);
+            Ok(decision)
+        }
+        Err(Failed::Gated(boxed)) if accept_below_gate => {
+            let (mut failure, mut decision) = *boxed;
+            gated_reason(&mut failure, model, policy);
+            add_usage(&mut decision.usage, &first.usage);
+            decision.fallback_reason = Some(format!(
+                "{escalation}; {}; accepted as final step (no Jev key)",
+                failure.reason.trim_end_matches('.'),
+            ));
+            decision.below_gate = true;
             Ok(decision)
         }
         Err(failure) => {
@@ -120,15 +145,20 @@ async fn attempt(
         .await
 }
 
+fn gated_reason(failure: &mut DeciderFailure, model: &str, policy: &Policy) {
+    if let Some(confidence) = failure.confidence {
+        failure.reason = format!(
+            "{model} confidence {confidence:.2} below {:.2}",
+            policy.min_confidence
+        );
+    }
+}
+
 fn describe_failure(failure: Failed, model: &str, policy: &Policy) -> DeciderFailure {
     let mut failure = match failure {
-        Failed::Gated(mut failure) => {
-            if let Some(confidence) = failure.confidence {
-                failure.reason = format!(
-                    "{model} confidence {confidence:.2} below {:.2}",
-                    policy.min_confidence
-                );
-            }
+        Failed::Gated(boxed) => {
+            let mut failure = boxed.0;
+            gated_reason(&mut failure, model, policy);
             return failure;
         }
         Failed::Model(mut failure) => {
