@@ -1,6 +1,6 @@
 {
   "bankPath": "bank",
-  "model": "inception/mercury-decide:free",
+  "model": "perplexity/pplx-decider-flash-v1.3:free",
   "scope": "project",
   "agent": "claude",
   "agents": [
@@ -9,7 +9,7 @@
     "opencode"
   ],
   "hookParams": {
-    "model": "inception/mercury-decide:free"
+    "model": "perplexity/pplx-decider-flash-v1.3:free"
   },
   "portableHooks": true,
   "enabledCategories": [
