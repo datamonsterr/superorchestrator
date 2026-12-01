@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/datamonsterr/superorchestrator/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/datamonsterr/superorchestrator/ci.yml?branch=main&label=CI" alt="CI status" /></a>
-  <a href="https://github.com/datamonsterr/superorchestrator/releases"><img src="https://img.shields.io/github/v/release/datamonsterr/superorchestrator" alt="Latest release" /></a>
+  <a href="https://github.com/datamonsterr/superorchestrator/tags"><img src="https://img.shields.io/github/v/tag/datamonsterr/superorchestrator?label=release&sort=semver" alt="Latest release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/datamonsterr/superorchestrator" alt="MIT license" /></a>
   <a href="https://github.com/datamonsterr/superorchestrator/stargazers"><img src="https://img.shields.io/github/stars/datamonsterr/superorchestrator" alt="GitHub stars" /></a>
 </p>
@@ -123,7 +123,7 @@ Ask it to delegate a task:
 
 > Delegate adding a unit test for the date parser in `src/date.rs` to another agent. Run it in a worktree, wait for it, then show me the diff.
 
-Each account uses one `.gemini` directory per account; multiple `agy` accounts are supported on Linux.
+Each `agy` account gets its own `.gemini` directory; several accounts are supported on Linux only.
 
 ## Configuration
 

@@ -26,7 +26,7 @@ fi
 if ! grep -Eq "https://img\.shields\.io/.*ci\.yml" "$readme"; then
   fail "missing shields.io CI badge referencing ci.yml"
 fi
-if ! grep -Eq "https://img\.shields\.io/github/(v/)?release/" "$readme"; then
+if ! grep -Eq "https://img\.shields\.io/github/v/(release|tag)/" "$readme"; then
   fail "missing shields.io release badge"
 fi
 if ! grep -Eq "https://img\.shields\.io/github/license/" "$readme"; then
