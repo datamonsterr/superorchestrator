@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Real-machine smoke test of superorchestrator (SPEC 21). You run it by hand.
+# Real-machine smoke test of SO (SPEC 21). You run it by hand.
 #
 # WARNING: this script runs real harnesses on real accounts and spends real quota. CI never
 # runs it. Use accounts you can afford to spend a few small turns on.
@@ -8,15 +8,15 @@
 #   1. Creates an isolated config dir, socket and wrapper dir under a temp directory.
 #   2. Imports one account per harness you name (see the options below).
 #   3. Asks `claude -p` to delegate one trivial task to each harness through
-#      `superorchestrator mcp` (a strict MCP config; only mcp__superorchestrator__* tools).
+#      `so mcp` (a strict MCP config; only mcp__so__* tools).
 #   4. Starts a longer codex run and prints its `join` command.
 #   5. With two codex accounts, flags the first one and checks the run goes to the second.
 #   6. With an OpenRouter (Jev) key, runs `route eval --require-live`.
 #   7. Prints a summary table and exits non-zero if any step failed.
 #
-# Isolation: every superorchestrator command runs with SUPERORCHESTRATOR_CONFIG_DIR, the
+# Isolation: every so command runs with SO_CONFIG_DIR, the
 # socket and the wrapper dir (accounts.wrapper_dir) set to throwaway paths, and with
-# SUPERORCHESTRATOR_SKIP_SKILL_REFRESH set. Your real config dir, your real wrappers (for
+# SO_SKIP_SKILL_REFRESH set. Your real config dir, your real wrappers (for
 # example ~/.local/bin/codex-acc2) and your installed skill and MCP registrations are never
 # read or written. HOME stays real, because agy needs it for the system keyring. The
 # credential homes you pass are linked, not copied, and the harnesses read and write them
@@ -28,7 +28,7 @@
 # version renames that flag. Your user CLAUDE.md and auth are not settings, so they still apply.
 #
 # Usage: scripts/smoke.sh [options]
-#   --binary PATH         superorchestrator binary (default: the one on PATH)
+#   --binary PATH         so binary (default: the one on PATH)
 #   --codex-home DIR      codex credential home   (env SMOKE_CODEX_HOME)
 #   --codex-home2 DIR     second codex home, for the failover step (env SMOKE_CODEX_HOME2)
 #   --opencode-home DIR   opencode credential home (env SMOKE_OPENCODE_HOME)
@@ -45,7 +45,7 @@ set -uo pipefail
 
 usage() { sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
-bin=superorchestrator
+bin=so
 codex_home=${SMOKE_CODEX_HOME:-}
 codex_home2=${SMOKE_CODEX_HOME2:-}
 opencode_home=${SMOKE_OPENCODE_HOME:-}
@@ -74,7 +74,7 @@ die() { echo "smoke: $*" >&2; exit 2; }
   die "name at least one harness home (--codex-home, --opencode-home, --claude-home, --agy-home)"
 command -v python3 >/dev/null 2>&1 || die "python3 is needed to read JSON"
 command -v claude >/dev/null 2>&1 || die "the claude CLI is needed as the orchestrator"
-bin=$(command -v "$bin" 2>/dev/null) || die "superorchestrator not found; pass --binary"
+bin=$(command -v "$bin" 2>/dev/null) || die "so not found; pass --binary"
 case $bin in /*) ;; *) bin=$PWD/$bin ;; esac
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/so-smoke.XXXXXX")
@@ -84,11 +84,11 @@ mkdir -p "$tmp/wrappers" "$tmp/work" "$tmp/logs"
 
 # Isolation first: cleanup runs `status` and must never reach a real supervisor.
 # Nothing below may point at the real config dir, socket or wrappers.
-export SUPERORCHESTRATOR_CONFIG_DIR=$tmp/config
-export SUPERORCHESTRATOR_SOCKET=$sockdir/s.sock
-export SUPERORCHESTRATOR_SKIP_SKILL_REFRESH=1
-unset XDG_RUNTIME_DIR SUPERORCHESTRATOR_RUN_ID
-case $SUPERORCHESTRATOR_CONFIG_DIR in "$tmp"/*) ;; *) die "isolation check failed" ;; esac
+export SO_CONFIG_DIR=$tmp/config
+export SO_SOCKET=$sockdir/s.sock
+export SO_SKIP_SKILL_REFRESH=1
+unset XDG_RUNTIME_DIR SO_RUN_ID SUPERORCHESTRATOR_RUN_ID
+case $SO_CONFIG_DIR in "$tmp"/*) ;; *) die "isolation check failed" ;; esac
 
 so() { "$bin" "$@"; }
 
@@ -149,7 +149,7 @@ new_run_id() { # new_run_id BEFORE_FILE HARNESS ACCOUNT STATE -> newest id not i
 }
 
 echo "smoke: this spends real quota on the accounts you named"
-echo "smoke: config $SUPERORCHESTRATOR_CONFIG_DIR, wrappers $tmp/wrappers"
+echo "smoke: config $SO_CONFIG_DIR, wrappers $tmp/wrappers"
 
 # Wrappers must land in the isolated dir. Without it they would go to the real ~/.local/bin.
 so init --yes >"$tmp/logs/init.log" 2>&1 || die "init failed; see $tmp/logs/init.log"
@@ -166,11 +166,11 @@ out, binary, path = sys.argv[1:4]
 env = {
     "HOME": os.environ["HOME"],
     "PATH": path,
-    "SUPERORCHESTRATOR_CONFIG_DIR": os.environ["SUPERORCHESTRATOR_CONFIG_DIR"],
-    "SUPERORCHESTRATOR_SOCKET": os.environ["SUPERORCHESTRATOR_SOCKET"],
-    "SUPERORCHESTRATOR_SKIP_SKILL_REFRESH": "1",
+    "SO_CONFIG_DIR": os.environ["SO_CONFIG_DIR"],
+    "SO_SOCKET": os.environ["SO_SOCKET"],
+    "SO_SKIP_SKILL_REFRESH": "1",
 }
-cfg = {"mcpServers": {"superorchestrator": {"command": binary, "args": ["mcp"], "env": env}}}
+cfg = {"mcpServers": {"so": {"command": binary, "args": ["mcp"], "env": env}}}
 json.dump(cfg, open(out, "w"))
 PY
 
@@ -200,18 +200,18 @@ if [ -n "$opencode_home" ] && import_account opencode smoke-opencode "$opencode_
 if [ -n "$claude_home" ] && import_account claude smoke-claude "$claude_home"; then harnesses+=(claude); fi
 if [ -n "$agy_home" ] && import_account agy smoke-agy "$agy_home"; then harnesses+=(agy); fi
 
-# Runs `claude -p` as the orchestrator with only the superorchestrator tools.
+# Runs `claude -p` as the orchestrator with only the so tools.
 orchestrate() { # orchestrate LOGNAME PROMPT
   (cd "$tmp/work" && bounded "$timeout_s" claude -p "$2" \
     --setting-sources project \
     --mcp-config "$tmp/mcp.json" --strict-mcp-config \
-    --allowedTools 'mcp__superorchestrator__*' \
+    --allowedTools 'mcp__so__*' \
     --output-format json >"$tmp/logs/$1.json" 2>"$tmp/logs/$1.err")
 }
 
 delegate_prompt() { # delegate_prompt HARNESS ACCOUNT WAIT PROMPT
   local acct=${2:+ account \"$2\",}
-  printf 'Call the superorchestrator spawn_agent tool exactly once with harness "%s",%s isolation "none", cwd "%s", wait %s and prompt "%s". Then reply with the run id and its final state. Call no other tool except get_run.' \
+  printf 'Call the so spawn_agent tool exactly once with harness "%s",%s isolation "none", cwd "%s", wait %s and prompt "%s". Then reply with the run id and its final state. Call no other tool except get_run.' \
     "$1" "$acct" "$tmp/work" "$3" "$4"
 }
 
@@ -250,8 +250,8 @@ if [[ " ${harnesses[*]-} " == *" codex "* ]]; then
     echo "smoke: join command for the live codex run:"
     echo "  $join_cmd"
     echo "smoke: run it in another terminal with these set:"
-    echo "  export SUPERORCHESTRATOR_CONFIG_DIR=$SUPERORCHESTRATOR_CONFIG_DIR"
-    echo "  export SUPERORCHESTRATOR_SOCKET=$SUPERORCHESTRATOR_SOCKET"
+    echo "  export SO_CONFIG_DIR=$SO_CONFIG_DIR"
+    echo "  export SO_SOCKET=$SO_SOCKET"
     if [ -t 0 ]; then
       read -r -p "smoke: press Enter when you are done joining (the run is cancelled next) " _
     fi

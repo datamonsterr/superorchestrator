@@ -613,6 +613,7 @@ pub fn spawn_daemon_process(exe: &Path, config_dir: &Path) -> std::io::Result<Da
 
     let child = Command::new(exe)
         .arg("daemon")
+        .env("SO_CONFIG_DIR", PathBuf::from(config_dir))
         .env("SUPERORCHESTRATOR_CONFIG_DIR", PathBuf::from(config_dir))
         .stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -217,7 +217,7 @@ impl RunManager {
     ) -> Self {
         let mcp_exe = mcp_exe
             .or_else(|| std::env::current_exe().ok())
-            .unwrap_or_else(|| PathBuf::from("superorchestrator"));
+            .unwrap_or_else(|| PathBuf::from("so"));
         let drain_wake = Arc::new(Notify::new());
         let (resume_tx, resume_rx) = tokio::sync::mpsc::unbounded_channel();
         let (failover_tx, failover_rx) = tokio::sync::mpsc::unbounded_channel();

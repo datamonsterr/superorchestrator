@@ -12,4 +12,4 @@ https://github.com/datamonsterr/superorchestrator/security/advisories/new
 
 Do not open a public issue or post credentials, tokens, or supervisor logs.
 
-For details on how superorchestrator handles credentials, process isolation, local sockets, and permissions, see the [security model guide](docs/guide/security.md).
+For details on how SO handles credentials, process isolation, local sockets, and permissions, see the [security model guide](docs/guide/security.md).

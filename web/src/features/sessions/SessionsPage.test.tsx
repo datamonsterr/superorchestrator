@@ -100,7 +100,7 @@ describe('SessionsPage', () => {
     server.use(http.get('/api/v1/sessions', () => HttpResponse.json({ items: [], next_cursor: null })))
     renderWithProviders(ui, { route: '/sessions' })
     expect(await screen.findByText('No sessions yet')).toBeInTheDocument()
-    expect(screen.getByText('superorchestrator install')).toBeInTheDocument()
+    expect(screen.getByText('so install')).toBeInTheDocument()
   })
 
   it('offers to clear filters when nothing matches', async () => {

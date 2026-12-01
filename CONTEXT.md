@@ -1,6 +1,6 @@
-# Superorchestrator
+# SO
 
-Superorchestrator lets one coding agent delegate work to other coding agents (Codex, Antigravity, OpenCode, Claude) across many logged-in accounts, and records every delegation so it can be traced.
+SO (binary `so`; deprecated alias `superorchestrator` kept for one release) lets one coding agent delegate work to other coding agents (Codex, Antigravity, OpenCode, Claude) across many logged-in accounts, and records every delegation so it can be traced.
 
 ## Language
 
@@ -11,7 +11,7 @@ The coding agent that the user drives directly and that delegates work through t
 _Avoid_: Parent session, main agent, controller
 
 **Subagent**:
-A coding agent started by superorchestrator on behalf of an orchestrator or another subagent.
+A coding agent started by SO on behalf of an orchestrator or another subagent.
 _Avoid_: Worker, child agent, delegate
 
 **Agent profile**:
@@ -29,7 +29,7 @@ A named completion criterion supplied when spawning a run. Its id identifies the
 The structured outcome of a run, including its status, checkpoint evidence and blockers when available. Its source records who produced the report.
 
 **Session**:
-One orchestrator's tree of runs, rooted at one connection to superorchestrator, such as one Claude Code conversation. An interactive launch through a wrapper is also a session, with no runs.
+One orchestrator's tree of runs, rooted at one connection to SO, such as one Claude Code conversation. An interactive launch through a wrapper is also a session, with no runs.
 _Avoid_: Conversation, workspace, trace
 
 **Native session**:
@@ -37,17 +37,17 @@ A harness's own resumable conversation behind a run, such as a Codex thread or a
 _Avoid_: Thread, harness session, conversation id
 
 **Depth**:
-The number of superorchestrator spawn hops between a run and the orchestrator. The orchestrator is depth 0 and the deepest allowed run is depth 2. A harness's own built-in subagents do not add depth.
+The number of SO spawn hops between a run and the orchestrator. The orchestrator is depth 0 and the deepest allowed run is depth 2. A harness's own built-in subagents do not add depth.
 _Avoid_: Level, nesting level
 
 **Supervisor**:
-The one per-user superorchestrator process that owns every run's harness process and serves the web UI.
+The one per-user SO process that owns every run's harness process and serves the web UI.
 _Avoid_: Daemon, server, host, runner
 
 ### Harnesses and accounts
 
 **Harness**:
-A coding-agent CLI family that superorchestrator can drive: `codex`, `agy`, `opencode` or `claude`.
+A coding-agent CLI family that SO can drive: `codex`, `agy`, `opencode` or `claude`.
 _Avoid_: Provider, backend, tool, CLI
 
 **Account**:
@@ -74,7 +74,7 @@ allowlist of supervisor-launched processes. Values come from the supervisor's en
 ### Access and identity
 
 **Run identity token**:
-The random per-run secret that proves a connection belongs to one run. The supervisor stores only its hash, the run's `superorchestrator mcp` process presents it in `hello`, and it is rotated when the run is resumed.
+The random per-run secret that proves a connection belongs to one run. The supervisor stores only its hash, the run's `so mcp` process presents it in `hello`, and it is rotated when the run is resumed.
 _Avoid_: RPC key, run password, session token
 
 **Inspect connection**:

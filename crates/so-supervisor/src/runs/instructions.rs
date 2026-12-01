@@ -19,7 +19,7 @@ pub fn child_instructions(
 ) -> String {
     let parent = parent.map_or("the orchestrator".to_string(), |p| format!("run {p}"));
     let mut s = format!(
-        "You are a subagent run of superorchestrator.\n\
+        "You are a subagent run of SO.\n\
          - Your run id is {run_id}. Your depth is {depth}. Your parent is {parent}.\n\
          - Never wait for a person. Nobody is watching this session.\n\
          - Use the ask_parent tool for decisions and blockers.\n\

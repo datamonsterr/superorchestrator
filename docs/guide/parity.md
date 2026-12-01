@@ -29,7 +29,7 @@ The names line up where the feature is the same. They differ for these reasons:
 | Join a run | Run panel Join tab shows the command to copy | Runs (`3`): `o` steps aside and starts the harness | Gap, intentional: a browser cannot open a terminal. |
 | Accounts: add, sign in, flag, import | Accounts: add, import, edit cap, priority and pools, enable, flag, remove, sign in (shows the command or URL and code) | Accounts (`4`): `a` add, `l` sign in (hands over the terminal), `e`, `f`, `x`, `i` import | Parity. Sign-in differs in form: the web shows a command or a device code, the TUI runs the login. |
 | Levels edit | Levels: add, remove, reorder models, edit ranges | Levels (`6`): same edits | Parity. |
-| Route preview | Levels, Preview tab | Not available | Gap, follow-up: left out of the TUI to avoid conflicts with the Levels insights work. Use `superorchestrator route` meanwhile. |
+| Route preview | Levels, Preview tab | Not available | Gap, follow-up: left out of the TUI to avoid conflicts with the Levels insights work. Use `so route` meanwhile. |
 | Route log and records | Levels, Route log tab | Not available | Gap, follow-up. Use `runs list` or `route eval`. |
 | Routing instruction | Levels, Routing instruction tab | Not available | Gap, follow-up. Edit `router.instruction` with `config set`. |
 | Models catalog and refresh | Levels page: catalog per harness, Refresh | Models (`7`): catalog per harness, `r` refresh | Parity. |

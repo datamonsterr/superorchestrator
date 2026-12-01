@@ -18,7 +18,7 @@ export function AppSidebar() {
   return (
     <Sidebar collapsible="icon" role="complementary" aria-label="Sidebar">
       <SidebarHeader>
-        <span className="truncate px-2 py-1 font-semibold group-data-[collapsible=icon]:hidden">Superorchestrator</span>
+        <span className="truncate px-2 py-1 font-semibold group-data-[collapsible=icon]:hidden">SO</span>
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>

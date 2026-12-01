@@ -6,7 +6,7 @@ import {
   supervisorTone, toneOfRunState, trackColor,
 } from './model';
 
-type State = PluginState['superorchestrator'];
+type State = PluginState['so'];
 type UI = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>;
 type Actions = { toggle: (id: string) => Promise<void>; cycle: () => Promise<void> };
 
@@ -77,12 +77,12 @@ export function renderPane(ui: UI, state: State, surface: RenderSurface,
     </Box>;
   };
   const error = state.fetch.status === 'missing'
-    ? 'superorchestrator is not on PATH'
+    ? 'so is not on PATH'
     : state.fetch.status === 'error'
       ? snapshot === null ? 'Monitor poll failed.' : 'Monitor poll failed; showing last good data.'
       : null;
   if (snapshot === null) return <Box flexDirection="column">
-    <Text weight="bold">Superorchestrator</Text>
+    <Text weight="bold">SO</Text>
     <Text color={error ? 'error' : 'inactive'}>{error ?? 'Loading monitor…'}</Text>
   </Box>;
 
@@ -113,7 +113,7 @@ export function renderPane(ui: UI, state: State, surface: RenderSurface,
     selected.add(row.run.id); used += cost;
   }
   return <Box flexDirection="column">
-    <Text weight="bold">Superorchestrator <Text color={TONES[health].theme}>
+    <Text weight="bold">SO <Text color={TONES[health].theme}>
       {health === 'down' ? 'supervisor down' : health === 'stale'
         ? `⚠ ${snapshot.supervisor.warning ?? 'stale build'}`
         : `● up ${formatDuration((snapshot.supervisor.uptime_s ?? 0) * 1000)}`}
@@ -133,7 +133,7 @@ export function renderPane(ui: UI, state: State, surface: RenderSurface,
     {!mobile && <Box flexDirection="row">{caption(' '.repeat(labelCols))}{caption(axisLabels(state.windowMin, barWidth))}</Box>}
     {!mobile && <Box flexDirection="row">{caption('supervisor'.slice(0, labelCols).padEnd(labelCols))}{lane(state.supervisor)}</Box>}
     {!mobile && <Box flexDirection="row">{caption('claude'.padEnd(labelCols))}{lane(state.orchestrator)}</Box>}
-    {snapshot.session === null && <Text>No superorchestrator runs in this conversation yet.</Text>}
+    {snapshot.session === null && <Text>No SO runs in this conversation yet.</Text>}
     {allRuns.filter(row => selected.has(row.run.id)).map(({ run, prefix }) => {
       const tone = TONES[toneOfRunState(run.state, asksOrchestrator(run))];
       const label = `${prefix}${runLabel(run)}`.slice(0, labelCols).padEnd(labelCols);

@@ -7,7 +7,7 @@ export function NotAvailable({ what }: { what: string }) {
     <EmptyState
       icon={PlugZap}
       title="Not available on this supervisor"
-      description={`${what} is not served by the connected supervisor. Update superorchestrator to a version that includes it.`}
+      description={`${what} is not served by the connected supervisor. Update SO to a version that includes it.`}
     />
   )
 }

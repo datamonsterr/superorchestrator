@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Launch an Orca coordinator and address its superorchestrator delegates."""
+"""Launch an Orca coordinator and address its SO delegates."""
 
 import argparse
 import contextlib
@@ -22,13 +22,13 @@ RUN_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 OPERATION_ID = re.compile(r"[0-9]{13}-[0-9a-f]{32}")
 MAX_SPEC_BYTES = 80 * 1024
 PREAMBLE = """You are the coordinator for Orca launch {id}.
-When the task calls for delegation, use the superorchestrator MCP server to spawn,
-wait for, inspect and review delegates. Give the user the superorchestrator Run IDs.
+When the task calls for delegation, use the SO MCP server to spawn,
+wait for, inspect and review delegates. Give the user the SO Run IDs.
 Use automatic routing unless the task calls for a specific choice. For explicit
 Codex choices use GPT-6.2, and for explicit Antigravity choices use Gemini 4
 Hydrogen Low or Medium, unless the task requests a different model. Let
-superorchestrator select the account unless the user pins one. Handle review and cancellation through
-superorchestrator. Follow the user's instructions on whether to delegate.
+SO select the account unless the user pins one. Handle review and cancellation through
+SO. Follow the user's instructions on whether to delegate.
 
 Task from the user follows.
 
@@ -67,8 +67,14 @@ def orca(args, *argv, **kwargs):
     return invoke([args.orca, *argv, "--environment", "local", "--json"], **kwargs)
 
 
+def resolve_so_bin(args):
+    if args.so_bin is not None:
+        return args.so_bin
+    return shutil.which("so") or shutil.which("superorchestrator") or "so"
+
+
 def so(args, *argv):
-    command = [args.superorchestrator, "--json"]
+    command = [resolve_so_bin(args), "--json"]
     if args.so_config_dir is not None:
         command += ["--config-dir", str(args.so_config_dir)]
     return invoke([*command, *argv])
@@ -383,15 +389,15 @@ def run_action(args):
     if args.command == "list":
         body, problem = so(args, "runs", "list", *(["--all"] if args.all else []))
         if problem or not isinstance(body, list):
-            raise BridgeError(f"Could not list superorchestrator Runs ({problem or 'invalid_receipt'}).{xdg_runtime_hint()}")
+            raise BridgeError(f"Could not list SO Runs ({problem or 'invalid_receipt'}).{xdg_runtime_hint()}")
         emit(body)
         return 0
-    run = require_match(RUN_ID, args.run, "full superorchestrator Run ID")
+    run = require_match(RUN_ID, args.run, "full SO Run ID")
     verb = "cancel" if args.command == "stop" else "show"
     body, problem = so(args, "runs", verb, run)
     receipt_key = "run" if args.command == "stop" else "run_id"
     if problem or obj(body).get(receipt_key) != run or (args.command == "stop" and body.get("ok") is not True):
-        raise BridgeError(f"superorchestrator runs {verb} failed ({problem or 'unexpected_run_receipt'}).{xdg_runtime_hint()}")
+        raise BridgeError(f"SO runs {verb} failed ({problem or 'unexpected_run_receipt'}).{xdg_runtime_hint()}")
     if args.command == "read":
         body = {key: body[key] for key in ("run_id", "state", "result", "recent_events") if key in body}
     emit(body)
@@ -401,7 +407,8 @@ def run_action(args):
 def profile_entry(path):
     data = path.read_bytes()
     config = tomllib.loads(data.decode()) if path.suffix == ".toml" else json.loads(data)
-    return obj(obj(config).get("mcp_servers", obj(config).get("mcpServers"))).get("superorchestrator")
+    servers = obj(obj(config).get("mcp_servers", obj(config).get("mcpServers")))
+    return servers.get("so") or servers.get("superorchestrator")
 
 
 def profile_uses_mcp(entry, executable):
@@ -573,7 +580,7 @@ def check_mcp_registration(agent, executable, worktree_path=None):
 
 def preflight_warnings(args, agent, worktree_path):
     if not os.environ.get("XDG_RUNTIME_DIR"):
-        print("so-orca: warning: XDG_RUNTIME_DIR is unset; superorchestrator supervisor may be unreachable.", file=sys.stderr)
+        print("so-orca: warning: XDG_RUNTIME_DIR is unset; SO supervisor may be unreachable.", file=sys.stderr)
     if worktree_path:
         if agent == "claude":
             ok, detail = check_claude_trust(worktree_path)
@@ -584,9 +591,9 @@ def preflight_warnings(args, agent, worktree_path):
             for warning in detail.get("warnings", []):
                 print(f"so-orca: warning: {warning}", file=sys.stderr)
     if agent in ("claude", "codex"):
-        mcp_ok, mcp_detail = check_mcp_registration(agent, args.superorchestrator, worktree_path)
+        mcp_ok, mcp_detail = check_mcp_registration(agent, resolve_so_bin(args), worktree_path)
         if not mcp_ok:
-            print(f"so-orca: warning: superorchestrator MCP server not registered for {agent} ({', '.join(mcp_detail['checked'])}). Coordinator may not be able to delegate.", file=sys.stderr)
+            print(f"so-orca: warning: SO MCP server not registered for {agent} ({', '.join(mcp_detail['checked'])}). Coordinator may not be able to delegate.", file=sys.stderr)
 
 
 def doctor(args):
@@ -603,15 +610,15 @@ def doctor(args):
            "guidance": "Use a reachable local Orca runtime."})
     status, problem = so(args, "status")
     supervisor = obj(obj(status).get("supervisor"))
-    sup_detail = "Check `superorchestrator --json status` for supervisor reachability and a stale build."
+    sup_detail = "Check `so --json status` for supervisor reachability and a stale build."
     if not os.environ.get("XDG_RUNTIME_DIR"):
         sup_detail += " XDG_RUNTIME_DIR is unset; supervisor socket may be unreachable."
-    check("superorchestrator", not problem and supervisor.get("pid") and supervisor.get("stale") is False, sup_detail)
+    check("so", not problem and supervisor.get("pid") and supervisor.get("stale") is False, sup_detail)
     accounts = obj(status).get("accounts")
     signed = [a for a in accounts if obj(a).get("signed_in") == "yes" and a.get("enabled") is True] if isinstance(accounts, list) else []
     check("signed_accounts", {"codex", "agy"} <= {a.get("harness") for a in signed},
           {"enabled_signed_in": [a.get("name") for a in signed],
-           "guidance": "Enable an already signed-in Codex and Antigravity account in superorchestrator."})
+           "guidance": "Enable an already signed-in Codex and Antigravity account in SO."})
     levels, problem = so(args, "levels", "list")
     rows = obj(levels).get("levels")
     choices = []
@@ -626,7 +633,7 @@ def doctor(args):
                    for m in choices)
     check("configured_routes", not problem and codex_62 and not old,
           {"active_gpt_6_1": old, "active_refs": sorted({m["ref"] for m in choices if isinstance(m.get("ref"), str)}),
-           "guidance": "Inspect `superorchestrator --json levels list` for active GPT-6.2 and GPT-6.1 choices."})
+           "guidance": "Inspect `so --json levels list` for active GPT-6.2 and GPT-6.1 choices."})
     explicit_profile = args.profile_config
     profile_config = explicit_profile or (claude_config_path() if args.agent == "claude" else codex_home_path() / "config.toml")
     wt_path = (extract_worktree_path(args.worktree) or args.worktree) if args.worktree else os.getcwd()
@@ -634,10 +641,11 @@ def doctor(args):
         entry = obj(profile_entry(profile_config))
     except (OSError, ValueError):
         entry = {}
-    mcp_ok = profile_uses_mcp(entry, args.superorchestrator)
-    mcp_detail = {"file": str(profile_config), "guidance": "Register the helper's superorchestrator executable directly with mcp as its first argument."}
+    so_bin = resolve_so_bin(args)
+    mcp_ok = profile_uses_mcp(entry, so_bin)
+    mcp_detail = {"file": str(profile_config), "guidance": "Register the helper's so executable directly with mcp as its first argument."}
     if not mcp_ok and explicit_profile is None and args.agent == "claude" and args.worktree:
-        mcp_ok, reg_detail = check_mcp_registration("claude", args.superorchestrator, wt_path)
+        mcp_ok, reg_detail = check_mcp_registration("claude", so_bin, wt_path)
         mcp_detail["checked"] = reg_detail["checked"]
     check("profile_mcp", mcp_ok, mcp_detail)
     advisory = args.worktree is None
@@ -658,8 +666,8 @@ def doctor(args):
 def parser():
     root = argparse.ArgumentParser(description=__doc__)
     root.add_argument("--orca", default="orca", help="Orca CLI executable")
-    root.add_argument("--superorchestrator", default="superorchestrator", help="superorchestrator CLI executable")
-    root.add_argument("--so-config-dir", type=Path, help="superorchestrator config directory for native CLI reads and stop")
+    root.add_argument("--so", "--superorchestrator", dest="so_bin", default=None, help="SO CLI executable")
+    root.add_argument("--so-config-dir", type=Path, help="SO config directory for native CLI reads and stop")
     state_home = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
     root.add_argument("--state-dir", type=Path, default=state_home / "so-orca", help="private coordinator launch records")
     commands = root.add_subparsers(dest="command", required=True)
@@ -674,11 +682,11 @@ def parser():
     start.add_argument("--retry-launch", metavar="OPERATION_ID", help="explicitly replay this launch's stored request")
     show = commands.add_parser("show", help="show a native Run or a local coordinator launch receipt")
     target = show.add_mutually_exclusive_group(required=True)
-    target.add_argument("--run", help="full superorchestrator Run ID")
+    target.add_argument("--run", help="full SO Run ID")
     target.add_argument("--launch", help="stable coordinator launch ID")
     for verb, help_text in (("read", "read a native Run result and recent events"), ("stop", "cancel a native Run and its subtree")):
-        commands.add_parser(verb, help=help_text).add_argument("--run", required=True, help="full superorchestrator Run ID")
-    commands.add_parser("list", help="list native superorchestrator Runs").add_argument("--all", action="store_true")
+        commands.add_parser(verb, help=help_text).add_argument("--run", required=True, help="full SO Run ID")
+    commands.add_parser("list", help="list native SO Runs").add_argument("--all", action="store_true")
     health = commands.add_parser("doctor", help="check the local runtime, routing, accounts, workspace trust and coordinator MCP profile")
     health.add_argument("--profile-config", type=Path, default=None,
                         help="coordinator's Codex TOML or Claude/Antigravity JSON MCP configuration")

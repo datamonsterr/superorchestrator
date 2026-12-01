@@ -35,7 +35,7 @@ pub fn resolve_key(cfg: &Jev, env: EnvFn) -> Option<String> {
 /// rest is left for the fallback, so the whole call stays within the timeout.
 const PRIMARY_SHARE: (u32, u32) = (3, 5);
 
-const NEXT_STEP: &str = "Check the model id (it may not exist), the OpenRouter key and the network, or choose another model with router.jev.model (or SUPERORCHESTRATOR_ROUTER_MODEL).";
+const NEXT_STEP: &str = "Check the model id (it may not exist), the OpenRouter key and the network, or choose another model with router.jev.model (or SO_ROUTER_MODEL).";
 
 /// The error text for a decider that could not be reached. Names every model tried and the
 /// cause; never the key.

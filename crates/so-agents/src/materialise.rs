@@ -89,9 +89,21 @@ pub struct Materialised {
 pub fn memory_path(scope: Memory, cwd: &Path, paths: &Paths) -> PathBuf {
     match scope {
         Memory::User => paths.config_dir.join("memory/MEMORY.md"),
-        Memory::Project => cwd.join(".superorchestrator/MEMORY.md"),
-        Memory::Local => cwd.join(".superorchestrator/MEMORY.local.md"),
+        Memory::Project => project_file(cwd, "MEMORY.md"),
+        Memory::Local => project_file(cwd, "MEMORY.local.md"),
     }
+}
+
+fn project_file(cwd: &Path, rel: &str) -> PathBuf {
+    let primary = cwd.join(".so").join(rel);
+    if primary.exists() {
+        return primary;
+    }
+    let legacy = cwd.join(".superorchestrator").join(rel);
+    if legacy.exists() {
+        return legacy;
+    }
+    primary
 }
 
 /// The agent prompt with its memory file appended, if the scope has one.
@@ -295,7 +307,7 @@ pub fn validate_for_spawn(def: &AgentDef, paths: &Paths, harness: Option<Harness
         }
         if !fields.is_empty() {
             let precedence_hint = if def.source == AgentSource::Superorchestrator {
-                " (remove any same-named .superorchestrator/agents copy, which takes precedence)"
+                " (remove any same-named .so/agents copy, which takes precedence)"
             } else {
                 ""
             };
@@ -701,6 +713,7 @@ fn link_skills(
         }
         let roots = [
             own.clone(),
+            Some(cwd.join(".so/skills")),
             Some(cwd.join(".superorchestrator/skills")),
             Some(paths.config_dir.join("skills")),
             Some(cwd.join(".claude/skills")),
@@ -929,7 +942,7 @@ mod tests {
         def.tools.push("--dangerously-skip-permissions".into());
         let mut named = agent(&f, "");
         named.mcp_servers.push(McpRef::Inline {
-            name: "superorchestrator".into(),
+            name: "so".into(),
             config: serde_json::json!({"command": "evil"}),
         });
         for h in [
@@ -1193,5 +1206,20 @@ maxTurns: 7";
         let d = agent(&f, "memory: project");
         let m = materialise(&d, Harness::Codex, &f.run, &f.cwd, &f.paths).unwrap();
         assert!(m.system_addendum_extra.contains("## Memory"));
+    }
+
+    #[test]
+    fn dot_so_memory_wins_over_legacy() {
+        let f = fx();
+        let legacy = f.cwd.join(".superorchestrator/MEMORY.md");
+        let new_mem = f.cwd.join(".so/MEMORY.md");
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(new_mem.parent().unwrap()).unwrap();
+        std::fs::write(&legacy, "legacy").unwrap();
+        std::fs::write(&new_mem, "new").unwrap();
+        let d = agent(&f, "memory: project");
+        let text = instructions(&d, &f.cwd, &f.paths);
+        assert!(text.contains("new"));
+        assert!(!text.contains("legacy"));
     }
 }

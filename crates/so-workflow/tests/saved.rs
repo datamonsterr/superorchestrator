@@ -69,3 +69,20 @@ fn discovery_skips_symlinks_in_both_directories() {
     ));
     assert_eq!(saved.load("fallback").unwrap().1, "return 'config';");
 }
+
+#[test]
+fn dot_so_workflows_win_over_legacy() {
+    let cfg = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let so_dir = cwd.path().join(".so/workflows");
+    let legacy_dir = cwd.path().join(".superorchestrator/workflows");
+    fs::create_dir_all(&so_dir).unwrap();
+    fs::create_dir_all(&legacy_dir).unwrap();
+    fs::write(so_dir.join("dup.js"), "return 'so';").unwrap();
+    fs::write(legacy_dir.join("dup.js"), "return 'legacy';").unwrap();
+    fs::write(legacy_dir.join("legacy-only.js"), "return 'old';").unwrap();
+
+    let saved = SavedWorkflows::new(cfg.path(), cwd.path());
+    assert_eq!(saved.load("dup").unwrap().1, "return 'so';");
+    assert_eq!(saved.load("legacy-only").unwrap().1, "return 'old';");
+}

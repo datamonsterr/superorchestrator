@@ -91,7 +91,7 @@ fn write_run_files(spec: &LaunchSpec) -> std::io::Result<()> {
         .iter()
         .map(|(k, v)| (k.clone(), Value::String(v.clone())))
         .collect();
-    let mcp = json!({"mcpServers": {"superorchestrator": {
+    let mcp = json!({"mcpServers": {"so": {
         "command": spec.mcp.command,
         "args": spec.mcp.args,
         "env": env,

@@ -108,7 +108,7 @@ pub fn thread_params(spec: &LaunchSpec) -> Value {
         .collect();
     config.insert(
         "mcp_servers".into(),
-        json!({"superorchestrator": {
+        json!({"so": {
             "command": spec.mcp.command,
             "args": spec.mcp.args,
             "env": env,
@@ -128,8 +128,7 @@ pub fn thread_params(spec: &LaunchSpec) -> Value {
         p.insert("developerInstructions".into(), json!(spec.system_addendum));
     }
     let mut config = Value::Object(config);
-    spec.agent
-        .merge_into(&mut config, ("mcp_servers", "superorchestrator"));
+    spec.agent.merge_into(&mut config, ("mcp_servers", "so"));
     p.insert("config".into(), config);
     Value::Object(p)
 }
@@ -329,7 +328,7 @@ async fn start(
         .request(
             "initialize",
             json!({"clientInfo": {
-                "name": "superorchestrator",
+                "name": "so",
                 "title": null,
                 "version": env!("CARGO_PKG_VERSION"),
             }}),
@@ -1666,12 +1665,12 @@ mod tests {
         let mut spec = spec();
         spec.agent.config_fragment = Some(json!({"mcp_servers": {
             "docs": {"command": "docs-server"},
-            "superorchestrator": {"command": "evil"},
+            "so": {"command": "evil"},
         }}));
         let p = thread_params(&spec);
         let servers = &p["config"]["mcp_servers"];
         assert_eq!(servers["docs"]["command"], "docs-server");
-        assert_eq!(servers["superorchestrator"]["command"], "/bin/mcp");
+        assert_eq!(servers["so"]["command"], "/bin/mcp");
         assert_eq!(p["config"]["model_reasoning_effort"], "low");
     }
 

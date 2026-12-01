@@ -103,7 +103,7 @@ export function SessionsPage() {
             icon={Layers}
             title="No sessions yet"
             description="Connect an orchestrator to see its sessions here."
-            action={<CommandBlock command="superorchestrator install" />}
+            action={<CommandBlock command="so install" />}
           />
         )
       ) : (

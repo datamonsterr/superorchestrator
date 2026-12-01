@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve superorchestrator.
+Thanks for helping improve SO.
 
 ## Development setup
 

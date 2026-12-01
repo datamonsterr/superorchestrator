@@ -31,9 +31,7 @@ fn only_not_found(status: &ToolStatus) -> bool {
 }
 
 fn not_ready_message(account_name: &str, detail: impl std::fmt::Display) -> String {
-    format!(
-        "context tools not ready for account {account_name}: {detail}; run `superorchestrator doctor`"
-    )
+    format!("context tools not ready for account {account_name}: {detail}; run `so doctor`")
 }
 
 static PREPARE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -205,7 +203,7 @@ mod tests {
             err.contains("context tools not ready for account codex-1:"),
             "{err}"
         );
-        assert!(err.contains("superorchestrator doctor"), "{err}");
+        assert!(err.contains("so doctor"), "{err}");
     }
 
     #[test]

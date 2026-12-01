@@ -5,16 +5,16 @@ import { attentionCounts, newAttention, parseSnapshot, statusText, supervisorTon
 import { renderBand, renderPane } from './render';
 
 const PANE = 'so-monitor';
-const snapshot = atom({ plugin: 'superorchestrator', key: 'snapshot' } as const, null);
-const fetch = atom({ plugin: 'superorchestrator', key: 'fetch' } as const, { status: 'idle', at: 0, error: null });
-const orchestrator = atom({ plugin: 'superorchestrator', key: 'orchestrator' } as const, []);
-const supervisor = atom({ plugin: 'superorchestrator', key: 'supervisor' } as const, []);
-const theme = atom({ plugin: 'superorchestrator', key: 'theme' } as const, themeInfo(null));
-const windowMin = atom({ plugin: 'superorchestrator', key: 'windowMin' } as const, 30);
-const expanded = atom({ plugin: 'superorchestrator', key: 'expanded' } as const, []);
-const clientPid = atom({ plugin: 'superorchestrator', key: 'clientPid' } as const, null);
+const snapshot = atom({ plugin: 'so', key: 'snapshot' } as const, null);
+const fetch = atom({ plugin: 'so', key: 'fetch' } as const, { status: 'idle', at: 0, error: null });
+const orchestrator = atom({ plugin: 'so', key: 'orchestrator' } as const, []);
+const supervisor = atom({ plugin: 'so', key: 'supervisor' } as const, []);
+const theme = atom({ plugin: 'so', key: 'theme' } as const, themeInfo(null));
+const windowMin = atom({ plugin: 'so', key: 'windowMin' } as const, 30);
+const expanded = atom({ plugin: 'so', key: 'expanded' } as const, []);
+const clientPid = atom({ plugin: 'so', key: 'clientPid' } as const, null);
 
-async function readState($: EngineInterface): Promise<PluginState['superorchestrator']> {
+async function readState($: EngineInterface): Promise<PluginState['so']> {
   const values = await Promise.all([read($, snapshot), read($, fetch), read($, orchestrator),
     read($, supervisor), read($, theme), read($, windowMin), read($, expanded), read($, clientPid)]);
   return { snapshot: values[0], fetch: values[1], orchestrator: values[2], supervisor: values[3],
@@ -46,7 +46,7 @@ function currentTone(runtime: Runtime): Tone {
   return runtime.idle ? 'idle' : 'claude';
 }
 function open($: EngineInterface, focus?: true) {
-  return $.ui.open({ id: PANE, title: 'Superorchestrator', columns: 44, rows: 12, focus });
+  return $.ui.open({ id: PANE, title: 'SO', columns: 44, rows: 12, focus });
 }
 async function setOrchestratorTone($: EngineInterface, tone: Tone) {
   const now = await $.clock.now();
@@ -63,13 +63,13 @@ async function checkBinary($: EngineInterface, runtime: Runtime): Promise<boolea
   const at = await $.clock.now();
   runtime.lastPoll = at;
   try {
-    const result = await $.process.run(['sh', '-c', 'command -v superorchestrator'], { timeoutMs: 10000 });
+    const result = await $.process.run(['sh', '-c', 'command -v so'], { timeoutMs: 10000 });
     if (result.exitCode === 0) return true;
     if (result.exitCode === 1) {
       runtime.stopped = true;
       runtime.timer?.cancel();
       runtime.timer = undefined;
-      await update($, fetch, (): FetchState => ({ status: 'missing', at, error: 'superorchestrator is not on PATH' }));
+      await update($, fetch, (): FetchState => ({ status: 'missing', at, error: 'so is not on PATH' }));
     } else {
       await update($, fetch, (): FetchState => ({ status: 'error', at,
         error: result.stderr || `PATH check failed (exit ${result.exitCode})` }));
@@ -90,7 +90,7 @@ async function poll($: EngineInterface, runtime: Runtime) {
     const pid = await read($, clientPid);
     let result;
     try {
-      result = await $.process.run(['superorchestrator', 'monitor', '--json', '--client-pid',
+      result = await $.process.run(['so', 'monitor', '--json', '--client-pid',
         String(pid), '--cwd', runtime.cwd, '--window', String(minutes)], { timeoutMs: 10000 });
     } catch (error) {
       await update($, fetch, (): FetchState => ({ status: 'error', at,
@@ -134,7 +134,7 @@ export const register: Register = (on, options) => {
     const value = Number(pid.stdout.trim());
     await update($, clientPid, () => Number.isInteger(value) && value > 0 ? value : null);
     await readTheme($);
-    await $.command.register({ name: PANE, description: 'Open the superorchestrator monitor' });
+    await $.command.register({ name: PANE, description: 'Open the SO monitor' });
     if (options.monitor !== false) await open($);
     if (await checkBinary($, runtime)) await poll($, runtime);
     startTimer($, runtime);
@@ -145,7 +145,7 @@ export const register: Register = (on, options) => {
     runtime.stopped = false;
     if (await checkBinary($, runtime)) await poll($, runtime);
     startTimer($, runtime);
-    return { text: 'Superorchestrator monitor opened.' };
+    return { text: 'SO monitor opened.' };
   });
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) { runtime.idle = false; await setOrchestratorTone($, currentTone(runtime)); }
@@ -157,8 +157,8 @@ export const register: Register = (on, options) => {
   });
   on('tool.call', async ($, e, next) => {
     const tone = e.tool === 'AskUserQuestion' ? 'user'
-      : e.tool === 'mcp__superorchestrator__wait_agent'
-        || (e.tool === 'mcp__superorchestrator__spawn_agent' && e.wait === true) ? 'waiting' : null;
+      : e.tool === 'mcp__so__wait_agent'
+        || (e.tool === 'mcp__so__spawn_agent' && e.wait === true) ? 'waiting' : null;
     if (tone === null || e.agentId) return await next(e);
     runtime.tools.set(e.tool_use_id, tone);
     await setOrchestratorTone($, currentTone(runtime));

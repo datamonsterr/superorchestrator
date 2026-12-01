@@ -44,6 +44,6 @@ jobs:
         run: |
           ls -l release-assets
           dest="$RUNNER_TEMP/bin"
-          SUPERORCHESTRATOR_RELEASE_URL="file://$PWD/release-assets" \
-            SUPERORCHESTRATOR_INSTALL_DIR="$dest" sh install.sh
-          scripts/smoke-ci.sh "$dest/superorchestrator"
+          SO_RELEASE_URL="file://$PWD/release-assets" \
+            SO_INSTALL_DIR="$dest" sh install.sh
+          scripts/smoke-ci.sh "$dest/so"

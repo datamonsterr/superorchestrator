@@ -4,17 +4,17 @@ A custom agent is a reusable subagent definition. Start one with `spawn_agent` a
 
 ## Where agents live
 
-Superorchestrator searches these places in order. An earlier match wins.
+SO searches these places in order. An earlier match wins.
 
-1. `.superorchestrator/agents/` in the working directory
-2. `~/.config/superorchestrator/agents/`
+1. `.so/agents/` in the working directory (falling back to `.superorchestrator/agents/` when `.so/` is absent)
+2. `~/.config/so/agents/`
 3. `.claude/agents/` in the working directory (a read-only import)
 
 Each place holds `<name>/AGENT.md` folders and flat `<name>.md` files. A folder can also hold `skills/` and extra files. `init` installs five starter agents: `worker`, `conductor`, `ui-ux-designer`, `pr-reviewer` and `issue-summarizer`. `worker` is the profile used when a call names none.
 
 ## Trust and shadowing
 
-Agents in the working directory (`.superorchestrator/agents/` and `.claude/agents/`)
+Agents in the working directory (`.so/agents/`, `.superorchestrator/agents/`, and `.claude/agents/`)
 are untrusted repository content. Spawning one is refused if it defines `hooks`,
 command-capable inline `mcpServers`, `isolation: none`, or `extra_args`
 (including an empty list; `extraArgs` is also accepted). The error names the agent, its file and every
@@ -22,8 +22,8 @@ unsafe field. This applies even if the selected harness would ignore that field,
 and is checked again at every launch attempt, including resume and failover.
 
 Review an agent before trusting it. To authorize those fields, move its definition
-to the user agents directory (`~/.config/superorchestrator/agents/`, or your custom
-config directory). Remove any same-named `.superorchestrator/agents/` project copy,
+to the user agents directory (`~/.config/so/agents/`, or your custom
+config directory). Remove any same-named `.so/agents/` (or `.superorchestrator/agents/`) project copy,
 which would still win discovery. Named MCP references and HTTP/SSE inline
 definitions containing only `url`, optional
 `type: http` or `type: sse`, and optional `headers` remain allowed in project agents.
@@ -108,7 +108,7 @@ Profiles replace the old per-role setup. There is no role in config, in `route`,
 | `agent edit <name>` | Opens the file in `$EDITOR`, then checks it |
 | `agent remove <name>` | Deletes it (not for `.claude/agents` imports) |
 
-The web UI has an Agents page for the same. The installed `use-superorchestrator-mcp` skill lists your agents and refreshes when they change.
+The web UI has an Agents page for the same. The installed `use-so-mcp` skill lists your agents and refreshes when they change.
 
 ## How an agent reaches each harness
 
@@ -121,7 +121,7 @@ At spawn, the agent is written in each harness's own format in the run directory
 
 ## Per-harness gaps
 
-Harnesses differ. Superorchestrator never fakes a control. `agent show` lists what each harness cannot honour.
+Harnesses differ. SO never fakes a control. `agent show` lists what each harness cannot honour.
 
 | Field | Claude | Codex | OpenCode | agy |
 |---|---|---|---|---|

@@ -328,9 +328,9 @@ async fn sends_expected_params_and_starts_new_turns_when_idle() {
         "/params/approvalPolicy": "never",
         "/params/developerInstructions": "You are a worker.",
         "/params/config/model_reasoning_effort": "low",
-        "/params/config/mcp_servers/superorchestrator/command": "/bin/so-mcp",
-        "/params/config/mcp_servers/superorchestrator/args/0": "--stdio",
-        "/params/config/mcp_servers/superorchestrator/env/SO_SECRET_TOKEN": "s3cret",
+        "/params/config/mcp_servers/so/command": "/bin/so-mcp",
+        "/params/config/mcp_servers/so/args/0": "--stdio",
+        "/params/config/mcp_servers/so/env/SO_SECRET_TOKEN": "s3cret",
     });
     let mut t1 = turn_start("turn-1");
     t1["check"] = json!({"/params/threadId": THREAD, "/params/input/0/text": PROMPT,

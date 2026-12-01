@@ -1,9 +1,9 @@
 ---
 name: release
-description: Cut, publish, verify, or roll back a superorchestrator release.
+description: Cut, publish, verify, or roll back an SO release.
 ---
 
-# Release superorchestrator
+# Release SO
 
 1. Read `docs/release.md` and follow its release procedure.
 2. Check the current workspace version, existing tags and GitHub releases. Choose the next
@@ -19,9 +19,9 @@ description: Cut, publish, verify, or roll back a superorchestrator release.
    create a GitHub Release; obtain explicit consent before any separate release creation too.
 7. After consent, create and push the annotated `vX.Y.Z` tag. Monitor its workflow with
    `gh run watch`, inspect it with `gh release view`, install with `./install.sh X.Y.Z`, and run
-   `superorchestrator --version`.
+   `so --version`.
 8. Verify the installed executable's build hash against the release binary and compare CLI and
-   supervisor build IDs with `superorchestrator status`.
+   supervisor build IDs with `so status`.
 9. For a bad tag, remove it locally and remotely, then delete the associated GitHub draft/release
    as appropriate. If published, communicate the rollback and correct it with a higher patch
    version; never silently reuse the version. A tag deletion does not stop a running workflow.

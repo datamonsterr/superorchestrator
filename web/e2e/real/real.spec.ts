@@ -16,7 +16,7 @@ function freshLoginUrl(): string {
     '--config-dir', process.env.E2E_REAL_CONFIG_DIR!, '--json', 'ui', '--no-open',
   ], { encoding: 'utf8', env: {
     ...process.env, HOME: process.env.E2E_REAL_HOME!,
-    SUPERORCHESTRATOR_SOCKET: process.env.E2E_REAL_SOCKET!,
+    SO_SOCKET: process.env.E2E_REAL_SOCKET!,
   } })
   return JSON.parse(result).url
 }

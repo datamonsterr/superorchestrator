@@ -7,7 +7,7 @@ import path from 'node:path'
 
 /**
  * Real-server e2e fixture: builds web/dist and the binaries, starts a supervisor on a temporary config dir, socket and
- * HOME, fills it through `e2e-seed` (fake-harness accounts, no real harness ever runs) and starts `superorchestrator ui`
+ * HOME, fills it through `e2e-seed` (fake-harness accounts, no real harness ever runs) and starts `so ui`
  * on a free port. The URL and ids go to the specs through environment variables; `teardown` undoes it all.
  */
 const webDir = path.resolve(import.meta.dirname, '../..')
@@ -55,7 +55,7 @@ export default async function globalSetup() {
   // 1. The UI first: the binary embeds web/dist at compile time.
   sh('pnpm', ['build'], webDir)
   // 2. The binaries (debug is enough): the CLI and the seeder, and the scripted stand-in for a harness.
-  sh('cargo', ['build', '--locked', '-p', 'superorchestrator', '--features', 'test-support', '--bin', 'superorchestrator', '--bin', 'e2e-seed'], repo)
+  sh('cargo', ['build', '--locked', '-p', 'so', '--features', 'test-support', '--bin', 'so', '--bin', 'e2e-seed'], repo)
   sh('cargo', ['build', '--locked', '-p', 'so-harness', '--features', 'test-support', '--bin', 'fake-harness'], repo)
   const meta = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--no-deps'], { cwd: repo, maxBuffer: 1 << 28 }).toString())
   const bin = path.join(meta.target_directory, 'debug')
@@ -67,12 +67,13 @@ export default async function globalSetup() {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     HOME: dirs.home,
-    SUPERORCHESTRATOR_CONFIG_DIR: dirs.cfg,
-    SUPERORCHESTRATOR_SOCKET: path.join(dirs.run, 'so.sock'),
+    SO_CONFIG_DIR: dirs.cfg,
+    SO_SOCKET: path.join(dirs.run, 'so.sock'),
     XDG_CONFIG_HOME: path.join(dirs.home, '.config'),
   }
+  delete env.SO_LOG
   delete env.SUPERORCHESTRATOR_LOG
-  const so = path.join(bin, 'superorchestrator')
+  const so = path.join(bin, 'so')
   sh(so, ['init'], repo, env)
 
   // 4. Seed: accounts on the fake harness, and one run per state worth drawing.
@@ -106,7 +107,7 @@ export default async function globalSetup() {
   process.env.E2E_REAL_CLI = so
   process.env.E2E_REAL_CONFIG_DIR = dirs.cfg
   process.env.E2E_REAL_HOME = dirs.home
-  process.env.E2E_REAL_SOCKET = env.SUPERORCHESTRATOR_SOCKET
+  process.env.E2E_REAL_SOCKET = env.SO_SOCKET
   const idOf = (client: string) => sessions.items.find((x: { client: string }) => x.client === client).id
   process.env.E2E_REAL_SESSION = idOf('e2e-seed')
   process.env.E2E_REAL_EMPTY_SESSION = idOf('e2e-empty')

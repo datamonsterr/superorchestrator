@@ -1,39 +1,40 @@
 #!/bin/sh
-# Superorchestrator installer. Downloads a release archive from GitHub, verifies its
+# SO installer. Downloads a release archive from GitHub, verifies its
 # sha256 checksum and installs the binary. Nothing downloaded is ever executed by a shell.
 #
 # Usage: install.sh [--help] [VERSION]
 #   VERSION  a release such as 0.1.0 or v0.1.0 (default: the latest release)
 #
 # Environment:
-#   SUPERORCHESTRATOR_INSTALL_DIR   install directory (default: $HOME/.local/bin)
-#   SUPERORCHESTRATOR_RELEASE_URL   base URL of the release assets, for mirrors and tests
-#                                   (default: the GitHub release of the requested version)
+#   SO_INSTALL_DIR   install directory (default: $HOME/.local/bin; fallback: SUPERORCHESTRATOR_INSTALL_DIR)
+#   SO_RELEASE_URL   base URL of the release assets, for mirrors and tests
+#                    (default: the GitHub release of the requested version; fallback: SUPERORCHESTRATOR_RELEASE_URL)
 #
 # Trust: the sha256 file is fetched from the same place as the archive, so it detects corrupt
-# or truncated downloads, not a malicious host. SUPERORCHESTRATOR_RELEASE_URL moves that trust
+# or truncated downloads, not a malicious host. SO_RELEASE_URL moves that trust
 # boundary to whoever serves it; only point it at a source you trust.
 set -eu
 
 REPO="datamonsterr/superorchestrator"
-BIN="superorchestrator"
+BIN="so"
+ALIAS="superorchestrator"
 
 say() { printf '%s\n' "install: $*"; }
 die() { printf '%s\n' "install: error: $*" >&2; exit 1; }
 
 usage() {
   cat <<USAGE
-Install superorchestrator from a GitHub release.
+Install so from a GitHub release.
 
 Usage: install.sh [--help] [VERSION]
 
   VERSION   release to install, e.g. 0.1.0 or v0.1.0 (default: latest)
 
 Environment:
-  SUPERORCHESTRATOR_INSTALL_DIR   install directory (default: \$HOME/.local/bin)
-  SUPERORCHESTRATOR_RELEASE_URL   base URL of the release assets (mirrors, tests).
-                                  Trust boundary: the checksum comes from the same URL, so
-                                  it guards against corruption, not a malicious host.
+  SO_INSTALL_DIR   install directory (default: \$HOME/.local/bin)
+  SO_RELEASE_URL   base URL of the release assets (mirrors, tests).
+                   Trust boundary: the checksum comes from the same URL, so
+                   it guards against corruption, not a malicious host.
 
 Supported: Linux (glibc) and macOS on x86_64 and aarch64.
 USAGE
@@ -105,17 +106,18 @@ esac
 target=$(detect_target)
 asset="$BIN-$target.tar.xz"
 
-if [ -n "${SUPERORCHESTRATOR_RELEASE_URL:-}" ]; then
-  base="${SUPERORCHESTRATOR_RELEASE_URL%/}"
+release_url="${SO_RELEASE_URL:-${SUPERORCHESTRATOR_RELEASE_URL:-}}"
+if [ -n "$release_url" ]; then
+  base="${release_url%/}"
 elif [ -z "$version" ] || [ "$version" = latest ]; then
   base="https://github.com/$REPO/releases/latest/download"
 else
   base="https://github.com/$REPO/releases/download/v${version#v}"
 fi
 
-install_dir="${SUPERORCHESTRATOR_INSTALL_DIR:-${HOME:?HOME is not set}/.local/bin}"
+install_dir="${SO_INSTALL_DIR:-${SUPERORCHESTRATOR_INSTALL_DIR:-${HOME:?HOME is not set}/.local/bin}}"
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/superorchestrator-install.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/so-install.XXXXXX")
 new=""
 cleanup() {
   rm -rf "$tmp"
@@ -156,6 +158,24 @@ chmod 755 "$new"
 mv -f "$new" "$install_dir/$BIN" || die "cannot install to $install_dir/$BIN"
 new=""
 say "installed $install_dir/$BIN"
+
+alias_src=$(find "$tmp/x" -type f -name "$ALIAS")
+new="$install_dir/.$ALIAS.new"
+if [ -n "$alias_src" ]; then
+  case "$alias_src" in
+    *"
+"*) die "more than one $ALIAS found in $asset" ;;
+  esac
+  cp "$alias_src" "$new" || die "cannot write to $install_dir"
+  chmod 755 "$new"
+  mv -f "$new" "$install_dir/$ALIAS" || die "cannot install to $install_dir/$ALIAS"
+else
+  rm -f "$new"
+  ln -s "$BIN" "$new" || die "cannot create symlink in $install_dir"
+  mv -f "$new" "$install_dir/$ALIAS" || die "cannot install to $install_dir/$ALIAS"
+fi
+new=""
+say "installed $install_dir/$ALIAS"
 
 case ":${PATH:-}:" in
   *":$install_dir:"*) ;;

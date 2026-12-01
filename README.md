@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/img/logo.svg" alt="Superorchestrator logo" width="72" height="72" />
+  <img src="docs/img/logo.svg" alt="SO logo" width="72" height="72" />
 </p>
 
-<h1 align="center">superorchestrator</h1>
+<h1 align="center">SO</h1>
 
 <p align="center">
   Delegate coding work from one orchestrator to Codex, Antigravity, OpenCode, and Claude across many logged-in accounts.
@@ -15,17 +15,19 @@
   <a href="https://github.com/datamonsterr/superorchestrator/stargazers"><img src="https://img.shields.io/github/stars/datamonsterr/superorchestrator" alt="GitHub stars" /></a>
 </p>
 
+> Renamed from `superorchestrator` (the `superorchestrator` binary remains as a deprecated alias for one release). See [Migration from superorchestrator](CHANGELOG.md#migration-from-superorchestrator).
+
 ## Why
 
 A single coding-agent session hits rate limits, 5-hour and weekly usage caps, and model strengths that vary by task. Moving work by hand between CLIs and logins breaks your flow and loses trace history.
 
-Superorchestrator puts one per-user **supervisor** behind a standard MCP server. Your **orchestrator** (depth 0) delegates **runs** to **subagents** across **harnesses** (`codex`, `agy`, `opencode`, `claude`) and **accounts**, routes by complexity and **headroom**, isolates edits in git worktrees, and records every event in SQLite.
+SO puts one per-user **supervisor** behind a standard MCP server. Your **orchestrator** (depth 0) delegates **runs** to **subagents** across **harnesses** (`codex`, `agy`, `opencode`, `claude`) and **accounts**, routes by complexity and **headroom**, isolates edits in git worktrees, and records every event in SQLite.
 
 ## Features
 
 - **Multi-harness, multi-account routing**: picks an account, model, and effort from configured complexity levels, active run caps, and 5-hour/weekly headroom, with automatic failover.
 - **Worktree isolation and review gate**: runs subagents in dedicated git worktrees so you can inspect diffs, run checks, reject, or land changes cleanly.
-- **Live join and messaging**: attach directly to a run's native session with `superorchestrator join` or exchange messages between parent and child runs.
+- **Live join and messaging**: attach directly to a run's native session with `so join` or exchange messages between parent and child runs.
 - **Web UI, terminal UI, and CLI**: watch live timelines, agent graphs, headroom, and route decisions from your browser or terminal.
 - **QuickJS workflows**: run multi-step and parallel agent scripts in an embedded QuickJS runtime.
 - **Claude Code monitor plugin**: open `/so-monitor` for account headroom and the session's run timeline.
@@ -53,29 +55,29 @@ Run the installer (verifies checksums and installs to `~/.local/bin`):
 curl -fsSL https://raw.githubusercontent.com/datamonsterr/superorchestrator/main/install.sh | sh
 ```
 
-Set `SUPERORCHESTRATOR_INSTALL_DIR` to change the target directory, or pass a version tag with `sh install.sh <version>`.
+Set `SO_INSTALL_DIR` to change the target directory, or pass a version tag with `sh install.sh <version>`.
 
 To build from source, install the Rust toolchain (see [rust-toolchain.toml](rust-toolchain.toml)), Node 24 (see [web/.nvmrc](web/.nvmrc)), and `pnpm`. Build the web UI first because the binary embeds it:
 
 ```sh
 pnpm -C web install --frozen-lockfile
 pnpm -C web build
-cargo build --release -p superorchestrator
+cargo build --release -p so
 ```
 
 ## Quick start
 
-`superorchestrator setup` initializes your config directory, discovers installed harnesses, adds and signs in to accounts, and runs `superorchestrator install`.
+`so setup` initializes your config directory, discovers installed harnesses, adds and signs in to accounts, and runs `so install`.
 
-`superorchestrator install` registers the MCP server with all four harnesses (`claude` via `claude mcp add`, `~/.codex/config.toml`, `~/.config/opencode/opencode.json`, and `~/.gemini/config/mcp_config.json`) and installs the agent skills. Preview any changes without writing files using `--dry-run`.
+`so install` registers the MCP server with all four harnesses (`claude` via `claude mcp add`, `~/.codex/config.toml`, `~/.config/opencode/opencode.json`, and `~/.gemini/config/mcp_config.json`) and installs the agent skills. Preview any changes without writing files using `--dry-run`.
 
-`superorchestrator setup --orchestrator` accepts `claude` (default) or `codex`.
+`so setup --orchestrator` accepts `claude` (default) or `codex`.
 
 ### Claude Code
 
 ```sh
-superorchestrator setup
-superorchestrator doctor
+so setup
+so doctor
 claude
 ```
 
@@ -83,25 +85,25 @@ Ask Claude Code to delegate a task:
 
 > Delegate adding a unit test for the date parser in `src/date.rs` to another agent. Run it in a worktree, wait for it, then show me the diff.
 
-Watch runs from another shell with `superorchestrator runs list` or `superorchestrator status`.
+Watch runs from another shell with `so runs list` or `so status`.
 
 ### Codex
 
 Use Codex CLI as the orchestrator:
 
 ```sh
-superorchestrator setup --orchestrator codex
+so setup --orchestrator codex
 ```
 
 See [Codex as orchestrator](docs/guide/codex-orchestrator.md) for reserved accounts, hooks, and plugin details.
 
 ### OpenCode
 
-`setup --orchestrator` only accepts `claude` or `codex`, so OpenCode relies on `superorchestrator install` (run by `setup`) registering the MCP server in `~/.config/opencode/opencode.json`:
+`setup --orchestrator` only accepts `claude` or `codex`, so OpenCode relies on `so install` (run by `setup`) registering the MCP server in `~/.config/opencode/opencode.json`:
 
 ```sh
-superorchestrator setup
-superorchestrator doctor
+so setup
+so doctor
 opencode
 ```
 
@@ -111,11 +113,11 @@ Ask it to delegate a task:
 
 ### Antigravity
 
-`setup --orchestrator` only accepts `claude` or `codex`, so Antigravity relies on `superorchestrator install` (run by `setup`) registering the MCP server in `~/.gemini/config/mcp_config.json`:
+`setup --orchestrator` only accepts `claude` or `codex`, so Antigravity relies on `so install` (run by `setup`) registering the MCP server in `~/.gemini/config/mcp_config.json`:
 
 ```sh
-superorchestrator setup
-superorchestrator doctor
+so setup
+so doctor
 agy
 ```
 
@@ -127,14 +129,14 @@ Each `agy` account gets its own `.gemini` directory; several accounts are suppor
 
 ## Configuration
 
-Superorchestrator stores `config.toml`, `models.toml`, `accounts/`, `agents/`, `workflows/`, and `state.db` under `~/.config/superorchestrator/` (or `$SUPERORCHESTRATOR_CONFIG_DIR`, or `--config-dir DIR`).
+SO stores `config.toml`, `models.toml`, `accounts/`, `agents/`, `workflows/`, and `state.db` under `~/.config/so/` (or `$SO_CONFIG_DIR`, or `--config-dir DIR`).
 
 Read and update settings from the CLI:
 
 ```sh
-superorchestrator config get limits.global_cap
-superorchestrator config set limits.global_cap 8
-superorchestrator config edit
+so config get limits.global_cap
+so config set limits.global_cap 8
+so config edit
 ```
 
 See the [config reference](docs/guide/config.md) for all keys, defaults, and directory layout.
@@ -146,10 +148,10 @@ When a subagent is spawned with `harness: auto` (the default), the router scores
 List configured levels and their model refs from the CLI:
 
 ```sh
-superorchestrator levels list
+so levels list
 ```
 
-The default complexity decider is Cloudflare's Clef on Workers AI (`clef-flash`, escalating to `clef`), then Jev if an OpenRouter key is set, then a local heuristic. One Cloudflare API token in `~/.config/superorchestrator/cloudflare.env` enables it; see [Clef decider (Workers AI)](docs/guide/routing.md#clef-decider-workers-ai).
+The default complexity decider is Cloudflare's Clef on Workers AI (`clef-flash`, escalating to `clef`), then Jev if an OpenRouter key is set, then a local heuristic. One Cloudflare API token in `~/.config/so/cloudflare.env` enables it; see [Clef decider (Workers AI)](docs/guide/routing.md#clef-decider-workers-ai).
 
 Read the [routing guide](docs/guide/routing.md) to configure levels, model refs, task family preferences, the complexity decider, and finding a System One model.
 
@@ -158,23 +160,23 @@ Read the [routing guide](docs/guide/routing.md) to configure levels, model refs,
 Start the local web UI (and supervisor if not running):
 
 ```sh
-superorchestrator ui
+so ui
 ```
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/web-dashboard-dark.png" />
-  <img src="docs/img/web-dashboard.png" alt="Superorchestrator web UI dashboard" />
+  <img src="docs/img/web-dashboard.png" alt="SO web UI dashboard" />
 </picture>
 
-Prefer the terminal? Run `superorchestrator tui`. See the [web UI guide](docs/guide/web-ui.md) and [terminal UI guide](docs/guide/tui.md).
+Prefer the terminal? Run `so tui`. See the [web UI guide](docs/guide/web-ui.md) and [terminal UI guide](docs/guide/tui.md).
 
 ## Architecture
 
-Each orchestrator session starts a thin stdio `superorchestrator mcp` client that talks over a local Unix socket to the single per-user **supervisor** (`superorchestrator daemon`). The supervisor owns all harness processes, enforces caps and run identity tokens, manages git worktrees and the review gate, and persists state to SQLite (`state.db`, WAL mode). The web UI, TUI, and CLI read from the supervisor and `state.db`.
+Each orchestrator session starts a thin stdio `so mcp` client that talks over a local Unix socket to the single per-user **supervisor** (`so daemon`). The supervisor owns all harness processes, enforces caps and run identity tokens, manages git worktrees and the review gate, and persists state to SQLite (`state.db`, WAL mode). The web UI, TUI, and CLI read from the supervisor and `state.db`.
 
 ```mermaid
 flowchart LR
-  Orch["Orchestrator harness<br/>(Claude Code / Codex / OpenCode / agy)"] -->|stdio| MCP["superorchestrator mcp<br/>(thin client)"]
+  Orch["Orchestrator harness<br/>(Claude Code / Codex / OpenCode / agy)"] -->|stdio| MCP["so mcp<br/>(thin client)"]
   MCP -->|Unix socket| Sup["Supervisor<br/>(SQLite · Router · Worktrees · Review gate)"]
   Sup --> D1["codex driver"] --> A1["Codex accounts"]
   Sup --> D2["agy driver"] --> A2["Antigravity accounts"]
@@ -203,13 +205,13 @@ See [SPEC.md](SPEC.md), [CONTEXT.md](CONTEXT.md), [ADR-0001](docs/adr/0001-per-u
 - [Config reference](docs/guide/config.md) — `config.toml` keys and directory layout
 - [Notifications](docs/guide/notifications.md) — Discord and desktop notifications
 - [Security model](docs/guide/security.md) — credentials, isolation, and local interfaces
-- [Troubleshooting](docs/guide/troubleshooting.md) — `superorchestrator doctor` and common fixes
+- [Troubleshooting](docs/guide/troubleshooting.md) — `so doctor` and common fixes
 - [Migrating](docs/guide/migrate.md) — migrating from legacy scripts
 
 ### Integrations and maintainer docs
 
 - [Claude Code plugin](plugin/README.md) — MCP setup and `/so-monitor`
-- [Orca coordinator integration](integrations/orca/README.md) — using superorchestrator from Orca
+- [Orca coordinator integration](integrations/orca/README.md) — using SO from Orca
 - [SPEC.md](SPEC.md) — full system specification
 - [CONTEXT.md](CONTEXT.md) — domain glossary
 - [Architecture Decision Records](docs/adr/0001-per-user-supervisor-owns-runs.md) — recorded design decisions (`docs/adr/`)

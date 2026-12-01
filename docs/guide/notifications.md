@@ -38,6 +38,6 @@ There is at most one notification per run per event type every 10 minutes.
 ## Example
 
 ```sh
-superorchestrator config set notifications.on '["escalated", "account_exhausted"]'
-superorchestrator config set notifications.desktop false
+so config set notifications.on '["escalated", "account_exhausted"]'
+so config set notifications.desktop false
 ```

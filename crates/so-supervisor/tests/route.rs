@@ -113,7 +113,7 @@ async fn route_errors_give_actionable_recovery() {
         ClientError::Rpc(r) => {
             assert_eq!(r.code, so_core::proto::UNAVAILABLE);
             assert!(
-                r.message.contains("nothing matches the pinned `harness` with an available account: drop or relax the `harness` pin, run `superorchestrator status` for accounts and headroom, or pin `model` with a ref from `superorchestrator levels list`"),
+                r.message.contains("nothing matches the pinned `harness` with an available account: drop or relax the `harness` pin, run `so status` for accounts and headroom, or pin `model` with a ref from `so levels list`"),
                 "unexpected message: {}",
                 r.message
             );
@@ -133,7 +133,7 @@ async fn route_errors_give_actionable_recovery() {
         ClientError::Rpc(r) => {
             assert_eq!(r.code, so_core::proto::UNAVAILABLE);
             assert!(
-                r.message.contains("no eligible choice: every model listed on a level is excluded, over its cap or out of headroom: run `superorchestrator status` for accounts and headroom, or pin `model` with a ref from `superorchestrator levels list`"),
+                r.message.contains("no eligible choice: every model listed on a level is excluded, over its cap or out of headroom: run `so status` for accounts and headroom, or pin `model` with a ref from `so levels list`"),
                 "unexpected message: {}",
                 r.message
             );

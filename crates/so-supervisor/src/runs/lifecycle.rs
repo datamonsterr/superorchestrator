@@ -218,20 +218,20 @@ impl RunManager {
             .await
             .map_err(|_| "could not read run identity file".to_string())?
             .map_err(|_| "could not read run identity file".to_string())?;
+        let socket = self.inner.socket_path.to_string_lossy().into_owned();
+        let config_dir = self.inner.paths.config_dir.to_string_lossy().into_owned();
         Ok(McpServerSpec {
             command: self.inner.mcp_exe.clone(),
             args: vec!["mcp".to_string()],
             env: vec![
+                ("SO_RUN_ID".into(), run_id.to_string()),
                 ("SUPERORCHESTRATOR_RUN_ID".into(), run_id.to_string()),
+                ("SO_RUN_TOKEN".into(), token.clone()),
                 ("SUPERORCHESTRATOR_RUN_TOKEN".into(), token),
-                (
-                    "SUPERORCHESTRATOR_SOCKET".into(),
-                    self.inner.socket_path.to_string_lossy().into_owned(),
-                ),
-                (
-                    "SUPERORCHESTRATOR_CONFIG_DIR".into(),
-                    self.inner.paths.config_dir.to_string_lossy().into_owned(),
-                ),
+                ("SO_SOCKET".into(), socket.clone()),
+                ("SUPERORCHESTRATOR_SOCKET".into(), socket),
+                ("SO_CONFIG_DIR".into(), config_dir.clone()),
+                ("SUPERORCHESTRATOR_CONFIG_DIR".into(), config_dir),
             ],
         })
     }

@@ -1,8 +1,8 @@
-# Superorchestrator specification
+# SO specification
 
 Status: accepted for implementation · 2026-10-22 · @datamonsterr
 
-Superorchestrator is one Rust binary. It works as a CLI, as a stdio MCP server, as a per-user supervisor and as a local web UI. An orchestrator such as Claude Code uses it to delegate work to Codex, Antigravity (agy), OpenCode or another Claude, across many logged-in accounts. Every delegation is recorded so it can be traced, joined and debugged.
+SO is one Rust binary (`so`; deprecated alias `superorchestrator` kept for one release). It works as a CLI, as a stdio MCP server, as a per-user supervisor and as a local web UI. An orchestrator such as Claude Code uses it to delegate work to Codex, Antigravity (agy), OpenCode or another Claude, across many logged-in accounts. Every delegation is recorded so it can be traced, joined and debugged.
 
 Terms used here are defined in [CONTEXT.md](CONTEXT.md). Architectural decisions are recorded in [docs/adr/](docs/adr/).
 
@@ -22,7 +22,7 @@ Terms used here are defined in [CONTEXT.md](CONTEXT.md). Architectural decisions
 ### Non-goals (v1)
 
 - Windows support. Linux (Ubuntu, Arch) is first class. macOS is supported, but agy there has only a single account (see 6.4).
-- tmux workers or any visible terminal driven by superorchestrator.
+- tmux workers or any visible terminal driven by SO.
 - Forking or reading the orchestrator's own conversation.
 - Mid-run user input inside workflow scripts. This matches Claude Code.
 - Remote or multi-user hosting of the UI. The UI binds to loopback by default.
@@ -51,29 +51,29 @@ Before coding against `rmcp`, `axum`, `rquickjs` or any harness protocol, check 
  Claude Code / Codex / any MCP client (orchestrator, depth 0)
         │ stdio
         ▼
- superorchestrator mcp ──── unix socket ────► superorchestrator daemon (supervisor)
- (thin client, one per                          │  owns all harness processes
-  orchestrator connection)                       │  routes, enforces caps, watches stalls
-                                                  │  serves web UI + JSON API on 127.0.0.1:7878
-                                                  ├─► codex app-server (per run, account CODEX_HOME)
-                                                  ├─► opencode serve   (per run, account XDG dirs)
-                                                  ├─► claude -p stream-json (per run, CLAUDE_CONFIG_DIR)
-                                                  └─► [bwrap …] agy -p= stream-json (per run, --gemini_dir)
-                                                        │
-                                each child has its own superorchestrator mcp,
+ so mcp ─────────────── unix socket ────► so daemon (supervisor)
+ (thin client, one per                     │  owns all harness processes
+  orchestrator connection)                 │  routes, enforces caps, watches stalls
+                                           │  serves web UI + JSON API on 127.0.0.1:7878
+                                           ├─► codex app-server (per run, account CODEX_HOME)
+                                           ├─► opencode serve   (per run, account XDG dirs)
+                                           ├─► claude -p stream-json (per run, CLAUDE_CONFIG_DIR)
+                                           └─► [bwrap …] agy -p= stream-json (per run, --gemini_dir)
+                                                 │
+                                each child has its own so mcp,
                                 with a run id and secret token, so it can
                                 message its parent and spawn children
-                                                  │
-                                           state.db (SQLite, WAL)
- wrapper codex-acc2 ─► superorchestrator exec ─┘ (records interactive sessions)
+                                           │
+                                    state.db (SQLite, WAL)
+ wrapper codex-acc2 ─► so exec ────────────┘ (records interactive sessions)
 ```
 
 ### 3.1 Processes
 
-- **`superorchestrator mcp`.** A stdio MCP server started by the MCP client. It is a thin client: each tool call is forwarded to the supervisor over `$XDG_RUNTIME_DIR/superorchestrator.sock` (on macOS, `~/Library/Caches/superorchestrator/sock`). If no supervisor is running, it starts one and waits up to 5 s for the socket. At startup it opens a **session**. A session has no run id. A spawned run instead supplies `SUPERORCHESTRATOR_RUN_ID` and `SUPERORCHESTRATOR_RUN_TOKEN` in `hello` to attach to its existing session. The supervisor requires the matching per-run token before binding run identity and depth; missing or incorrect tokens are refused. Legacy tokenless runs receive a token before their next launch, including queued first starts and failover attempts.
-- **Supervisor (`superorchestrator daemon`).** One per user ([ADR-0001](docs/adr/0001-per-user-supervisor-owns-runs.md)). It holds a single-instance lock file. It owns every run's harness process, the router, caps, the usage probes, stall detection, notifications and the web UI. It exits after `supervisor.idle_exit` (default 10 min) with no active runs, no connected `mcp` clients and no open UI streams. On restart it reconciles `state.db`: runs marked active whose process is gone are resumed from their native session when the harness supports resume, and marked `failed` otherwise.
-- **`superorchestrator exec <account> -- <args>`.** Called by wrappers. It writes a session row (kind `interactive`) and a pid, sets the account's environment, then `exec`s the real binary. If `state.db` is unavailable, it still launches the binary. It never blocks on the supervisor.
-- **`superorchestrator ui`.** Ensures the supervisor runs and opens the browser at the UI URL. `ui --install-service` writes a systemd user unit (Linux) or a launchd agent (macOS) that keeps the supervisor running.
+- **`so mcp`.** A stdio MCP server started by the MCP client. It is a thin client: each tool call is forwarded to the supervisor over `$XDG_RUNTIME_DIR/so.sock` (falling back to a live `superorchestrator.sock`; on macOS, `~/Library/Caches/superorchestrator/sock`). If no supervisor is running, it starts one and waits up to 5 s for the socket. At startup it opens a **session**. A session has no run id. A spawned run instead supplies `SO_RUN_ID` and `SO_RUN_TOKEN` (with `SUPERORCHESTRATOR_*` fallback) in `hello` to attach to its existing session. The supervisor requires the matching per-run token before binding run identity and depth; missing or incorrect tokens are refused. Legacy tokenless runs receive a token before their next launch, including queued first starts and failover attempts.
+- **Supervisor (`so daemon`).** One per user ([ADR-0001](docs/adr/0001-per-user-supervisor-owns-runs.md)). It holds a single-instance lock file. It owns every run's harness process, the router, caps, the usage probes, stall detection, notifications and the web UI. It exits after `supervisor.idle_exit` (default 10 min) with no active runs, no connected `mcp` clients and no open UI streams. On restart it reconciles `state.db`: runs marked active whose process is gone are resumed from their native session when the harness supports resume, and marked `failed` otherwise.
+- **`so exec <account> -- <args>`.** Called by wrappers. It writes a session row (kind `interactive`) and a pid, sets the account's environment, then `exec`s the real binary. If `state.db` is unavailable, it still launches the binary. It never blocks on the supervisor.
+- **`so ui`.** Ensures the supervisor runs and opens the browser at the UI URL. `ui --install-service` writes a systemd user unit (Linux) or a launchd agent (macOS) that keeps the supervisor running.
 
 ### 3.2 Modules (Cargo workspace)
 
@@ -90,7 +90,7 @@ Before coding against `rmcp`, `axum`, `rquickjs` or any harness protocol, check 
 | `so-supervisor` | Run lifecycle, caps, stall watcher, notifications, socket API |
 | `so-mcp` | rmcp server, tool definitions, tasks and progress |
 | `so-web` | axum API, SSE, embedded frontend |
-| `superorchestrator` | Binary: clap CLI and terminal UI |
+| `so` | Binary: clap CLI and terminal UI |
 | `web/` | React frontend source |
 
 ## 4. Harness drivers
@@ -107,9 +107,9 @@ Each driver implements: `launch(run) -> Handle`, an `events()` stream normalised
 Rules:
 
 - **Full permissions.** Children run with every tool allowed. The run's system instructions (section 7.4) tell the child never to wait for a person, and to use `ask_parent` instead.
-- **Structured output.** Use `codex` `outputSchema` on the turn, `claude --json-schema` and `agy --json-schema`. opencode has no schema option: superorchestrator validates the final message and re-prompts up to 5 times.
+- **Structured output.** Use `codex` `outputSchema` on the turn, `claude --json-schema` and `agy --json-schema`. opencode has no schema option: SO validates the final message and re-prompts up to 5 times.
 - **Model and effort.** Codex uses `model` plus `model_reasoning_effort`. agy uses `--model` plus `--effort` (low, medium, high, xhigh, max). Claude uses `--model` plus `--effort`. OpenCode uses the model id plus a provider `variant`, where the model has one.
-- **`join`.** `superorchestrator join <run>` prints the join command, or runs it with `--exec`. Co-drive: the child keeps working while a person is attached, and both see the same native session. The timeline records `user_joined` and `user_left` where the harness reports them, otherwise `join_command_issued`.
+- **`join`.** `so join <run>` prints the join command, or runs it with `--exec`. Co-drive: the child keeps working while a person is attached, and both see the same native session. The timeline records `user_joined` and `user_left` where the harness reports them, otherwise `join_command_issued`.
 - **Spikes (M3).** These need checking on a real machine before the driver is final:
   - How agy loads per-run MCP servers without `--mcp-config` (candidates: `agy mcp add` scoped to the run's `.gemini`, or a project-scope config in the run cwd).
   - The agy conversation id field in `stream-json`.
@@ -121,7 +121,7 @@ Rules:
 
 ### 5.1 Model
 
-An account is one login for one harness. It is defined by `~/.config/superorchestrator/accounts/<name>.toml`:
+An account is one login for one harness. It is defined by `~/.config/so/accounts/<name>.toml`:
 
 ```toml
 name = "codex-acc2"
@@ -145,18 +145,18 @@ Account names match `^[a-z][a-z0-9-]{1,31}$`. The name doubles as the wrapper co
 | claude | `~/.<name>` | `CLAUDE_CONFIG_DIR=<home>` |
 | agy | `~/.<name>` holding `.gemini/` | `--gemini_dir=<home>/.gemini` (a per-run gemini dir for supervised runs), with `HOME` unchanged ([ADR-0003](docs/adr/0003-agy-accounts-isolate-gemini-dir.md), [ADR-0005](docs/adr/0005-agy-runs-use-per-run-gemini-dir.md)) |
 
-Credential homes live in `$HOME`, so a person can log in with the normal CLI through the wrapper. Superorchestrator only links to them.
+Credential homes live in `$HOME`, so a person can log in with the normal CLI through the wrapper. SO only links to them.
 
 ### 5.3 Wrappers
 
-`superorchestrator account add` and `import` write `~/.local/bin/<name>` (configurable with `accounts.wrapper_dir`):
+`so account add` and `import` write `~/.local/bin/<name>` (configurable with `accounts.wrapper_dir`):
 
 ```sh
 #!/bin/sh
-exec superorchestrator exec codex-acc2 -- "$@"
+exec so exec codex-acc2 -- "$@"
 ```
 
-`exec` applies the environment from 5.2, records an interactive session, and execs the binary. Wrappers that already exist and are not owned by superorchestrator are moved to `~/.config/superorchestrator/wrappers.bak/` first. A wrapper owned by superorchestrator carries a marker comment.
+`exec` applies the environment from 5.2, records an interactive session, and execs the binary. Wrappers that already exist and are not owned by SO are moved to `~/.config/so/wrappers.bak/` first. A wrapper owned by SO carries a marker comment.
 
 ### 5.4 Commands
 
@@ -202,7 +202,7 @@ When a run fails with a quota, rate-limit or auth error (`classify_error`), the 
 
 ### 6.4 macOS
 
-agy multi-account is Linux-only until it is checked on a Mac (ADR-0005). On macOS, superorchestrator allows only one enabled agy account, and it uses the real `~/.gemini`. `doctor` reports this.
+agy multi-account is Linux-only until it is checked on a Mac (ADR-0005). On macOS, SO allows only one enabled agy account, and it uses the real `~/.gemini`. `doctor` reports this.
 
 ## 7. Runs
 
@@ -242,7 +242,7 @@ queued ─► starting ─► running ⇄ waiting
 | `review` | `true` puts the run in `pending_review` |
 | `checks` | Verify steps run before `pending_review`: `"ci"`, `"pr_threads"`, `"cmd:<shell command>"`. Only orchestrators (depth 0, no calling run) may supply `cmd:`; subagents may use only `ci` and `pr_threads`. |
 | `wait` | `true` blocks until the run finishes (an MCP task when the client supports tasks) |
-| `max_turns`, `timeout` | Budget. Claude uses the CLI flag where available. Other harnesses get a turn or time budget enforced by superorchestrator. |
+| `max_turns`, `timeout` | Budget. Claude uses the CLI flag where available. Other harnesses get a turn or time budget enforced by SO. |
 | `name` | Short label for the UI |
 
 Model selection order: call argument, then agent file, then `config.toml` default, then router.
@@ -257,7 +257,7 @@ Rules:
 - When the cwd's tree is dirty, the parent is warned that uncommitted changes are not carried over.
 - When `cwd` is not a git repository, isolation falls back to `none`, with a warning.
 - `accept_run` with `merge: true` lands the branch in the base checkout (7.5).
-- After the run: a worktree with no commits and a clean tree is removed. Otherwise it is kept until `accept_run`, after which it is removed when its branch is merged or pushed, or until `superorchestrator worktrees prune`.
+- After the run: a worktree with no commits and a clean tree is removed. Otherwise it is kept until `accept_run`, after which it is removed when its branch is merged or pushed, or until `so worktrees prune`.
 
 ### 7.4 Child instructions
 
@@ -269,7 +269,7 @@ Every run gets a system addendum, appended in each harness's own way. It covers:
 - to finish with a terse, single-object RunReport JSON (no prose or code fence), unless `output_schema` (matching that schema) or `prose_result: true` (free prose) is set
 - that it may call `spawn_agent` only when its depth is below 2
 
-The child's MCP config adds `superorchestrator mcp`, with `SUPERORCHESTRATOR_RUN_ID` and `SUPERORCHESTRATOR_SOCKET` set.
+The child's MCP config adds `so mcp`, with `SO_RUN_ID` and `SO_SOCKET` (plus `SUPERORCHESTRATOR_*` compatibility vars) set.
 
 ### 7.5 Review gate
 
@@ -287,7 +287,7 @@ Notes on the implementation:
 - At `pending_review` the harness process is stopped and its slot is freed; the native session stays so `reject_run` (or `send_message`, which counts as a rejection) can resume it. A resume claims a slot like a new start; with none free the run goes back to `queued` and resumes when one frees. A worktree run resumes in its worktree. If the directory is gone it is recreated from the run's branch; if the branch went with an untouched worktree, it is recreated at the run's base commit. A run that still cannot be resumed keeps its state and the caller gets the error.
 - `accept_run` removes the run's worktree and branch when the branch is merged into the repository's `HEAD` or contained in a remote branch, and the tree is clean (7.3). Otherwise the worktree stays until `worktrees prune`.
 - `get_run` with `diff: true` adds `diff = {base, branch, stat, patch, truncated}` for a run with a worktree: `base` is the merge base of the run's branch, `patch` is `git diff <base>` of the worktree (committed and uncommitted changes) plus untracked files, cut at 64 KiB (`truncated: true`). It is absent for a run without a worktree, and carries `error` instead (with empty fields) when it cannot be made, so `get_run` itself does not fail. Git runs with `--no-ext-diff --no-textconv` and is stopped at the cap rather than read to the end; at most 100 untracked files are listed (`(+N more files)` after that); binary files show as git's `Binary files ... differ`. The web API's run view omits it.
-- `accept_run(run, merge)` with `merge: true` also lands the work. The run must have a worktree branch; the base checkout (the repository the run was spawned from) must be on the branch it was on at spawn (recorded in `worktree_created.base_branch`; for older runs, any branch that contains the run's base commit) with no changes to tracked files (untracked files are fine). Work the run left uncommitted in its worktree (tracked or untracked, `.gitignore` respected) is first committed there with `git add -A` and the message `<run title> (<short run id>)` (the title is sanitised like the merge commit's), using the repository's git identity or `-c user.name=superorchestrator -c user.email=superorchestrator@localhost` when it has none; the repository's hooks run for it under the same no-prompt environment and 120 second limit as the merge, and a hook failure or timeout fails the call with the hook's output, leaves the run `pending_review` and merges nothing. The result's `note` then starts `committed uncommitted work as <sha>`. The branch is merged with `git merge` (fast-forward when possible, otherwise a merge commit with the message `merge: <run title> (<short run id>)`), then the worktree and branch are removed as above. On a refusal or a conflict (the merge is aborted) the call fails with an `INVALID_REQUEST` error that names the branch and, for a conflict, the files; nothing changes and the run stays `pending_review`. With isolation `none`, or when the run has no branch left, `merge` is a successful no-op with `merged: false` and a `note`. The result is `{ok, merged, branch?, merge_command?, note?}`; when the work is not merged and its branch exists, `branch` and `merge_command` (`git -C <repo> merge <branch>`) say how to land it. Details: the merge is refused while a merge, rebase, cherry-pick or revert is in progress in the base checkout (it is never aborted, because it is the person's); only a merge this call started is aborted, and nothing is ever reset or discarded: after a killed merge the error says what state the checkout is in and gives `git -C <repo> status`, `merge --abort` and `reset --merge` to inspect or undo it (a stale `index.lock` is removed only when it is newer than the merge and no other git process runs, otherwise reported). A `send_message` to a run at the gate takes the same per-run turn as accept and reject. Merges into one repository run one at a time, and `accept_run` and `reject_run` of one run take turns (the second sees the new state). The merge runs in its own task, so a dropped request cannot leave it half done. **Hooks:** the repository's own git hooks run (`pre-merge-commit`, `post-merge`, signing), because the merge happens in the person's repository. The merge has no stdin, `GIT_EDITOR=true`, `GIT_TERMINAL_PROMPT=0` and `GIT_ASKPASS`/`SSH_ASKPASS=true`, and a 120 second limit; on a timeout the process group is killed and the error says `merge timed out (hooks or signing?)`. A hook that refuses the merge gives an error with the hook's output, and the merge is undone. A held `index.lock` gives `another git operation is running in <repo>; try again`. A run whose base checkout was on a detached `HEAD` is never merged: the error gives the command to run by hand. The result's `note` says whether the merge was a fast-forward or a merge commit. Nothing is merged without the flag, and nothing is pushed. The web UI accepts without `merge`.
+- `accept_run(run, merge)` with `merge: true` also lands the work. The run must have a worktree branch; the base checkout (the repository the run was spawned from) must be on the branch it was on at spawn (recorded in `worktree_created.base_branch`; for older runs, any branch that contains the run's base commit) with no changes to tracked files (untracked files are fine). Work the run left uncommitted in its worktree (tracked or untracked, `.gitignore` respected) is first committed there with `git add -A` and the message `<run title> (<short run id>)` (the title is sanitised like the merge commit's), using the repository's git identity or `-c user.name=so -c user.email=so@localhost` when it has none; the repository's hooks run for it under the same no-prompt environment and 120 second limit as the merge, and a hook failure or timeout fails the call with the hook's output, leaves the run `pending_review` and merges nothing. The result's `note` then starts `committed uncommitted work as <sha>`. The branch is merged with `git merge` (fast-forward when possible, otherwise a merge commit with the message `merge: <run title> (<short run id>)`), then the worktree and branch are removed as above. On a refusal or a conflict (the merge is aborted) the call fails with an `INVALID_REQUEST` error that names the branch and, for a conflict, the files; nothing changes and the run stays `pending_review`. With isolation `none`, or when the run has no branch left, `merge` is a successful no-op with `merged: false` and a `note`. The result is `{ok, merged, branch?, merge_command?, note?}`; when the work is not merged and its branch exists, `branch` and `merge_command` (`git -C <repo> merge <branch>`) say how to land it. Details: the merge is refused while a merge, rebase, cherry-pick or revert is in progress in the base checkout (it is never aborted, because it is the person's); only a merge this call started is aborted, and nothing is ever reset or discarded: after a killed merge the error says what state the checkout is in and gives `git -C <repo> status`, `merge --abort` and `reset --merge` to inspect or undo it (a stale `index.lock` is removed only when it is newer than the merge and no other git process runs, otherwise reported). A `send_message` to a run at the gate takes the same per-run turn as accept and reject. Merges into one repository run one at a time, and `accept_run` and `reject_run` of one run take turns (the second sees the new state). The merge runs in its own task, so a dropped request cannot leave it half done. **Hooks:** the repository's own git hooks run (`pre-merge-commit`, `post-merge`, signing), because the merge happens in the person's repository. The merge has no stdin, `GIT_EDITOR=true`, `GIT_TERMINAL_PROMPT=0` and `GIT_ASKPASS`/`SSH_ASKPASS=true`, and a 120 second limit; on a timeout the process group is killed and the error says `merge timed out (hooks or signing?)`. A hook that refuses the merge gives an error with the hook's output, and the merge is undone. A held `index.lock` gives `another git operation is running in <repo>; try again`. A run whose base checkout was on a detached `HEAD` is never merged: the error gives the command to run by hand. The result's `note` says whether the merge was a fast-forward or a merge commit. Nothing is merged without the flag, and nothing is pushed. The web UI accepts without `merge`.
 - Failed checks are sent to the child up to `check_attempts` times. If they still fail after the last attempt (or `check_attempts = 0`), the run goes to `pending_review` with `blocked: {status, blockers}` in `state_changed`, and the parent gets a `result` message listing the failed checks and a `Blocked after <attempts> attempt(s).` line.
 
 ### 7.6 Stall handling
@@ -351,7 +351,7 @@ The `gate` source is set by the review gate when checks keep failing. It records
 `status: blocked` and lists the blockers.
 
 `[report]` configures `extract` (`"clairic"` or `"off"`), `key_file`
-(`"~/.config/superorchestrator/cloudflare.env"`), `model`, `timeout` (`"15s"`)
+(`"~/.config/so/cloudflare.env"`), `model`, `timeout` (`"15s"`)
 and `min_confidence` (`0.6`). Each extraction logs a `report_extracted` event
 with `source`, `model`, `input_tokens`, `cost_usd`, `ms` and optional `error`.
 
@@ -364,7 +364,7 @@ the full result. The CLI's `runs show` prints both the full result and report.
 
 ### 8.1 Catalog
 
-`~/.config/superorchestrator/models.toml` lists known models per harness, with `tier` (`high`, `mid`, `fast`), supported efforts, `pool` (agy), and `cost` (`free`, `included`, `paid`). A default catalog ships in the binary. `superorchestrator models refresh` collects models from:
+`~/.config/so/models.toml` lists known models per harness, with `tier` (`high`, `mid`, `fast`), supported efforts, `pool` (agy), and `cost` (`free`, `included`, `paid`). A default catalog ships in the binary. `so models refresh` collects models from:
 - codex app-server `model/list`
 - `opencode models`, plus free models from models.dev, cached 24 h
 - `agy models`
@@ -411,7 +411,7 @@ Claude is not seeded. Codex models are seeded, so they start routing when a code
 
 Per-level insights include complexity min/median/max and 10-point buckets, outcome counts and rates, failover and escalation rates, median duration, per-model success rate, and up to three examples nearest the level centre plus two within five points of a boundary. If history has fewer than three examples, bundled eval examples fill the set and are labelled `eval`.
 
-`superorchestrator levels suggest [--json] [--apply ID]` reports deterministic suggestions. A success rate is the share of counted runs (outcome not other) that are not bad. The rules:
+`so levels suggest [--json] [--apply ID]` reports deterministic suggestions. A success rate is the share of counted runs (outcome not other) that are not bad. The rules:
 
 - `shift-boundary`: when at least five runs in the five-point band below a level's upper bound have a bad rate of at least 50% (BAD_RATE, a clear majority), move that bound down five points. The next level's `min` moves down five too, only when it was `max + 1` (gaps are kept). Skipped when the new `max` would fall below the level's `min`.
 - `promote-model`: when each compared model has at least five runs and a later model's success rate is at least 20 percentage points higher (PROMOTE_MARGIN, a gap larger than noise at small samples), move it ahead of the earlier one.
@@ -425,7 +425,7 @@ Every suggestion includes its stable id, rationale, full proposed `levels` and d
 
 1. **Eligible models.** Keep the models listed on levels whose harness has at least one enabled account with headroom for the model's pool and below its cap. Accounts in `orchestrator.reserved_accounts` do not count unless the call pins `account`; a model reachable only through reserved accounts is dropped, and `list_harnesses` reports it with `why: "account reserved"` (reserved rows carry `reserved: true`). There is no role filter. Drop the models the call excludes (`exclude`, a list of model refs). Claude rank (8.4) applies.
 2. **Complexity.** The router needs one number, complexity from 0 to 100, to pick a level. It comes from the first source below that applies.
-   - **Decider.** If an OpenRouter key is configured (`router.jev.key_env`, default `OPENROUTER_API_KEY`, or `router.jev.key_file`) and more than one model is eligible, call `POST https://openrouter.ai/api/alpha/decisions` with model `router.jev.model` (default `typesafe/jev-1.14`). The model is any OpenRouter model id, set in `config.toml` or by `SUPERORCHESTRATOR_ROUTER_MODEL`; the environment beats the config, which beats the default, and an empty value counts as unset. `router.jev.fallback_model` (default `typesafe/jev-1.13`, env `SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL`, `none` disables it) is tried only when the primary model is unusable: a transport error, a timeout, HTTP 429 or 5xx, or HTTP 400/404 for a missing model. A 429, 5xx, 408 or refused connection is retried once first; a timeout is not retried, because it uses up the time left for that model. Other 4xx responses, invalid or oversized bodies and a disallowed endpoint (plain http to a non-loopback host) are not about the model: they go to the heuristic. A refused key (401/403) and a rejected answer never reach the fallback. Both calls together stay within `router.jev.timeout`; with a fallback the primary may use 3/5 of it. `route --explain`, `doctor` and the eval summary show the models in effect and where each came from. The request is:
+   - **Decider.** If an OpenRouter key is configured (`router.jev.key_env`, default `OPENROUTER_API_KEY`, or `router.jev.key_file`) and more than one model is eligible, call `POST https://openrouter.ai/api/alpha/decisions` with model `router.jev.model` (default `typesafe/jev-1.14`). The model is any OpenRouter model id, set in `config.toml` or by `SO_ROUTER_MODEL` (with `SUPERORCHESTRATOR_ROUTER_MODEL` fallback); the environment beats the config, which beats the default, and an empty value counts as unset. `router.jev.fallback_model` (default `typesafe/jev-1.13`, env `SO_ROUTER_FALLBACK_MODEL`, `none` disables it) is tried only when the primary model is unusable: a transport error, a timeout, HTTP 429 or 5xx, or HTTP 400/404 for a missing model. A 429, 5xx, 408 or refused connection is retried once first; a timeout is not retried, because it uses up the time left for that model. Other 4xx responses, invalid or oversized bodies and a disallowed endpoint (plain http to a non-loopback host) are not about the model: they go to the heuristic. A refused key (401/403) and a rejected answer never reach the fallback. Both calls together stay within `router.jev.timeout`; with a fallback the primary may use 3/5 of it. `route --explain`, `doctor` and the eval summary show the models in effect and where each came from. The request is:
      - `state`: `task_content` (text over 8000 characters keeps its first 6000 and last 2000 characters, with an omission marker between) and `agent` (the profile name, `worker` when none is named). No account names, quota, usage or credentials are sent. `questions.task_family` is sent only when a level configures `families`.
      - `questions.complexity`: `type: "score"`, `instructions` = `router.instruction`, and `criteria` = the five anchors in `so_core::config::COMPLEXITY_ANCHORS`, lowest first: 0 trivial and mechanical (under 15 developer-minutes), 1 simple and scoped, including read-only search, listing or inventory of code and summaries of tool output (up to about an hour), 2 moderate across several files (one to four hours), 3 complex and multi-step, needing analysis before implementation (more than four hours), 4 highly complex and open-ended (architecture, long reasoning chains, coordinating agents).
    - **Validation.** Reject the answer unless all of these hold:
@@ -488,7 +488,7 @@ Failing on an unreachable decider (8.3 step 2) applies to explicit routing reque
 
 ### 8.6 Evaluation
 
-`superorchestrator route eval [--cases FILE] [--require-live] [--min-accuracy X] [--min-complexity-accuracy X]` replays labelled cases. It ships agent-dispatcher's English and Vietnamese cases (the tuning set) and keeps a separate held-out set, `crates/so-router/evals/holdout.jsonl`, that is never tuned on (`--cases` runs it). The held-out cases are same-distribution paraphrases: new wording and domains for the same kinds of task, not a different distribution, so its score is an optimistic estimate. A case may list a second expected choice with a written `reason`, and an `expected_complexity` range `[min, max]` (inclusive, on the anchor scale: trivial 0-12, simple 13-37, moderate 38-62, complex 63-87, expert 88-100); every shipped case has one. A `role` key in a case is ignored. Each case record carries the scored `complexity`, the `level` and `complexity_ok`, and the text report shows them as the CX and LEVEL columns. It reports accuracy, complexity accuracy (the share of cases with a range and a score that land inside it), eligible-choice compliance, fallback count, error count, source counts, the decider models in effect, p50/p95 latency and total cost. A decider that cannot be reached counts as an error, not a fallback. `expected_choices` lists model refs and is checked against the ref the router picks from your levels, so accuracy depends on how you set the levels and the order of their models; a missed case may need a different level rather than a different decider. Reports never include task text or credentials.
+`so route eval [--cases FILE] [--require-live] [--min-accuracy X] [--min-complexity-accuracy X]` replays labelled cases. It ships agent-dispatcher's English and Vietnamese cases (the tuning set) and keeps a separate held-out set, `crates/so-router/evals/holdout.jsonl`, that is never tuned on (`--cases` runs it). The held-out cases are same-distribution paraphrases: new wording and domains for the same kinds of task, not a different distribution, so its score is an optimistic estimate. A case may list a second expected choice with a written `reason`, and an `expected_complexity` range `[min, max]` (inclusive, on the anchor scale: trivial 0-12, simple 13-37, moderate 38-62, complex 63-87, expert 88-100); every shipped case has one. A `role` key in a case is ignored. Each case record carries the scored `complexity`, the `level` and `complexity_ok`, and the text report shows them as the CX and LEVEL columns. It reports accuracy, complexity accuracy (the share of cases with a range and a score that land inside it), eligible-choice compliance, fallback count, error count, source counts, the decider models in effect, p50/p95 latency and total cost. A decider that cannot be reached counts as an error, not a fallback. `expected_choices` lists model refs and is checked against the ref the router picks from your levels, so accuracy depends on how you set the levels and the order of their models; a missed case may need a different level rather than a different decider. Reports never include task text or credentials.
 
 ## 9. Communication and nesting
 
@@ -508,8 +508,8 @@ Failing on an unreachable decider (8.3 step 2) applies to explicit routing reque
 ## 10. Custom agents
 
 An agent is `AGENT.md` with YAML frontmatter, in the same format as Claude Code subagent files plus `harness` and `accounts`. It can sit in a folder with `skills/` and extra files. Search order:
-1. `.superorchestrator/agents/`
-2. `~/.config/superorchestrator/agents/`
+1. `.so/agents/` (falling back to `.superorchestrator/agents/` when `.so/` is absent)
+2. `~/.config/so/agents/`
 3. `.claude/agents/`, read-only import
 
 ```yaml
@@ -564,9 +564,9 @@ Behaviour:
 - **Resume.** Each `agent()` result is cached in `state.db`, keyed by a hash of the prompt, the options and the workflow name. Relaunching a workflow replays cached results and runs only the remaining steps.
 - **Failover.** Usage-limit failover follows 8.5. If no account is available, the step waits until the earliest reset time.
 - **Stalls.** `stallMs` restarts a stalled step up to 5 times.
-- **Saved workflows.** Scripts in `~/.config/superorchestrator/workflows/` and `.superorchestrator/workflows/` can be run by name.
+- **Saved workflows.** Scripts in `~/.config/so/workflows/` and `.so/workflows/` (falling back to `.superorchestrator/workflows/`) can be run by name.
 - **Step states.** `queued` (registered, waiting for one of the concurrent-agent slots), `running`, `waiting`, `stalled`, `succeeded`, `failed`, `cached` or `cancelled`. No step event is emitted for `queued`; a step's first event is `running`.
-- **Progress.** `workflow_status(id)` and `superorchestrator runs watch --workflow <id>`.
+- **Progress.** `workflow_status(id)` and `so runs watch --workflow <id>`.
 - **No input.** Workflows have no mid-run input from a person.
 
 ## 12. Events and timeline data
@@ -629,7 +629,7 @@ Long tools (`spawn_agent` with `wait`, `wait_agent`, `run_workflow`) are MCP tas
 
 ## 14. Web UI
 
-`superorchestrator ui` serves at `127.0.0.1:7878` (`ui.bind`, `ui.port`). Every bind requires token authentication, including loopback. Without `--token` or `ui.token`, the supervisor generates a 256-bit OS-random token and reuses it from an owner-only `ui-token` file in the config directory. The CLI obtains a fresh, single-use 60-second login code over the private supervisor socket. Its URL carries that code in a fragment, which the browser removes before exchanging it for the existing HttpOnly cookie; the long-lived token never enters the URL. Credential homes and auth files are never served.
+`so ui` serves at `127.0.0.1:7878` (`ui.bind`, `ui.port`). Every bind requires token authentication, including loopback. Without `--token` or `ui.token`, the supervisor generates a 256-bit OS-random token and reuses it from an owner-only `ui-token` file in the config directory. The CLI obtains a fresh, single-use 60-second login code over the private supervisor socket. Its URL carries that code in a fragment, which the browser removes before exchanging it for the existing HttpOnly cookie; the long-lived token never enters the URL. Credential homes and auth files are never served.
 
 **Pages:**
 - **Dashboard.**
@@ -653,7 +653,7 @@ Long tools (`spawn_agent` with `wait`, `wait_agent`, `run_workflow`) are MCP tas
 
 **Decider settings.** One supervisor service, `so_supervisor::services::decider`, reads, changes and tests the decider; neither UI validates or writes config itself.
 - `GET /api/v1/decider` returns the on-disk values (`endpoint`, `model`, `fallback_model`, `on_unreachable`, `timeout`, `min_confidence`, `min_margin`), the `effective` models with their sources, `env_overrides` (each environment variable that is set and shadows a field: variable, field and value; for the key variable, the name only), `key` (`source` `env`, `file` or `unset`, the `name` of the variable or file, and `masked`, which is `…` plus at most the last four characters), `suggestions` (the default model and fallback model) and `restart_required`. OpenRouter has no list of decision-capable models, so the model fields are free text with the defaults as suggestions.
-- `PATCH /api/v1/decider` takes any of those fields plus `key`, one of `{"env": "<VAR>"}`, `{"file": "<path>"}` or `{"paste": "<secret>"}`. Every field is validated (endpoint passes `endpoint_allowed`; model non-empty without whitespace; fallback empty, `none` or a model id; `on_unreachable` `error` or `heuristic`; timeout 1 s to 120 s; confidence and margin 0.0 to 1.0; variable names `[A-Z_][A-Z0-9_]*`), and nothing is written when one fails: the call returns HTTP 422 with a message that names the field (RPC `INVALID_PARAMS`), and internal errors return 500. Writes go through `Config::set_many_in_file`. A pasted key is written to `<config dir>/decider.env` as `<key_env>=<secret>` with mode 0600 (created with that mode, atomically) and `router.jev.key_file` is set to it; the file is rolled back if the config write fails. The key never appears in a response, in `GET /api/v1/config`, in logs or in events ([ADR-0012](docs/adr/0012-supervisor-writes-decider-key-file.md)). The environment still wins: `SUPERORCHESTRATOR_ROUTER_MODEL`, `SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL`, and the `key_env` variable over `key_file`, and the view reports each.
+- `PATCH /api/v1/decider` takes any of those fields plus `key`, one of `{"env": "<VAR>"}`, `{"file": "<path>"}` or `{"paste": "<secret>"}`. Every field is validated (endpoint passes `endpoint_allowed`; model non-empty without whitespace; fallback empty, `none` or a model id; `on_unreachable` `error` or `heuristic`; timeout 1 s to 120 s; confidence and margin 0.0 to 1.0; variable names `[A-Z_][A-Z0-9_]*`), and nothing is written when one fails: the call returns HTTP 422 with a message that names the field (RPC `INVALID_PARAMS`), and internal errors return 500. Writes go through `Config::set_many_in_file`. A pasted key is written to `<config dir>/decider.env` as `<key_env>=<secret>` with mode 0600 (created with that mode, atomically) and `router.jev.key_file` is set to it; the file is rolled back if the config write fails. The key never appears in a response, in `GET /api/v1/config`, in logs or in events ([ADR-0012](docs/adr/0012-supervisor-writes-decider-key-file.md)). The environment still wins: `SO_ROUTER_MODEL`, `SO_ROUTER_FALLBACK_MODEL`, and the `key_env` variable over `key_file`, and the view reports each.
 - `POST /api/v1/decider/test` runs the decider on a sample (or a supplied prompt) with the on-disk config and resolved key, so it works before a restart, and returns `complexity`, `level`, `confidence`, `model` and `latency_ms`, or `error`.
 - The socket RPC methods `decider_get`, `decider_set` and `decider_test` (same payloads, inspect connections only) serve the TUI.
 
@@ -665,7 +665,7 @@ Long tools (`spawn_agent` with `wait`, `wait_agent`, `run_workflow`) are MCP tas
 
 ## 15. CLI
 
-`superorchestrator` with no arguments on a terminal opens the terminal UI (`tui`, below); without a terminal it prints the help. Every action in it is also a subcommand:
+`so` with no arguments on a terminal opens the terminal UI (`tui`, below); without a terminal it prints the help. Every action in it is also a subcommand:
 
 ```
 setup [--codex N] [--claude N] [--opencode N] [--agy N] [--no-login] [--no-install] [--no-claude-md]
@@ -710,12 +710,12 @@ migrate [--apply]
 
 `monitor` prints one snapshot for the Claude Code monitor mod, which polls every two seconds. It matches at most one session: `--session` takes an id or a unique prefix of any session, `--client-pid` a Claude Code process id (the session whose MCP bridge it opened), and `--cwd` a working directory. `--session` wins over `--client-pid`, which wins over `--cwd`; without any of them the snapshot has no session and no runs. It reports the supervisor's health without starting it, the headroom and per-pool cooldown of every account and pool, and the runs of the matched session over the last `--window` minutes (5 to 1440, default 60). Runs come parent first, then by creation time, at most 50 with active runs kept first. A run's segments are its non-terminal states clipped to the window; the last one stays open while the run is active and ends at `finished_at` when it is not, and the run's `state` carries the terminal word. Marks are questions, nudges, escalations, failovers, failed checks and review decisions inside the window. With `--json` every key is present and an unknown value is `null`. The command always prints a snapshot: an account file it cannot read empties the accounts block and prints one `warning:` line on stderr instead of failing.
 
-`exec`, `daemon` and `mcp` are internal (wrappers, the supervisor and MCP clients start them): they work but are hidden from `--help`, which ends with "Get started: superorchestrator setup".
+`exec`, `daemon` and `mcp` are internal (wrappers, the supervisor and MCP clients start them): they work but are hidden from `--help`, which ends with "Get started: so setup".
 
 ## 16. Configuration
 
 ```
-~/.config/superorchestrator/
+~/.config/so/
   config.toml        defaults, limits, router, usage, worktrees, ui, notifications
   models.toml        model catalog
   accounts/<name>.toml
@@ -754,8 +754,8 @@ instruction = "Rate the complexity of task_content against the ordered criteria�
 
 [router.jev]
 endpoint = "https://openrouter.ai/api/alpha/decisions"
-model = "typesafe/jev-1.14"      # any OpenRouter model id; env SUPERORCHESTRATOR_ROUTER_MODEL
-fallback_model = "typesafe/jev-1.13"          # env SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL; "none" disables
+model = "typesafe/jev-1.14"      # any OpenRouter model id; env SO_ROUTER_MODEL
+fallback_model = "typesafe/jev-1.13"          # env SO_ROUTER_FALLBACK_MODEL; "none" disables
 on_unreachable = "error"                        # or "heuristic" to degrade
 key_env = "OPENROUTER_API_KEY"
 key_file = "~/dev/jev_skill_selector/.env"   # optional dotenv
@@ -789,7 +789,7 @@ summary_cap = 1500                      # rendered CI failure summary cap in cha
 
 [review.clairic]
 enabled = true
-key_file = "~/.config/superorchestrator/cloudflare.env"   # CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN
+key_file = "~/.config/so/cloudflare.env"   # CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN
 endpoint = "https://api.cloudflare.com/client/v4"
 model = "clairic-flash"
 timeout_ms = 8000
@@ -802,9 +802,9 @@ desktop = true
 on = ["escalated", "question_waiting_10m", "session_finished", "account_exhausted"]
 ```
 
-Environment variables: `SUPERORCHESTRATOR_CONFIG_DIR`, `SUPERORCHESTRATOR_RUN_ID`, `SUPERORCHESTRATOR_RUN_TOKEN`, `SUPERORCHESTRATOR_SOCKET`, `SUPERORCHESTRATOR_LOG`, `SUPERORCHESTRATOR_ROUTER_MODEL`, `SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL`.
+Environment variables: `SO_CONFIG_DIR`, `SO_RUN_ID`, `SO_RUN_TOKEN`, `SO_SOCKET`, `SO_LOG`, `SO_ROUTER_MODEL`, `SO_ROUTER_FALLBACK_MODEL` (with `SUPERORCHESTRATOR_*` fallback).
 
-The default `min_confidence` (0.45) was tuned on 2026-10-23 against `jev-1.14-20261014` (`~typesafe/jev-latest`) for the earlier decider, which picked a choice and was gated by `min_margin` too. That tuning does not carry over to complexity scoring: the decider now answers a score, and `min_margin` is ignored. Re-run `route eval --require-live` with your levels and routing instruction, and adjust `min_confidence` from those results. The default model uses a fixed Jev release. Set `SUPERORCHESTRATOR_ROUTER_MODEL=~typesafe/jev-latest` to track new Jev releases.
+The default `min_confidence` (0.45) was tuned on 2026-10-23 against `jev-1.14-20261014` (`~typesafe/jev-latest`) for the earlier decider, which picked a choice and was gated by `min_margin` too. That tuning does not carry over to complexity scoring: the decider now answers a score, and `min_margin` is ignored. Re-run `route eval --require-live` with your levels and routing instruction, and adjust `min_confidence` from those results. The default model uses a fixed Jev release. Set `SO_ROUTER_MODEL=~typesafe/jev-latest` to track new Jev releases.
 
 ## 17. Data model (SQLite)
 
@@ -833,27 +833,27 @@ The supervisor sends notifications for the events listed in `notifications.on`, 
 
 ### 19.1 Skill
 
-`install` writes two skills, each to `~/.claude/skills/<name>/` and `~/.agents/skills/<name>/`, both carrying the `<!-- superorchestrator:managed -->` marker. It removes the older single `superorchestrator` skill only when its `SKILL.md` carries the marker. `uninstall` removes both (marker-checked).
+`install` writes three skills, each to `~/.claude/skills/<name>/` and `~/.agents/skills/<name>/`, carrying the `<!-- so:managed -->` marker. It removes older managed `superorchestrator` / `superorchestrator-cli` / `use-superorchestrator-mcp` / `superorchestrator-config` skill directories when their `SKILL.md` carries the marker. `uninstall` removes the managed skills (marker-checked).
 
-`superorchestrator-cli` is static text: a guide to the command line for people and agents (setup, accounts, `status`, `doctor`, runs, `join`, `ui`, workflows, `route`, config and where troubleshooting is documented).
+`so-cli` is static text: a guide to the command line for people and agents (setup, accounts, `status`, `doctor`, runs, `join`, `ui`, workflows, `route`, config and where troubleshooting is documented).
 
-`use-superorchestrator-mcp` is regenerated whenever accounts, levels or agents change (a refresh also writes the CLI skill when it is missing). It explains:
+`use-so-mcp` is regenerated whenever accounts, levels or agents change (a refresh also writes the CLI skill when it is missing). It explains:
 - the accounts, levels and models that exist
 - when to call `route` versus `spawn_agent`
 - how to write a task brief with acceptance criteria and out-of-scope items
 - how to wait, message and review runs
 - how a subagent talks to its parent
-- how to check `superorchestrator status`
+- how to check `so status`
 
-`install` also adds a short managed block to `~/.claude/CLAUDE.md` (created if missing) between `<!-- superorchestrator:begin -->` and `<!-- superorchestrator:end -->`. It says to delegate implementation through superorchestrator, to load `use-superorchestrator-mcp` before the first delegation, and to use `superorchestrator-cli` for accounts, status and runs. Re-installing replaces the block in place, text outside it is never touched, `--no-claude-md` skips it, and `uninstall` removes only the block. The edit goes through the same backup, atomic write and `--dry-run` path as the other files.
+`install` also adds a short managed block to `~/.claude/CLAUDE.md` (created if missing) between `<!-- so:begin -->` and `<!-- so:end -->` (replacing any legacy `<!-- superorchestrator:begin -->` block). It says to delegate implementation through SO, to load `use-so-mcp` before the first delegation, and to use `so-cli` for accounts, status and runs. Re-installing replaces the block in place, text outside it is never touched, `--no-claude-md` skips it, and `uninstall` removes only the block. The edit goes through the same backup, atomic write and `--dry-run` path as the other files.
 
 `install` also writes a managed block to `$CODEX_HOME/AGENTS.md` (default `~/.codex/AGENTS.md`) and to the `AGENTS.md` of each Codex account home, with the same markers, rules and opt-out (`--no-agents-md`, also on `setup`) as the `CLAUDE.md` block; `uninstall` removes it and symlinked files are edited through the link. The text is harness-neutral (reserved accounts, `harness: auto`); the `AGENTS.md` version adds that the orchestrator should use `spawn_agent(wait: false)` and then `wait_agent` with `timeout_ms` of at most 30 minutes. Codex reads `AGENTS.override.md` instead when it is present and not empty. The three skills are harness-neutral with Codex notes; `runs show <run>` prints a `join:` line (`get_run` returns `join_command`); for a Codex run it is `<account-name> resume <native session id>` through the account's wrapper, so the right credential home is used, and `join <run> [--exec]` runs it. A bare `codex resume <id>` uses the default `CODEX_HOME` and may not find the session.
 
-`install` also runs `claude mcp add superorchestrator -- superorchestrator mcp`. It adds the same MCP entry to the Codex, OpenCode and agy configs, without touching unrelated entries, and writes a backup of every file it changes. The Codex entries (`[mcp_servers.superorchestrator]` in `~/.codex/config.toml` and each Codex account's `config.toml`) also set `startup_timeout_sec = 30`, `tool_timeout_sec = 1860` and `env_vars = ["XDG_RUNTIME_DIR"]`. Codex defaults to 10 s and 60 s, and starts MCP servers with a scrubbed environment, so without `XDG_RUNTIME_DIR` the server cannot find the supervisor socket. 1860 s covers the 30 minute wait cap.
+`install` also runs `claude mcp add so -- so mcp` (and removes any legacy `superorchestrator` MCP entry). It adds the same MCP entry to the Codex, OpenCode and agy configs (replacing legacy managed `superorchestrator` entries), without touching unrelated entries, and writes a backup of every file it changes. The Codex entries (`[mcp_servers.so]` in `~/.codex/config.toml` and each Codex account's `config.toml`) also set `startup_timeout_sec = 30`, `tool_timeout_sec = 1860` and `env_vars = ["XDG_RUNTIME_DIR"]`. Codex defaults to 10 s and 60 s, and starts MCP servers with a scrubbed environment, so without `XDG_RUNTIME_DIR` the server cannot find the supervisor socket. 1860 s covers the 30 minute wait cap.
 
 ### 19.2 Cutover (`migrate`)
 
-`superorchestrator migrate` replaces the old tooling once M3 is done. It shows a dry run by default; `--apply` executes:
+`so migrate` replaces the old tooling once M3 is done. It shows a dry run by default; `--apply` executes:
 
 1. Back up everything it touches to `legacy-backup/<ts>/`.
 2. `account import --scan` the existing accounts:
@@ -871,13 +871,13 @@ The supervisor sends notifications for the events listed in `notifications.on`, 
    - `~/.local/bin/check-account-usage`
    - `~/.local/bin/add-agy-worker`
    - the `jev-router-mcp` entries in the Codex, agy and OpenCode configs
-5. Rewrite the delegation rules in `~/.claude/CLAUDE.md`: implementation is delegated through the superorchestrator MCP tools and skill, not the `orchestrate` skill. Other lines are left unchanged. A diff is shown first.
+5. Rewrite the delegation rules in `~/.claude/CLAUDE.md`: implementation is delegated through the SO MCP tools and skill, not the `orchestrate` skill. Other lines are left unchanged. A diff is shown first.
 
 ### 19.3 Codex plugin and hooks
 
-The Codex plugin is in `plugin-codex/`, separate from the Claude Code `plugin/`: Codex always parses the default `hooks/hooks.json`, which in `plugin/` is the Claude Code mod module list (ADR-0008). It holds `.codex-plugin/plugin.json`, `.mcp.json` (with the timeouts and `env_vars` above), `hooks/hooks.json` and generated `skills/` copies, which `crates/superorchestrator/tests/plugin.rs` keeps in step with the shipped skills. The repository marketplace is `.agents/plugins/marketplace.json` (marketplace `superorchestrator`, plugin source `./plugin-codex`). It installs with `codex plugin marketplace add datamonsterr/superorchestrator` and `codex plugin add superorchestrator@superorchestrator`, and is toggled by `[plugins."superorchestrator@superorchestrator"] enabled`. An `[mcp_servers.superorchestrator]` entry in `config.toml` takes precedence over the plugin's server of the same name.
+The Codex plugin is in `plugin-codex/`, separate from the Claude Code `plugin/`: Codex always parses the default `hooks/hooks.json`, which in `plugin/` is the Claude Code mod module list (ADR-0008). It holds `.codex-plugin/plugin.json`, `.mcp.json` (with the timeouts and `env_vars` above), `hooks/hooks.json` and generated `skills/` copies, which `crates/so/tests/plugin.rs` keeps in step with the shipped skills. The repository marketplace is `.agents/plugins/marketplace.json` (marketplace `so`, plugin source `./plugin-codex`). It installs with `codex plugin marketplace add datamonsterr/superorchestrator` and `codex plugin add so@so`, and is toggled by `[plugins."so@so"] enabled`. An `[mcp_servers.so]` entry in `config.toml` takes precedence over the plugin's server of the same name.
 
-`superorchestrator hook session-start|stop` is a hidden subcommand that reads the hook input and prints harness-neutral JSON; Claude Code and Codex accept the same shapes. `session-start` adds context that lists runs in the same git repository (same git common dir) that wait at the review gate (`pending_review`) or have an open question. `stop` prints a `systemMessage` warning when runs wait at the review gate and never blocks. Both are silent when nothing waits or the supervisor is down, finish within about 2 s, and read the store read-only. Codex requires the person to trust non-managed hooks through `/hooks`.
+`so hook session-start|stop` is a hidden subcommand that reads the hook input and prints harness-neutral JSON; Claude Code and Codex accept the same shapes. `session-start` adds context that lists runs in the same git repository (same git common dir) that wait at the review gate (`pending_review`) or have an open question. `stop` prints a `systemMessage` warning when runs wait at the review gate and never blocks. Both are silent when nothing waits or the supervisor is down, finish within about 2 s, and read the store read-only. Codex requires the person to trust non-managed hooks through `/hooks`.
 
 ## 20. Security
 
@@ -899,7 +899,7 @@ The Codex plugin is in `plugin-codex/`, separate from the Claude Code `plugin/`:
 - **Unit tests:** routing score, Jev response validation and gate, event normalisation per harness, account environment building, agent materialisation, worktree naming, config parsing.
 - **Driver tests** use recorded fixtures (codex app-server JSON-RPC transcripts, opencode SSE, claude and agy stream-json) and fake harness binaries that replay them. They cover live messages, cancel, resume, quota errors and failover.
 - **Store tests** use a temporary `state.db` and include a crash and reconcile of the supervisor.
-- **MCP tests** drive `superorchestrator mcp` over stdio with an rmcp client: tools, tasks, progress, depth and cap errors.
+- **MCP tests** drive `so mcp` over stdio with an rmcp client: tools, tasks, progress, depth and cap errors.
 - **UI tests:** API contract tests in Rust and component tests for the timeline in the frontend.
 - **CI:** GitHub Actions on Ubuntu, Arch (container) and macOS, running `cargo test`, `cargo clippy -D warnings`, `cargo fmt --check` and the frontend build. CI never logs in to real accounts.
 - **Manual smoke** (`scripts/smoke.sh`): on a real machine, one task per harness and account, a live join for codex and opencode, nested spawn, failover by flagging an account, and `route eval --require-live`.

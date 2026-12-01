@@ -288,10 +288,10 @@ fn check_pass_env(
     }
 }
 
-/// `--version` timeout; `SUPERORCHESTRATOR_DOCTOR_TIMEOUT_MS` overrides the 5 s default.
+/// `--version` timeout; `SO_DOCTOR_TIMEOUT_MS` (or `SUPERORCHESTRATOR_DOCTOR_TIMEOUT_MS`)
+/// overrides the 5 s default.
 fn version_timeout() -> Duration {
-    let ms = std::env::var("SUPERORCHESTRATOR_DOCTOR_TIMEOUT_MS")
-        .ok()
+    let ms = so_core::env::get("DOCTOR_TIMEOUT_MS")
         .and_then(|v| v.trim().parse::<u64>().ok())
         .filter(|ms| *ms > 0)
         .unwrap_or(DEFAULT_TIMEOUT_MS);
@@ -387,7 +387,7 @@ fn check_config(c: &mut Checks, paths: &Paths) -> Option<Config> {
         c.fail(
             "config dir",
             format!(
-                "{} does not exist; run `superorchestrator init`",
+                "{} does not exist; run `so init`",
                 paths.config_dir.display()
             ),
         );
@@ -399,10 +399,7 @@ fn check_config(c: &mut Checks, paths: &Paths) -> Option<Config> {
             if paths.config_toml().exists() {
                 c.ok("config.toml", "loads");
             } else {
-                c.warn(
-                    "config.toml",
-                    "missing; using defaults (run `superorchestrator init`)",
-                );
+                c.warn("config.toml", "missing; using defaults (run `so init`)");
             }
             Some(cfg)
         }
@@ -426,7 +423,7 @@ fn check_db(c: &mut Checks, paths: &Paths) {
 }
 
 fn check_socket(c: &mut Checks) -> bool {
-    let path = match Paths::socket_path() {
+    let path = match Paths::client_socket_path() {
         Ok(p) => p,
         Err(e) => {
             c.fail("socket", e.to_string());
@@ -520,10 +517,7 @@ fn check_context_tools(
         if ready {
             c.ok(&name, status.to_string());
         } else {
-            let detail = format!(
-                "{status} (fix: superorchestrator account tools {} --apply)",
-                a.name
-            );
+            let detail = format!("{status} (fix: so account tools {} --apply)", a.name);
             match ct.mode {
                 ContextToolsMode::Auto => c.warn(&name, detail),
                 ContextToolsMode::Require => c.fail(&name, detail),
@@ -692,7 +686,7 @@ mod tests {
         assert!(
             c.0[0]
                 .detail
-                .contains("(fix: superorchestrator account tools codex-acc2 --apply)"),
+                .contains("(fix: so account tools codex-acc2 --apply)"),
             "{}",
             c.0[0].detail
         );
@@ -708,7 +702,7 @@ mod tests {
         assert!(
             c.0[0]
                 .detail
-                .contains("(fix: superorchestrator account tools codex-acc2 --apply)"),
+                .contains("(fix: so account tools codex-acc2 --apply)"),
             "{}",
             c.0[0].detail
         );

@@ -58,7 +58,7 @@ pub enum AgentSource {
 impl AgentSource {
     pub fn as_str(&self) -> &'static str {
         match self {
-            Self::Superorchestrator => "superorchestrator",
+            Self::Superorchestrator => "so",
             Self::User => "user",
             Self::ClaudeImport => "claude",
         }
@@ -313,12 +313,15 @@ fn perr(file: &Path, msg: impl Into<String>) -> AgentError {
 
 /// The MCP server every run gets for reaching the supervisor; an agent may not define or
 /// replace it.
-pub const RESERVED_MCP_NAME: &str = "superorchestrator";
+pub const RESERVED_MCP_NAME: &str = "so";
+const LEGACY_RESERVED_MCP_NAME: &str = "superorchestrator";
 
 /// Whether `name` is the reserved server name in any spelling a harness might treat the
 /// same (case, surrounding blanks).
 pub fn is_reserved_mcp_name(name: &str) -> bool {
-    name.trim().eq_ignore_ascii_case(RESERVED_MCP_NAME)
+    let trimmed = name.trim();
+    trimmed.eq_ignore_ascii_case(RESERVED_MCP_NAME)
+        || trimmed.eq_ignore_ascii_case(LEGACY_RESERVED_MCP_NAME)
 }
 
 fn mcp_ref(file: &Path, v: Value) -> Result<McpRef> {
@@ -617,6 +620,11 @@ body
         let named = "---\nname: a\ndescription: d\nmcpServers: [superorchestrator]\n---\n";
         assert!(parse(named).is_err());
         for variant in [
+            "so",
+            "So",
+            "SO",
+            "\" so\"",
+            "superorchestrator",
             "Superorchestrator",
             "SUPERORCHESTRATOR",
             "\" superorchestrator\"",

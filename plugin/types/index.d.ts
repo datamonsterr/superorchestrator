@@ -1,6 +1,6 @@
-// The superorchestrator monitor mod's contract.
+// The SO monitor mod's contract.
 //
-// The snapshot types mirror, field for field, the JSON `superorchestrator
+// The snapshot types mirror, field for field, the JSON `so
 // monitor --json` prints (snake_case, missing values null). The drawing types
 // are what the mod keeps in `$.state` and what the pure model hands to the
 // renderer.
@@ -112,7 +112,7 @@ export type Run = {
   marks: RunMark[];
 };
 
-/** One poll of `superorchestrator monitor --json`. */
+/** One poll of `so monitor --json`. */
 export type Snapshot = {
   now: string;
   window: SnapshotWindow;
@@ -247,7 +247,7 @@ export type AttentionView = {
 
 declare module 'claude-code' {
   interface PluginState {
-    superorchestrator: {
+    so: {
       snapshot: Snapshot | null;
       fetch: FetchState;
       orchestrator: LaneSegment[];

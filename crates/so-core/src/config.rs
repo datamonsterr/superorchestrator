@@ -122,9 +122,9 @@ pub enum OnUnreachable {
     Heuristic,
 }
 
-pub const ENV_DECIDER: &str = "SUPERORCHESTRATOR_DECIDER";
-pub const ENV_CLEF_MODEL: &str = "SUPERORCHESTRATOR_CLEF_MODEL";
-pub const ENV_CLEF_ESCALATE_MODEL: &str = "SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL";
+pub const ENV_DECIDER: &str = "SO_DECIDER";
+pub const ENV_CLEF_MODEL: &str = "SO_CLEF_MODEL";
+pub const ENV_CLEF_ESCALATE_MODEL: &str = "SO_CLEF_ESCALATE_MODEL";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -223,7 +223,7 @@ pub struct Clef {
 impl Default for Clef {
     fn default() -> Self {
         Self {
-            key_file: "~/.config/superorchestrator/cloudflare.env".into(),
+            key_file: "~/.config/so/cloudflare.env".into(),
             endpoint: "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}".into(),
             model: ClefModel::default(),
             escalate_model: Some(ClefModel::Clef.as_str().into()),
@@ -249,11 +249,17 @@ impl Clef {
         &self,
         env: impl Fn(&str) -> Option<String>,
     ) -> std::result::Result<(ClefModel, ModelSource), &'static str> {
-        match env(ENV_CLEF_MODEL).filter(|v| !v.trim().is_empty()) {
-            Some(value) => value
+        match crate::env::var_trimmed_with_name(&env, "CLEF_MODEL") {
+            Some((name, value)) => value
                 .parse()
                 .map(|model| (model, ModelSource::Env))
-                .map_err(|_| "SUPERORCHESTRATOR_CLEF_MODEL must be clef or clef-flash"),
+                .map_err(|_| {
+                    if name == ENV_CLEF_MODEL {
+                        "SO_CLEF_MODEL must be clef or clef-flash"
+                    } else {
+                        "SUPERORCHESTRATOR_CLEF_MODEL must be clef or clef-flash"
+                    }
+                }),
             None if self.model == ClefModel::default() => Ok((self.model, ModelSource::Default)),
             None => Ok((self.model, ModelSource::Config)),
         }
@@ -265,11 +271,16 @@ impl Clef {
         env: impl Fn(&str) -> Option<String>,
     ) -> std::result::Result<JevModels, &'static str> {
         let (primary, primary_source) = self.resolve_model(&env)?;
-        let override_value = env(ENV_CLEF_ESCALATE_MODEL).filter(|v| !v.trim().is_empty());
-        let (fallback, fallback_source) = if let Some(value) = override_value.as_deref() {
-            let model = Self::parse_escalate_model(Some(value)).map_err(
-                |_| "SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL must be clef, clef-flash or none",
-            )?;
+        let (fallback, fallback_source) = if let Some((name, value)) =
+            crate::env::var_trimmed_with_name(&env, "CLEF_ESCALATE_MODEL")
+        {
+            let model = Self::parse_escalate_model(Some(&value)).map_err(|_| {
+                if name == ENV_CLEF_ESCALATE_MODEL {
+                    "SO_CLEF_ESCALATE_MODEL must be clef, clef-flash or none"
+                } else {
+                    "SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL must be clef, clef-flash or none"
+                }
+            })?;
             (model, ModelSource::Env)
         } else {
             let model = Self::parse_escalate_model(self.escalate_model.as_deref())
@@ -294,9 +305,9 @@ impl Clef {
 }
 
 /// Environment variable that overrides `router.jev.model`.
-pub const ENV_ROUTER_MODEL: &str = "SUPERORCHESTRATOR_ROUTER_MODEL";
+pub const ENV_ROUTER_MODEL: &str = "SO_ROUTER_MODEL";
 /// Environment variable that overrides `router.jev.fallback_model` (`none` disables it).
-pub const ENV_ROUTER_FALLBACK_MODEL: &str = "SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL";
+pub const ENV_ROUTER_FALLBACK_MODEL: &str = "SO_ROUTER_FALLBACK_MODEL";
 
 /// Where an effective decider model came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -349,19 +360,17 @@ impl Jev {
     /// default. An empty value counts as unset. A fallback of `none` (any case) disables it,
     /// and so does a fallback equal to the primary.
     pub fn resolve_models(&self, env: impl Fn(&str) -> Option<String>) -> JevModels {
-        let clean = |name: &str| {
-            env(name)
-                .map(|v| v.trim().to_string())
-                .filter(|v| !v.is_empty())
+        let clean = |suffix: &str| {
+            crate::env::var_trimmed_with_name(&env, suffix).map(|(_, v)| v.trim().to_string())
         };
         let default = Self::default();
-        let (primary, primary_source) = match clean(ENV_ROUTER_MODEL) {
+        let (primary, primary_source) = match clean("ROUTER_MODEL") {
             Some(m) => (m, ModelSource::Env),
             None if self.model.trim().is_empty() => (default.model.clone(), ModelSource::Default),
             None if self.model == default.model => (self.model.clone(), ModelSource::Default),
             None => (self.model.clone(), ModelSource::Config),
         };
-        let (fallback, fallback_source) = match clean(ENV_ROUTER_FALLBACK_MODEL) {
+        let (fallback, fallback_source) = match clean("ROUTER_FALLBACK_MODEL") {
             Some(m) => (Some(m), ModelSource::Env),
             None if self.fallback_model == default.fallback_model => {
                 (self.fallback_model.clone(), ModelSource::Default)
@@ -683,10 +692,14 @@ impl Router {
         &self,
         env: impl Fn(&str) -> Option<String>,
     ) -> std::result::Result<Decider, &'static str> {
-        match env(ENV_DECIDER).filter(|v| !v.trim().is_empty()) {
-            Some(value) => value
-                .parse()
-                .map_err(|_| "SUPERORCHESTRATOR_DECIDER must be clef or jev"),
+        match crate::env::var_trimmed_with_name(&env, "DECIDER") {
+            Some((name, value)) => value.parse().map_err(|_| {
+                if name == ENV_DECIDER {
+                    "SO_DECIDER must be clef or jev"
+                } else {
+                    "SUPERORCHESTRATOR_DECIDER must be clef or jev"
+                }
+            }),
             None => Ok(self.decider),
         }
     }
@@ -860,7 +873,7 @@ impl Default for Report {
     fn default() -> Self {
         Self {
             extract: ReportExtract::Clairic,
-            key_file: "~/.config/superorchestrator/cloudflare.env".to_string(),
+            key_file: "~/.config/so/cloudflare.env".to_string(),
             model: "@cf/cloudflare/clairic".to_string(),
             timeout: HumanDuration::from_secs(15),
             min_confidence: 0.6,
@@ -909,7 +922,7 @@ impl Default for Clairic {
     fn default() -> Self {
         Self {
             enabled: true,
-            key_file: "~/.config/superorchestrator/cloudflare.env".into(),
+            key_file: "~/.config/so/cloudflare.env".into(),
             endpoint: "https://api.cloudflare.com/client/v4".into(),
             model: "clairic-flash".into(),
             timeout_ms: 8000,
@@ -2197,10 +2210,7 @@ mod tests {
     fn report_config_defaults_and_set_get() {
         let mut c = Config::default();
         assert_eq!(c.report.extract, ReportExtract::Clairic);
-        assert_eq!(
-            c.report.key_file,
-            "~/.config/superorchestrator/cloudflare.env"
-        );
+        assert_eq!(c.report.key_file, "~/.config/so/cloudflare.env");
         assert_eq!(c.report.model, "@cf/cloudflare/clairic");
         assert_eq!(c.report.timeout.to_string(), "15s");
         assert!((c.report.min_confidence - 0.6).abs() < f64::EPSILON);
@@ -2223,10 +2233,7 @@ mod tests {
             ("router.clef.escalate_model", "clef"),
             ("router.clef.timeout", "10s"),
             ("router.clef.on_unreachable", "error"),
-            (
-                "router.clef.key_file",
-                "~/.config/superorchestrator/cloudflare.env",
-            ),
+            ("router.clef.key_file", "~/.config/so/cloudflare.env"),
             (
                 "router.clef.endpoint",
                 "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}",
@@ -2326,16 +2333,38 @@ mod tests {
     }
 
     #[test]
+    fn so_env_wins_over_legacy_and_legacy_falls_back() {
+        let router = Router::default();
+        assert_eq!(
+            router.resolve_decider(|name| match name {
+                "SO_DECIDER" => Some("jev".into()),
+                "SUPERORCHESTRATOR_DECIDER" => Some("clef".into()),
+                _ => None,
+            }),
+            Ok(Decider::Jev)
+        );
+        assert_eq!(
+            router.resolve_decider(|name| (name == "SUPERORCHESTRATOR_DECIDER").then(|| "jev".into())),
+            Ok(Decider::Jev)
+        );
+        let m = router.jev.resolve_models(|name| match name {
+            "SO_ROUTER_MODEL" => Some("new/m".into()),
+            "SUPERORCHESTRATOR_ROUTER_MODEL" => Some("old/m".into()),
+            "SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL" => Some("old/fb".into()),
+            _ => None,
+        });
+        assert_eq!(m.primary, "new/m");
+        assert_eq!(m.fallback.as_deref(), Some("old/fb"));
+    }
+
+    #[test]
     fn review_defaults_and_get_set() {
         let mut c = Config::default();
         assert_eq!(c.review.check_attempts, 2);
         assert_eq!(c.review.ci_wait_secs, 1800);
         assert_eq!(c.review.summary_cap, 1500);
         assert!(c.review.clairic.enabled);
-        assert_eq!(
-            c.review.clairic.key_file,
-            "~/.config/superorchestrator/cloudflare.env"
-        );
+        assert_eq!(c.review.clairic.key_file, "~/.config/so/cloudflare.env");
         assert_eq!(
             c.review.clairic.endpoint,
             "https://api.cloudflare.com/client/v4"

@@ -8,7 +8,9 @@ use so_core::validate_account_name;
 
 use crate::error::{AccountsError, Result};
 
-const MARKER: &str = "# managed-by: superorchestrator";
+const MARKER: &str = "# managed-by: so";
+const LEGACY_MARKER: &str = "# managed-by: superorchestrator";
+const SELF_NAMES: [&str; 2] = ["so", "superorchestrator"];
 
 /// True when `path` is a regular file (not a symlink) whose second line is the
 /// ownership marker. Only the first 256 bytes are examined.
@@ -27,7 +29,10 @@ pub fn is_managed(path: &Path) -> bool {
     if f.take(256).read_to_end(&mut buf).is_err() {
         return false;
     }
-    String::from_utf8_lossy(&buf).lines().nth(1) == Some(MARKER)
+    matches!(
+        String::from_utf8_lossy(&buf).lines().nth(1),
+        Some(MARKER | LEGACY_MARKER)
+    )
 }
 
 fn timestamp() -> u64 {
@@ -71,7 +76,11 @@ fn wrapper_is_self(path: &Path, account_name: &str, current_exe: Option<&Path>) 
     let Some(exe) = current_exe else {
         return false;
     };
-    if exe.file_name().and_then(|n| n.to_str()) == Some(account_name) {
+    let exe_name = exe.file_name().and_then(|n| n.to_str());
+    if exe_name == Some(account_name) {
+        return true;
+    }
+    if exe_name.is_some_and(|n| SELF_NAMES.contains(&n)) && SELF_NAMES.contains(&account_name) {
         return true;
     }
     match (path.canonicalize(), exe.canonicalize()) {
@@ -171,10 +180,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let bin = d.path().join("bin");
         let bak = d.path().join("bak");
-        let p = write_wrapper(&bin, &bak, "codex-acc2", "superorchestrator").unwrap();
+        let p = write_wrapper(&bin, &bak, "codex-acc2", "so").unwrap();
         assert_eq!(
             std::fs::read_to_string(&p).unwrap(),
-            "#!/bin/sh\n# managed-by: superorchestrator\nexec superorchestrator exec codex-acc2 -- \"$@\"\n"
+            "#!/bin/sh\n# managed-by: so\nexec so exec codex-acc2 -- \"$@\"\n"
         );
         assert_eq!(
             std::fs::metadata(&p).unwrap().permissions().mode() & 0o777,
@@ -182,7 +191,7 @@ mod tests {
         );
         assert!(is_managed(&p));
         // Rewriting a managed wrapper makes no backup and leaves no temp file.
-        write_wrapper(&bin, &bak, "codex-acc2", "superorchestrator").unwrap();
+        write_wrapper(&bin, &bak, "codex-acc2", "so").unwrap();
         assert!(!bak.exists());
         assert_eq!(std::fs::read_dir(&bin).unwrap().count(), 1);
     }
@@ -194,7 +203,7 @@ mod tests {
         let bak = d.path().join("bak");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("codex-acc2"), "#!/bin/sh\necho old\n").unwrap();
-        let p = write_wrapper(&bin, &bak, "codex-acc2", "superorchestrator").unwrap();
+        let p = write_wrapper(&bin, &bak, "codex-acc2", "so").unwrap();
         assert!(is_managed(&p));
         let baks: Vec<_> = std::fs::read_dir(&bak).unwrap().collect();
         assert_eq!(baks.len(), 1);
@@ -211,7 +220,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let bin = d.path().join("bin");
         let bak = d.path().join("bak");
-        write_wrapper(&bin, &bak, "a-one", "superorchestrator").unwrap();
+        write_wrapper(&bin, &bak, "a-one", "so").unwrap();
         std::fs::write(bin.join("b-two"), "#!/bin/sh\n").unwrap();
         assert!(remove_wrapper(&bin, "a-one").unwrap());
         assert!(!bin.join("a-one").exists());
@@ -310,9 +319,56 @@ mod tests {
         std::fs::create_dir_all(&bin).unwrap();
         for i in 0..3 {
             std::fs::write(bin.join("a-one"), format!("old{i}")).unwrap();
-            write_wrapper(&bin, &bak, "a-one", "superorchestrator").unwrap();
+            write_wrapper(&bin, &bak, "a-one", "so").unwrap();
             std::fs::remove_file(bin.join("a-one")).unwrap();
         }
         assert_eq!(std::fs::read_dir(&bak).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn self_detection_recognises_both_so_and_superorchestrator() {
+        let d = tempfile::tempdir().unwrap();
+        let bin = d.path().join("bin");
+        let so_exe = d.path().join("so");
+        let legacy_exe = d.path().join("superorchestrator");
+        std::fs::write(&so_exe, "binary").unwrap();
+        std::fs::write(&legacy_exe, "binary").unwrap();
+
+        for (exe, target) in [
+            (&so_exe, "so"),
+            (&so_exe, "superorchestrator"),
+            (&legacy_exe, "so"),
+            (&legacy_exe, "superorchestrator"),
+        ] {
+            assert!(
+                wrapper_is_self(&bin.join(target), target, Some(exe)),
+                "exe={} target={target}",
+                exe.display()
+            );
+        }
+        assert!(!wrapper_is_self(
+            &bin.join("codex-a"),
+            "codex-a",
+            Some(&so_exe)
+        ));
+    }
+
+    #[test]
+    fn is_managed_accepts_both_so_and_legacy_markers() {
+        let d = tempfile::tempdir().unwrap();
+        let legacy = d.path().join("legacy");
+        let current = d.path().join("current");
+        std::fs::write(
+            &legacy,
+            "#!/bin/sh\n# managed-by: superorchestrator\nexec superorchestrator exec a -- \"$@\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &current,
+            "#!/bin/sh\n# managed-by: so\nexec so exec a -- \"$@\"\n",
+        )
+        .unwrap();
+        assert!(is_managed(&legacy));
+        assert!(is_managed(&current));
     }
 }
