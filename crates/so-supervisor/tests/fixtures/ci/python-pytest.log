@@ -1,0 +1,14 @@
+pytest	UNKNOWN STEP	2026-12-01T10:04:00.0000000Z ##[group]Run uv run pytest
+pytest	UNKNOWN STEP	2026-12-01T10:04:00.5000000Z ============================= test session starts ==============================
+pytest	UNKNOWN STEP	2026-12-01T10:04:00.6000000Z collected 18 items
+pytest	UNKNOWN STEP	2026-12-01T10:04:01.0000000Z tests/test_config.py ............                                        [ 66%]
+pytest	UNKNOWN STEP	2026-12-01T10:04:01.2000000Z tests/test_router.py .....[31mF[0m                                              [100%]
+pytest	UNKNOWN STEP	2026-12-01T10:04:01.3000000Z =================================== FAILURES ===================================
+pytest	UNKNOWN STEP	2026-12-01T10:04:01.4000000Z _________________________ test_routes_fallback_model _________________________
+pytest	UNKNOWN STEP	2026-12-01T10:04:01.5000000Z tests/test_router.py:47: in test_routes_fallback_model
+pytest	UNKNOWN STEP	2026-12-01T10:04:01.6000000Z     assert selected == "flash"
+pytest	UNKNOWN STEP	2026-12-01T10:04:01.7000000Z [1m[31mE   AssertionError: assert 'lite' == 'flash'[0m
+pytest	UNKNOWN STEP	2026-12-01T10:04:01.8000000Z =========================== short test summary info ============================
+pytest	UNKNOWN STEP	2026-12-01T10:04:01.9000000Z [31mFAILED[0m tests/test_router.py::test_routes_fallback_model - AssertionError: assert 'lite' == 'flash'
+pytest	UNKNOWN STEP	2026-12-01T10:04:02.0000000Z ========================= 1 failed, 17 passed in 0.42s =========================
+pytest	UNKNOWN STEP	2026-12-01T10:04:02.1000000Z ##[error]Process completed with exit code 1.

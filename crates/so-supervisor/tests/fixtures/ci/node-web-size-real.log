@@ -1,0 +1,735 @@
+web	UNKNOWN STEP	﻿2026-11-23T15:46:09.6574080Z Current runner version: '2.338.2'
+web	UNKNOWN STEP	2026-11-23T15:46:09.6602869Z ##[group]Runner Image Provisioner
+web	UNKNOWN STEP	2026-11-23T15:46:09.6603913Z Hosted Compute Agent
+web	UNKNOWN STEP	2026-11-23T15:46:09.6604609Z Version: 20261111.635
+web	UNKNOWN STEP	2026-11-23T15:46:09.6605273Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+web	UNKNOWN STEP	2026-11-23T15:46:09.6606065Z Build Date: 2026-11-11T01:49:01Z
+web	UNKNOWN STEP	2026-11-23T15:46:09.6606867Z Worker ID: {2abd6525-d542-4313-a1a4-c7ba391d81cf}
+web	UNKNOWN STEP	2026-11-23T15:46:09.6607603Z Region: centralus
+web	UNKNOWN STEP	2026-11-23T15:46:09.6608260Z Cloud: Azure
+web	UNKNOWN STEP	2026-11-23T15:46:09.6608829Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:09.6610482Z ##[group]Operating System
+web	UNKNOWN STEP	2026-11-23T15:46:09.6611231Z Ubuntu
+web	UNKNOWN STEP	2026-11-23T15:46:09.6611758Z 26.04.1
+web	UNKNOWN STEP	2026-11-23T15:46:09.6612260Z LTS
+web	UNKNOWN STEP	2026-11-23T15:46:09.6612880Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:09.6613802Z ##[group]Runner Image
+web	UNKNOWN STEP	2026-11-23T15:46:09.6614482Z Image: ubuntu-26.04
+web	UNKNOWN STEP	2026-11-23T15:46:09.6615079Z Version: 20261116.202.1
+web	UNKNOWN STEP	2026-11-23T15:46:09.6616537Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261116.202/images/ubuntu/Ubuntu2604-Readme.md
+web	UNKNOWN STEP	2026-11-23T15:46:09.6618231Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261116.202
+web	UNKNOWN STEP	2026-11-23T15:46:09.6619317Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:09.6620534Z ##[group]GITHUB_TOKEN Permissions
+web	UNKNOWN STEP	2026-11-23T15:46:09.6622704Z Contents: read
+web	UNKNOWN STEP	2026-11-23T15:46:09.6623643Z Metadata: read
+web	UNKNOWN STEP	2026-11-23T15:46:09.6624195Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:09.6626626Z Secret source: Dependabot
+web	UNKNOWN STEP	2026-11-23T15:46:09.6627567Z Cache mode: write
+web	UNKNOWN STEP	2026-11-23T15:46:09.6628405Z Prepare workflow directory
+web	UNKNOWN STEP	2026-11-23T15:46:09.6961874Z Prepare all required actions
+web	UNKNOWN STEP	2026-11-23T15:46:09.7002976Z Getting action download info
+web	UNKNOWN STEP	2026-11-23T15:46:09.9542679Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+web	UNKNOWN STEP	2026-11-23T15:46:10.0725291Z Download action repository 'pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115' (SHA:73e46992e05b19abd31f2f3c20e0e7370d762115)
+web	UNKNOWN STEP	2026-11-23T15:46:10.3852019Z Download action repository 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1' (SHA:949feb2413d6458794dcd2491c4babbbce0c15c1)
+web	UNKNOWN STEP	2026-11-23T15:46:10.4772142Z Download action repository 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+web	UNKNOWN STEP	2026-11-23T15:46:10.6325877Z Complete job name: web
+web	UNKNOWN STEP	2026-11-23T15:46:10.7011523Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+web	UNKNOWN STEP	2026-11-23T15:46:10.7012365Z with:
+web	UNKNOWN STEP	2026-11-23T15:46:10.7012804Z   repository: datamonsterr/superorchestrator
+web	UNKNOWN STEP	2026-11-23T15:46:10.7015914Z   token: ***
+web	UNKNOWN STEP	2026-11-23T15:46:10.7016409Z   ssh-strict: true
+web	UNKNOWN STEP	2026-11-23T15:46:10.7016816Z   ssh-user: git
+web	UNKNOWN STEP	2026-11-23T15:46:10.7017243Z   persist-credentials: true
+web	UNKNOWN STEP	2026-11-23T15:46:10.7017685Z   clean: true
+web	UNKNOWN STEP	2026-11-23T15:46:10.7018090Z   sparse-checkout-cone-mode: true
+web	UNKNOWN STEP	2026-11-23T15:46:10.7018572Z   fetch-depth: 1
+web	UNKNOWN STEP	2026-11-23T15:46:10.7019004Z   fetch-tags: false
+web	UNKNOWN STEP	2026-11-23T15:46:10.7019393Z   show-progress: true
+web	UNKNOWN STEP	2026-11-23T15:46:10.7019914Z   lfs: false
+web	UNKNOWN STEP	2026-11-23T15:46:10.7020308Z   submodules: false
+web	UNKNOWN STEP	2026-11-23T15:46:10.7020802Z   set-safe-directory: true
+web	UNKNOWN STEP	2026-11-23T15:46:10.7021257Z   allow-unsafe-pr-checkout: false
+web	UNKNOWN STEP	2026-11-23T15:46:10.7021821Z env:
+web	UNKNOWN STEP	2026-11-23T15:46:10.7022245Z   CARGO_TERM_COLOR: always
+web	UNKNOWN STEP	2026-11-23T15:46:10.7022663Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:10.9095169Z Syncing repository: datamonsterr/superorchestrator
+web	UNKNOWN STEP	2026-11-23T15:46:10.9097866Z ##[group]Getting Git version info
+web	UNKNOWN STEP	2026-11-23T15:46:10.9184792Z Working directory is '/home/runner/work/superorchestrator/superorchestrator'
+web	UNKNOWN STEP	2026-11-23T15:46:10.9188190Z [command]/usr/bin/git version
+web	UNKNOWN STEP	2026-11-23T15:46:10.9188837Z git version 2.56.1
+web	UNKNOWN STEP	2026-11-23T15:46:10.9190863Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:10.9198795Z Temporarily overriding HOME='/home/runner/work/_temp/66e9e9b7-d0a9-4767-92c2-4a45696b8d3a' before making global git config changes
+web	UNKNOWN STEP	2026-11-23T15:46:10.9200529Z Adding repository directory to the temporary git global config as a safe directory
+web	UNKNOWN STEP	2026-11-23T15:46:10.9201987Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/superorchestrator/superorchestrator
+web	UNKNOWN STEP	2026-11-23T15:46:10.9209165Z Deleting the contents of '/home/runner/work/superorchestrator/superorchestrator'
+web	UNKNOWN STEP	2026-11-23T15:46:10.9211558Z ##[group]Determining repository object format
+web	UNKNOWN STEP	2026-11-23T15:46:10.9213023Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:10.9214015Z ##[group]Initializing the repository
+web	UNKNOWN STEP	2026-11-23T15:46:10.9216941Z [command]/usr/bin/git init /home/runner/work/superorchestrator/superorchestrator
+web	UNKNOWN STEP	2026-11-23T15:46:10.9475296Z hint: Using 'master' as the name for the initial branch. This default branch name
+web	UNKNOWN STEP	2026-11-23T15:46:10.9476539Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+web	UNKNOWN STEP	2026-11-23T15:46:10.9477726Z hint: to use in all of your new repositories, which will suppress this warning,
+web	UNKNOWN STEP	2026-11-23T15:46:10.9478644Z hint: call:
+web	UNKNOWN STEP	2026-11-23T15:46:10.9479284Z hint:
+web	UNKNOWN STEP	2026-11-23T15:46:10.9479896Z hint: 	git config --global init.defaultBranch <name>
+web	UNKNOWN STEP	2026-11-23T15:46:10.9480791Z hint:
+web	UNKNOWN STEP	2026-11-23T15:46:10.9481503Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+web	UNKNOWN STEP	2026-11-23T15:46:10.9482650Z hint: 'development'. The just-created branch can be renamed via this command:
+web	UNKNOWN STEP	2026-11-23T15:46:10.9483639Z hint:
+web	UNKNOWN STEP	2026-11-23T15:46:10.9484172Z hint: 	git branch -m <name>
+web	UNKNOWN STEP	2026-11-23T15:46:10.9484737Z hint:
+web	UNKNOWN STEP	2026-11-23T15:46:10.9485501Z hint: Disable this message with "git config set advice.defaultBranchName false"
+web	UNKNOWN STEP	2026-11-23T15:46:10.9488820Z Initialized empty Git repository in /home/runner/work/superorchestrator/superorchestrator/.git/
+web	UNKNOWN STEP	2026-11-23T15:46:10.9508347Z [command]/usr/bin/git remote add origin https://github.com/datamonsterr/superorchestrator
+web	UNKNOWN STEP	2026-11-23T15:46:10.9555557Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:10.9556546Z ##[group]Disabling automatic garbage collection
+web	UNKNOWN STEP	2026-11-23T15:46:10.9559872Z [command]/usr/bin/git config --local gc.auto 0
+web	UNKNOWN STEP	2026-11-23T15:46:10.9602747Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:10.9603843Z ##[group]Setting up auth
+web	UNKNOWN STEP	2026-11-23T15:46:10.9604407Z Removing SSH command configuration
+web	UNKNOWN STEP	2026-11-23T15:46:10.9608762Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+web	UNKNOWN STEP	2026-11-23T15:46:10.9650589Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+web	UNKNOWN STEP	2026-11-23T15:46:11.0025820Z Removing HTTP extra header
+web	UNKNOWN STEP	2026-11-23T15:46:11.0029869Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+web	UNKNOWN STEP	2026-11-23T15:46:11.0062957Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+web	UNKNOWN STEP	2026-11-23T15:46:11.0322713Z Removing includeIf entries pointing to credentials config files
+web	UNKNOWN STEP	2026-11-23T15:46:11.0327412Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+web	UNKNOWN STEP	2026-11-23T15:46:11.0361645Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+web	UNKNOWN STEP	2026-11-23T15:46:11.0630613Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-19292d74-fb07-4c25-99e0-a1c941df2bc1.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+web	UNKNOWN STEP	2026-11-23T15:46:11.0681660Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/superorchestrator/superorchestrator/.git.path /home/runner/work/_temp/git-credentials-19292d74-fb07-4c25-99e0-a1c941df2bc1.config
+web	UNKNOWN STEP	2026-11-23T15:46:11.0717472Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/superorchestrator/superorchestrator/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-19292d74-fb07-4c25-99e0-a1c941df2bc1.config
+web	UNKNOWN STEP	2026-11-23T15:46:11.0760356Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-19292d74-fb07-4c25-99e0-a1c941df2bc1.config
+web	UNKNOWN STEP	2026-11-23T15:46:11.0796300Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-19292d74-fb07-4c25-99e0-a1c941df2bc1.config
+web	UNKNOWN STEP	2026-11-23T15:46:11.0830359Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:11.0831279Z ##[group]Fetching the repository
+web	UNKNOWN STEP	2026-11-23T15:46:11.0836884Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +2fd2790d5a95f084b5b977d2be4c7e8cd44b38d8:refs/remotes/pull/69/merge
+web	UNKNOWN STEP	2026-11-23T15:46:11.6846725Z From https://github.com/datamonsterr/superorchestrator
+web	UNKNOWN STEP	2026-11-23T15:46:11.6849229Z  * [new ref]         2fd2790d5a95f084b5b977d2be4c7e8cd44b38d8 -> pull/69/merge
+web	UNKNOWN STEP	2026-11-23T15:46:11.6854245Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:11.6855773Z ##[group]Determining the checkout info
+web	UNKNOWN STEP	2026-11-23T15:46:11.6857431Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:11.6859157Z [command]/usr/bin/git sparse-checkout disable
+web	UNKNOWN STEP	2026-11-23T15:46:11.6913118Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+web	UNKNOWN STEP	2026-11-23T15:46:11.6949994Z ##[group]Checking out the ref
+web	UNKNOWN STEP	2026-11-23T15:46:11.6952447Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/69/merge
+web	UNKNOWN STEP	2026-11-23T15:46:11.7568793Z Note: switching to 'refs/remotes/pull/69/merge'.
+web	UNKNOWN STEP	2026-11-23T15:46:11.7569623Z 
+web	UNKNOWN STEP	2026-11-23T15:46:11.7570327Z You are in 'detached HEAD' state. You can look around, make experimental
+web	UNKNOWN STEP	2026-11-23T15:46:11.7571823Z changes and commit them, and you can discard any commits you make in this
+web	UNKNOWN STEP	2026-11-23T15:46:11.7573588Z state without impacting any branches by switching back to a branch.
+web	UNKNOWN STEP	2026-11-23T15:46:11.7574782Z 
+web	UNKNOWN STEP	2026-11-23T15:46:11.7575620Z If you want to create a new branch to retain commits you create, you may
+web	UNKNOWN STEP	2026-11-23T15:46:11.7577806Z do so (now or later) by using -c with the switch command. Example:
+web	UNKNOWN STEP	2026-11-23T15:46:11.7579138Z 
+web	UNKNOWN STEP	2026-11-23T15:46:11.7579756Z   git switch -c <new-branch-name>
+web	UNKNOWN STEP	2026-11-23T15:46:11.7580630Z 
+web	UNKNOWN STEP	2026-11-23T15:46:11.7581232Z Or undo this operation with:
+web	UNKNOWN STEP	2026-11-23T15:46:11.7582158Z 
+web	UNKNOWN STEP	2026-11-23T15:46:11.7582790Z   git switch -
+web	UNKNOWN STEP	2026-11-23T15:46:11.7583693Z 
+web	UNKNOWN STEP	2026-11-23T15:46:11.7584857Z Turn off this advice by setting config variable advice.detachedHead to false
+web	UNKNOWN STEP	2026-11-23T15:46:11.7586551Z 
+web	UNKNOWN STEP	2026-11-23T15:46:11.7588651Z HEAD is now at 2fd2790 Merge 56070a1d1cbd28ef997628aa593a23ae3e66d4bd into 5a4e4ff1fbf9ac2ac6fd448778c250718394d263
+web	UNKNOWN STEP	2026-11-23T15:46:11.7594863Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:11.7635594Z [command]/usr/bin/git log -1 --format=%H
+web	UNKNOWN STEP	2026-11-23T15:46:11.7663546Z 2fd2790d5a95f084b5b977d2be4c7e8cd44b38d8
+web	UNKNOWN STEP	2026-11-23T15:46:11.8005202Z ##[group]Run pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+web	UNKNOWN STEP	2026-11-23T15:46:11.8006562Z with:
+web	UNKNOWN STEP	2026-11-23T15:46:11.8007382Z   package_json_file: web/package.json
+web	UNKNOWN STEP	2026-11-23T15:46:11.8008503Z   dest: ~/setup-pnpm
+web	UNKNOWN STEP	2026-11-23T15:46:11.8009211Z   run_install: null
+web	UNKNOWN STEP	2026-11-23T15:46:11.8009966Z   cache: false
+web	UNKNOWN STEP	2026-11-23T15:46:11.8010676Z   cache_dependency_path: pnpm-lock.yaml
+web	UNKNOWN STEP	2026-11-23T15:46:11.8011570Z   standalone: false
+web	UNKNOWN STEP	2026-11-23T15:46:11.8012460Z env:
+web	UNKNOWN STEP	2026-11-23T15:46:11.8013096Z   CARGO_TERM_COLOR: always
+web	UNKNOWN STEP	2026-11-23T15:46:11.8014041Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:11.9213653Z ##[group]Running self-installer...
+web	UNKNOWN STEP	2026-11-23T15:46:12.9354614Z 
+web	UNKNOWN STEP	2026-11-23T15:46:12.9355310Z added 1 package, and audited 2 packages in 801ms
+web	UNKNOWN STEP	2026-11-23T15:46:12.9355824Z 
+web	UNKNOWN STEP	2026-11-23T15:46:12.9355959Z 1 package is looking for funding
+web	UNKNOWN STEP	2026-11-23T15:46:12.9356248Z   run `npm fund` for details
+web	UNKNOWN STEP	2026-11-23T15:46:12.9361183Z 
+web	UNKNOWN STEP	2026-11-23T15:46:12.9361492Z found 0 vulnerabilities
+web	UNKNOWN STEP	2026-11-23T15:46:13.4872480Z Checking for updates...
+web	UNKNOWN STEP	2026-11-23T15:46:13.9167606Z Switching pnpm from v11.28.10 to v11.5.0...
+web	UNKNOWN STEP	2026-11-23T15:46:14.5714389Z .../v11/8a5-1a209161eac-62018d69882f0f79 | Progress: resolved 1, reused 0, downloaded 0, added 0
+web	UNKNOWN STEP	2026-11-23T15:46:14.5728668Z .../v11/8a5-1a209161eac-62018d69882f0f79 |   +1 +
+web	UNKNOWN STEP	2026-11-23T15:46:14.7798062Z .../v11/8a5-1a209161eac-62018d69882f0f79 | Progress: resolved 1, reused 0, downloaded 1, added 1, done
+web	UNKNOWN STEP	2026-11-23T15:46:15.3649381Z [WARN] Detected a pnpm v10 installation layout at PNPM_HOME. The pnpm shims at PNPM_HOME have been refreshed so the new version is active, but pnpm v11 expects bins in PNPM_HOME/bin. Run "pnpm setup" to migrate your PATH to the v11 layout.
+web	UNKNOWN STEP	2026-11-23T15:46:15.3690626Z Successfully updated pnpm to v11.5.0
+web	UNKNOWN STEP	2026-11-23T15:46:15.4081197Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:15.4175594Z Installation Completed!
+web	UNKNOWN STEP	2026-11-23T15:46:15.4262839Z ##[group]Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+web	UNKNOWN STEP	2026-11-23T15:46:15.4263118Z with:
+web	UNKNOWN STEP	2026-11-23T15:46:15.4263546Z   node-version: 24
+web	UNKNOWN STEP	2026-11-23T15:46:15.4263690Z   cache: pnpm
+web	UNKNOWN STEP	2026-11-23T15:46:15.4263856Z   cache-dependency-path: web/pnpm-lock.yaml
+web	UNKNOWN STEP	2026-11-23T15:46:15.4264054Z   check-latest: false
+web	UNKNOWN STEP	2026-11-23T15:46:15.4265944Z   token: ***
+web	UNKNOWN STEP	2026-11-23T15:46:15.4266096Z   package-manager-cache: true
+web	UNKNOWN STEP	2026-11-23T15:46:15.4266269Z env:
+web	UNKNOWN STEP	2026-11-23T15:46:15.4266401Z   CARGO_TERM_COLOR: always
+web	UNKNOWN STEP	2026-11-23T15:46:15.4266601Z   PNPM_HOME: /home/runner/setup-pnpm/node_modules/.bin
+web	UNKNOWN STEP	2026-11-23T15:46:15.4266820Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:15.5341374Z Found in cache @ /opt/hostedtoolcache/node/24.22.3/x64
+web	UNKNOWN STEP	2026-11-23T15:46:15.5860572Z ##[group]Environment details
+web	UNKNOWN STEP	2026-11-23T15:46:15.8708309Z node: v24.22.3
+web	UNKNOWN STEP	2026-11-23T15:46:15.8708682Z npm: 11.19.1
+web	UNKNOWN STEP	2026-11-23T15:46:15.8708887Z yarn: 1.22.22
+web	UNKNOWN STEP	2026-11-23T15:46:15.8709521Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:15.8723664Z [command]/home/runner/setup-pnpm/node_modules/.bin/bin/pnpm store path --silent
+web	UNKNOWN STEP	2026-11-23T15:46:16.2384004Z /home/runner/setup-pnpm/node_modules/.bin/store/v11
+web	UNKNOWN STEP	2026-11-23T15:46:16.3863994Z pnpm cache is not found
+web	UNKNOWN STEP	2026-11-23T15:46:16.4501779Z ##[group]Run pnpm -C web install --frozen-lockfile
+web	UNKNOWN STEP	2026-11-23T15:46:16.4502108Z ^[[36;1mpnpm -C web install --frozen-lockfile^[[0m
+web	UNKNOWN STEP	2026-11-23T15:46:16.4619237Z shell: /usr/bin/bash -e {0}
+web	UNKNOWN STEP	2026-11-23T15:46:16.4619434Z env:
+web	UNKNOWN STEP	2026-11-23T15:46:16.4619582Z   CARGO_TERM_COLOR: always
+web	UNKNOWN STEP	2026-11-23T15:46:16.4619790Z   PNPM_HOME: /home/runner/setup-pnpm/node_modules/.bin
+web	UNKNOWN STEP	2026-11-23T15:46:16.4620004Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:16.8744362Z ? Verifying lockfile against supply-chain policies (630 entries)...
+web	UNKNOWN STEP	2026-11-23T15:46:19.9774446Z ✓ Lockfile passes supply-chain policies (630 entries in 3.1s)
+web	UNKNOWN STEP	2026-11-23T15:46:19.9808966Z Lockfile is up to date, resolution step is skipped
+web	UNKNOWN STEP	2026-11-23T15:46:20.0023505Z Progress: resolved 1, reused 0, downloaded 0, added 0
+web	UNKNOWN STEP	2026-11-23T15:46:20.0424857Z Packages: +589
+web	UNKNOWN STEP	2026-11-23T15:46:20.0436017Z ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+web	UNKNOWN STEP	2026-11-23T15:46:21.0038164Z Progress: resolved 589, reused 0, downloaded 133, added 108
+web	UNKNOWN STEP	2026-11-23T15:46:22.0075415Z Progress: resolved 589, reused 0, downloaded 396, added 384
+web	UNKNOWN STEP	2026-11-23T15:46:22.5348605Z Progress: resolved 589, reused 0, downloaded 589, added 589, done
+web	UNKNOWN STEP	2026-11-23T15:46:23.1751258Z 
+web	UNKNOWN STEP	2026-11-23T15:46:23.1751802Z dependencies:
+web	UNKNOWN STEP	2026-11-23T15:46:23.1752102Z + @fontsource-variable/geist 5.3.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.1752328Z + @hookform/resolvers 7.0.7
+web	UNKNOWN STEP	2026-11-23T15:46:23.1752540Z + @tanstack/react-query 5.108.2
+web	UNKNOWN STEP	2026-11-23T15:46:23.1752803Z + @tanstack/react-virtual 3.14.26
+web	UNKNOWN STEP	2026-11-23T15:46:23.1753011Z + class-variance-authority 0.7.1
+web	UNKNOWN STEP	2026-11-23T15:46:23.1753379Z + cmdk 1.1.1
+web	UNKNOWN STEP	2026-11-23T15:46:23.1753515Z + cn 0.5.2
+web	UNKNOWN STEP	2026-11-23T15:46:23.1753658Z + date-fns 4.4.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.1753810Z + lucide-react 1.77.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.1753958Z + radix-ui 1.8.1
+web	UNKNOWN STEP	2026-11-23T15:46:23.1754095Z + react 19.3.1
+web	UNKNOWN STEP	2026-11-23T15:46:23.1754247Z + react-day-picker 10.0.2
+web	UNKNOWN STEP	2026-11-23T15:46:23.1754413Z + react-dom 19.3.1
+web	UNKNOWN STEP	2026-11-23T15:46:23.1754599Z + react-hook-form 7.92.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.1754879Z + react-router 8.5.2
+web	UNKNOWN STEP	2026-11-23T15:46:23.1755098Z + recharts 3.11.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.1755363Z + sonner 2.0.8
+web	UNKNOWN STEP	2026-11-23T15:46:23.1755585Z + tw-animate-css 1.4.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.1755812Z + zod 4.6.7
+web	UNKNOWN STEP	2026-11-23T15:46:23.1755896Z 
+web	UNKNOWN STEP	2026-11-23T15:46:23.1755964Z devDependencies:
+web	UNKNOWN STEP	2026-11-23T15:46:23.1756185Z + @eslint/js 10.0.1
+web	UNKNOWN STEP	2026-11-23T15:46:23.1756352Z + @playwright/test 1.65.1
+web	UNKNOWN STEP	2026-11-23T15:46:23.1756530Z + @tailwindcss/vite 4.3.5
+web	UNKNOWN STEP	2026-11-23T15:46:23.1757185Z + @testing-library/jest-dom 7.0.1
+web	UNKNOWN STEP	2026-11-23T15:46:23.1757497Z + @testing-library/react 16.3.3
+web	UNKNOWN STEP	2026-11-23T15:46:23.1757819Z + @testing-library/user-event 14.6.13
+web	UNKNOWN STEP	2026-11-23T15:46:23.1758127Z + @types/node 26.6.6
+web	UNKNOWN STEP	2026-11-23T15:46:23.1758346Z + @types/react 19.3.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.1758509Z + @types/react-dom 19.3.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.1758713Z + @vitejs/plugin-react 6.3.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.1758878Z + eslint 10.15.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.1759051Z + eslint-plugin-react-hooks 7.1.1
+web	UNKNOWN STEP	2026-11-23T15:46:23.1759268Z + eslint-plugin-react-refresh 0.5.8
+web	UNKNOWN STEP	2026-11-23T15:46:23.1759459Z + globals 17.14.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.1759596Z + jsdom 30.1.3
+web	UNKNOWN STEP	2026-11-23T15:46:23.1759737Z + msw 3.0.7
+web	UNKNOWN STEP	2026-11-23T15:46:23.1759867Z + shadcn 4.23.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.1760010Z + tailwindcss 4.3.5
+web	UNKNOWN STEP	2026-11-23T15:46:23.1760163Z + typescript 6.0.3
+web	UNKNOWN STEP	2026-11-23T15:46:23.1760325Z + typescript-eslint 8.73.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.1760481Z + vite 8.3.8
+web	UNKNOWN STEP	2026-11-23T15:46:23.1760615Z + vitest 5.1.1
+web	UNKNOWN STEP	2026-11-23T15:46:23.1760760Z + vitest-axe 0.1.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.1760856Z 
+web	UNKNOWN STEP	2026-11-23T15:46:23.1967579Z Done in 6.6s using pnpm v11.5.0
+web	UNKNOWN STEP	2026-11-23T15:46:23.4000289Z ##[group]Run pnpm -C web audit --prod --audit-level high
+web	UNKNOWN STEP	2026-11-23T15:46:23.4000608Z ^[[36;1mpnpm -C web audit --prod --audit-level high^[[0m
+web	UNKNOWN STEP	2026-11-23T15:46:23.4032152Z shell: /usr/bin/bash -e {0}
+web	UNKNOWN STEP	2026-11-23T15:46:23.4032326Z env:
+web	UNKNOWN STEP	2026-11-23T15:46:23.4032469Z   CARGO_TERM_COLOR: always
+web	UNKNOWN STEP	2026-11-23T15:46:23.4032666Z   PNPM_HOME: /home/runner/setup-pnpm/node_modules/.bin
+web	UNKNOWN STEP	2026-11-23T15:46:23.4032874Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:23.9108114Z No known vulnerabilities found
+web	UNKNOWN STEP	2026-11-23T15:46:23.9299456Z ##[group]Run pnpm -C web lint
+web	UNKNOWN STEP	2026-11-23T15:46:23.9299679Z ^[[36;1mpnpm -C web lint^[[0m
+web	UNKNOWN STEP	2026-11-23T15:46:23.9332356Z shell: /usr/bin/bash -e {0}
+web	UNKNOWN STEP	2026-11-23T15:46:23.9332534Z env:
+web	UNKNOWN STEP	2026-11-23T15:46:23.9332678Z   CARGO_TERM_COLOR: always
+web	UNKNOWN STEP	2026-11-23T15:46:23.9332882Z   PNPM_HOME: /home/runner/setup-pnpm/node_modules/.bin
+web	UNKNOWN STEP	2026-11-23T15:46:23.9333102Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:24.2939237Z $ eslint .
+web	UNKNOWN STEP	2026-11-23T15:46:31.1057049Z ##[group]Run pnpm -C web typecheck
+web	UNKNOWN STEP	2026-11-23T15:46:31.1057416Z ^[[36;1mpnpm -C web typecheck^[[0m
+web	UNKNOWN STEP	2026-11-23T15:46:31.1090640Z shell: /usr/bin/bash -e {0}
+web	UNKNOWN STEP	2026-11-23T15:46:31.1090811Z env:
+web	UNKNOWN STEP	2026-11-23T15:46:31.1090946Z   CARGO_TERM_COLOR: always
+web	UNKNOWN STEP	2026-11-23T15:46:31.1091145Z   PNPM_HOME: /home/runner/setup-pnpm/node_modules/.bin
+web	UNKNOWN STEP	2026-11-23T15:46:31.1091358Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:31.4757899Z $ tsc -b --noEmit
+web	UNKNOWN STEP	2026-11-23T15:46:37.5614138Z ##[group]Run pnpm -C web test
+web	UNKNOWN STEP	2026-11-23T15:46:37.5614360Z ^[[36;1mpnpm -C web test^[[0m
+web	UNKNOWN STEP	2026-11-23T15:46:37.5647136Z shell: /usr/bin/bash -e {0}
+web	UNKNOWN STEP	2026-11-23T15:46:37.5647315Z env:
+web	UNKNOWN STEP	2026-11-23T15:46:37.5647460Z   CARGO_TERM_COLOR: always
+web	UNKNOWN STEP	2026-11-23T15:46:37.5647659Z   PNPM_HOME: /home/runner/setup-pnpm/node_modules/.bin
+web	UNKNOWN STEP	2026-11-23T15:46:37.5647873Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:46:37.9244506Z $ vitest run
+web	UNKNOWN STEP	2026-11-23T15:46:38.2255630Z 
+web	UNKNOWN STEP	2026-11-23T15:46:38.2258942Z ^[[1m^[[30m^[[46m RUN ^[[49m^[[39m^[[22m ^[[36mv5.1.1 ^[[39m^[[90m/home/runner/work/superorchestrator/superorchestrator/web^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:38.2259501Z 
+web	UNKNOWN STEP	2026-11-23T15:46:41.1226083Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage^[[2m > ^[[22m^[[2mselects a run through the route and hosts the panel only through the prop
+web	UNKNOWN STEP	2026-11-23T15:46:41.1265025Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:41.1293622Z 
+web	UNKNOWN STEP	2026-11-23T15:46:41.3189105Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage^[[2m > ^[[22m^[[2mnavigates to the run route when a lane is clicked
+web	UNKNOWN STEP	2026-11-23T15:46:41.3192071Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:41.3192850Z 
+web	UNKNOWN STEP	2026-11-23T15:46:41.5613326Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage^[[2m > ^[[22m^[[2mcloses the panel with Escape
+web	UNKNOWN STEP	2026-11-23T15:46:41.5614693Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:41.5615163Z 
+web	UNKNOWN STEP	2026-11-23T15:46:41.9551820Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage^[[2m > ^[[22m^[[2mrenders the run panel by default
+web	UNKNOWN STEP	2026-11-23T15:46:41.9553407Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:41.9554277Z 
+web	UNKNOWN STEP	2026-11-23T15:46:42.1000641Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage^[[2m > ^[[22m^[[2mappends live events from the events cache through the rAF buffer
+web	UNKNOWN STEP	2026-11-23T15:46:42.1015071Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:42.1015563Z 
+web	UNKNOWN STEP	2026-11-23T15:46:43.9195920Z  ^[[32m✓^[[39m src/features/timeline/run-panel/RunPanel.test.tsx ^[[2m(^[[22m^[[2m25 tests^[[22m^[[2m)^[[22m^[[33m 3808^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:43.9197193Z    ^[[32m✓^[[39m RunPanel behaviour ^[[2m(5)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:43.9224815Z      ^[[33m^[[2m✓^[[22m^[[39m keeps the Events filter and Transcript search when switching tabs^[[33m 361^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:43.9244456Z    ^[[32m✓^[[39m RunPanel with 10 000 rows ^[[2m(3)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:43.9245821Z      ^[[33m^[[2m✓^[[22m^[[39m Events tab: virtualises 10 000 events, filters by group and expands a row^[[33m 322^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:44.7407454Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage^[[2m > ^[[22m^[[2mfits, zooms and turns live off when the user pans
+web	UNKNOWN STEP	2026-11-23T15:46:44.7453913Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:44.7454705Z 
+web	UNKNOWN STEP	2026-11-23T15:46:45.0532464Z ^[[90mstdout^[[2m | src/features/timeline/derive.test.ts^[[2m > ^[[22m^[[2mbenchmark^[[2m > ^[[22m^[[2mderives 10 000 events / 30 runs in under 200 ms
+web	UNKNOWN STEP	2026-11-23T15:46:45.0554398Z ^[[22m^[[39m[perf] deriveTimeline 10000 events / 30 runs: 16.6 ms
+web	UNKNOWN STEP	2026-11-23T15:46:45.0624138Z 
+web	UNKNOWN STEP	2026-11-23T15:46:45.1224276Z ^[[90mstdout^[[2m | src/features/timeline/derive.test.ts^[[2m > ^[[22m^[[2mbenchmark^[[2m > ^[[22m^[[2mapplies 1 000 live events one by one in under 200 ms
+web	UNKNOWN STEP	2026-11-23T15:46:45.1246432Z ^[[22m^[[39m[perf] applyEvent x1000 on a 9000-event model: 22.9 ms
+web	UNKNOWN STEP	2026-11-23T15:46:45.1246790Z 
+web	UNKNOWN STEP	2026-11-23T15:46:45.1345017Z  ^[[32m✓^[[39m src/features/timeline/derive.test.ts ^[[2m(^[[22m^[[2m25 tests^[[22m^[[2m)^[[22m^[[32m 268^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:45.1860277Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage^[[2m > ^[[22m^[[2mopens the legend with every state and the join marker
+web	UNKNOWN STEP	2026-11-23T15:46:45.1862117Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:45.1862775Z 
+web	UNKNOWN STEP	2026-11-23T15:46:45.2031806Z  ^[[32m✓^[[39m src/features/routing/RoutingPage.test.tsx ^[[2m(^[[22m^[[2m19 tests^[[22m^[[2m)^[[22m^[[33m 5015^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:45.2032575Z    ^[[32m✓^[[39m Levels tab ^[[2m(13)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:45.2033609Z      ^[[33m^[[2m✓^[[22m^[[39m lists the levels in config order with their models, and a models panel with a refresh control^[[33m 777^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:45.2034705Z      ^[[33m^[[2m✓^[[22m^[[39m adds a model through the dialog with a live ref preview, appending it to the level^[[33m 610^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:45.2036011Z      ^[[33m^[[2m✓^[[22m^[[39m validates the model: opencode needs provider/model and a level cannot list a ref twice^[[33m 900^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:45.2036970Z      ^[[33m^[[2m✓^[[22m^[[39m saves a new level with a tier when there is room for it^[[33m 356^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:45.4138932Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage run switching^[[2m > ^[[22m^[[2mresets the panel when another run is selected: join POSTs for B, B data, only B transcript
+web	UNKNOWN STEP	2026-11-23T15:46:45.4195614Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:45.4223725Z 
+web	UNKNOWN STEP	2026-11-23T15:46:46.0047702Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage run switching^[[2m > ^[[22m^[[2mEvents tab reads the shared session cache filtered by run (no per-run request)
+web	UNKNOWN STEP	2026-11-23T15:46:46.0065379Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:46.0084420Z 
+web	UNKNOWN STEP	2026-11-23T15:46:46.3794227Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage live data and robustness^[[2m > ^[[22m^[[2mkeeps receiving live events after the unobserved event pages would have been garbage collected
+web	UNKNOWN STEP	2026-11-23T15:46:46.3795813Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:46.3796300Z 
+web	UNKNOWN STEP	2026-11-23T15:46:46.6570711Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage live data and robustness^[[2m > ^[[22m^[[2mEvents tab refreshes only for appended events of its own run
+web	UNKNOWN STEP	2026-11-23T15:46:46.6596003Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:46.6627814Z 
+web	UNKNOWN STEP	2026-11-23T15:46:47.2882068Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage live data and robustness^[[2m > ^[[22m^[[2mretries a failed catch-up with the same cursor instead of reloading
+web	UNKNOWN STEP	2026-11-23T15:46:47.2883667Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:47.2884108Z 
+web	UNKNOWN STEP	2026-11-23T15:46:47.7678045Z ^[[90mstdout^[[2m | src/features/timeline/GanttCanvas.test.tsx^[[2m > ^[[22m^[[2mGanttCanvas with the large fixture^[[2m > ^[[22m^[[2mrenders 31 lanes, culls ticks to a bounded node count and records the render time
+web	UNKNOWN STEP	2026-11-23T15:46:47.7703376Z ^[[22m^[[39m[perf] GanttCanvas initial render, 10000 events / 30 runs, fit viewport (jsdom): 239 ms
+web	UNKNOWN STEP	2026-11-23T15:46:47.7705909Z 
+web	UNKNOWN STEP	2026-11-23T15:46:48.0359314Z ^[[90mstdout^[[2m | src/features/timeline/GanttCanvas.test.tsx^[[2m > ^[[22m^[[2mGanttCanvas with the large fixture^[[2m > ^[[22m^[[2mrenders far fewer nodes when zoomed into a one-minute window (time culling)
+web	UNKNOWN STEP	2026-11-23T15:46:48.0360804Z ^[[22m^[[39m[perf] GanttCanvas re-render at a one-minute viewport (jsdom): 36 ms
+web	UNKNOWN STEP	2026-11-23T15:46:48.0361411Z 
+web	UNKNOWN STEP	2026-11-23T15:46:48.5732187Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage live data and robustness^[[2m > ^[[22m^[[2mstops pending catch-up work on unmount
+web	UNKNOWN STEP	2026-11-23T15:46:48.5735596Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:48.5736244Z 
+web	UNKNOWN STEP	2026-11-23T15:46:48.8146683Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage live data and robustness^[[2m > ^[[22m^[[2mthe default panel closes itself on Escape; the Sheet persists when another lane is picked
+web	UNKNOWN STEP	2026-11-23T15:46:48.8147919Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:48.8148230Z 
+web	UNKNOWN STEP	2026-11-23T15:46:48.8478636Z  ^[[32m✓^[[39m src/features/timeline/GanttCanvas.test.tsx ^[[2m(^[[22m^[[2m26 tests^[[22m^[[2m)^[[22m^[[33m 2314^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:48.8479832Z    ^[[32m✓^[[39m GanttCanvas with the large fixture ^[[2m(4)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:48.8480749Z      ^[[33m^[[2m✓^[[22m^[[39m renders 31 lanes, culls ticks to a bounded node count and records the render time^[[33m 373^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:48.8481969Z      ^[[33m^[[2m✓^[[22m^[[39m keeps the viewport controlled by the parent^[[33m 539^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:49.2308905Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage cache lifetime and hidden tabs^[[2m > ^[[22m^[[2mdoes not keep pages the run panel loaded alive either
+web	UNKNOWN STEP	2026-11-23T15:46:49.2321097Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:49.2321916Z 
+web	UNKNOWN STEP	2026-11-23T15:46:49.4746650Z ^[[90mstdout^[[2m | src/features/timeline/TimelinePage.test.tsx^[[2m > ^[[22m^[[2mTimelinePage cache lifetime and hidden tabs^[[2m > ^[[22m^[[2mthe Events tab does not listen for refreshes while another tab is shown, and catches up when shown again
+web	UNKNOWN STEP	2026-11-23T15:46:49.4755484Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:46:49.4764625Z 
+web	UNKNOWN STEP	2026-11-23T15:46:49.9741323Z  ^[[32m✓^[[39m src/features/timeline/TimelinePage.test.tsx ^[[2m(^[[22m^[[2m24 tests^[[22m^[[2m)^[[22m^[[33m 9913^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:49.9743593Z    ^[[32m✓^[[39m TimelinePage ^[[2m(12)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:49.9746549Z      ^[[33m^[[2m✓^[[22m^[[39m loads the session and its events and shows a lane per run^[[33m 480^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:49.9747639Z      ^[[33m^[[2m✓^[[22m^[[39m selects a run through the route and hosts the panel only through the prop^[[33m 355^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:49.9749139Z      ^[[33m^[[2m✓^[[22m^[[39m renders the run panel by default^[[33m 392^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:49.9749944Z      ^[[33m^[[2m✓^[[22m^[[39m pages through 10 000 events of the large session and draws all 31 lanes^[[33m 2291^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:49.9750738Z      ^[[33m^[[2m✓^[[22m^[[39m fits, zooms and turns live off when the user pans^[[33m 445^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:49.9751323Z    ^[[32m✓^[[39m TimelinePage run switching ^[[2m(2)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:49.9752161Z      ^[[33m^[[2m✓^[[22m^[[39m resets the panel when another run is selected: join POSTs for B, B data, only B transcript^[[33m 655^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:49.9752933Z    ^[[32m✓^[[39m TimelinePage live data and robustness ^[[2m(7)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:49.9754410Z      ^[[33m^[[2m✓^[[22m^[[39m keeps receiving live events after the unobserved event pages would have been garbage collected^[[33m 408^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:49.9755436Z      ^[[33m^[[2m✓^[[22m^[[39m Events tab refreshes only for appended events of its own run^[[33m 642^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:49.9756323Z      ^[[33m^[[2m✓^[[22m^[[39m retries a failed catch-up with the same cursor instead of reloading^[[33m 1284^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:49.9757069Z    ^[[32m✓^[[39m TimelinePage cache lifetime and hidden tabs ^[[2m(3)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:49.9757976Z      ^[[33m^[[2m✓^[[22m^[[39m the Events tab does not listen for refreshes while another tab is shown, and catches up when shown again^[[33m 658^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:51.2268436Z  ^[[32m✓^[[39m src/api/stream.test.tsx ^[[2m(^[[22m^[[2m42 tests^[[22m^[[2m)^[[22m^[[32m 166^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:51.3093807Z  ^[[32m✓^[[39m src/features/settings/DeciderForm.test.tsx ^[[2m(^[[22m^[[2m29 tests^[[22m^[[2m)^[[22m^[[33m 4458^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:51.3135172Z    ^[[32m✓^[[39m Decider tab ^[[2m(29)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:51.3139013Z      ^[[33m^[[2m✓^[[22m^[[39m renders the current values, in-effect models and key^[[33m 443^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:54.8218203Z  ^[[32m✓^[[39m src/features/settings/SettingsPage.test.tsx ^[[2m(^[[22m^[[2m12 tests^[[22m^[[2m)^[[22m^[[33m 2053^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:54.8226396Z    ^[[32m✓^[[39m SettingsPage config ^[[2m(6)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:54.8227343Z      ^[[33m^[[2m✓^[[22m^[[39m loads and saves reserved account names^[[33m 459^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:54.9175591Z  ^[[32m✓^[[39m src/features/accounts/AccountsPage.test.tsx ^[[2m(^[[22m^[[2m15 tests^[[22m^[[2m)^[[22m^[[33m 4283^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:54.9235176Z    ^[[32m✓^[[39m AccountsPage ^[[2m(15)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:54.9281557Z      ^[[33m^[[2m✓^[[22m^[[39m marks reserved accounts^[[33m 507^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:54.9324597Z      ^[[32m✓^[[39m remove ^[[2m(2)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:54.9355394Z        ^[[33m^[[2m✓^[[22m^[[39m requires typing the account name and sends purge^[[33m 360^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:54.9384543Z      ^[[32m✓^[[39m add ^[[2m(3)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:54.9414724Z        ^[[33m^[[2m✓^[[22m^[[39m validates the name, creates the account and opens sign-in^[[33m 486^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:54.9415865Z        ^[[33m^[[2m✓^[[22m^[[39m clears the form when the dialog is closed and reopened^[[33m 307^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:54.9416645Z        ^[[33m^[[2m✓^[[22m^[[39m blocks a second agy account on macOS^[[33m 318^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:54.9417229Z      ^[[32m✓^[[39m edit ^[[2m(2)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:54.9417752Z        ^[[33m^[[2m✓^[[22m^[[39m validates the cap and saves^[[33m 315^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:54.9418556Z      ^[[33m^[[2m✓^[[22m^[[39m flags a cooldown and can clear an existing flag^[[33m 443^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:55.2105817Z  ^[[32m✓^[[39m src/features/routing/InsightsPanel.test.tsx ^[[2m(^[[22m^[[2m11 tests^[[22m^[[2m)^[[22m^[[33m 2208^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:55.2124921Z    ^[[32m✓^[[39m Insights panel ^[[2m(11)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:55.2162845Z      ^[[33m^[[2m✓^[[22m^[[39m shows the header, per-level stats, model table and labelled examples^[[33m 392^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:56.5435626Z  ^[[32m✓^[[39m src/api/msw/handlers.test.ts ^[[2m(^[[22m^[[2m60 tests^[[22m^[[2m)^[[22m^[[33m 634^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:57.5816066Z  ^[[32m✓^[[39m src/features/accounts/SignInDialog.test.tsx ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[33m 746^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:57.5817598Z    ^[[32m✓^[[39m SignInDialog ^[[2m(8)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:57.5824086Z      ^[[33m^[[2m✓^[[22m^[[39m shows the device-auth url, code and countdown, polls every 2 s and closes on done^[[33m 364^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:57.9864219Z  ^[[32m✓^[[39m src/features/agents/AgentsPage.test.tsx ^[[2m(^[[22m^[[2m16 tests^[[22m^[[2m)^[[22m^[[33m 1480^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:57.9874672Z    ^[[32m✓^[[39m AgentsPage ^[[2m(4)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:57.9879503Z      ^[[33m^[[2m✓^[[22m^[[39m lists agents with source and harness^[[33m 378^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:58.9768336Z ^[[90mstderr^[[2m | src/features/dashboard/DashboardPage.test.tsx^[[2m > ^[[22m^[[2mDashboardPage^[[2m > ^[[22m^[[2mshows a cooldown with its end time next to the account headroom
+web	UNKNOWN STEP	2026-11-23T15:46:58.9769661Z ^[[22m^[[39mThe width(0) and height(0) of chart should be greater than 0,
+web	UNKNOWN STEP	2026-11-23T15:46:58.9770725Z        please check the style of container, or the props width(100%) and height(100%),
+web	UNKNOWN STEP	2026-11-23T15:46:58.9771642Z        or add a minWidth(0) or minHeight(undefined) or use aspect(undefined) to control the
+web	UNKNOWN STEP	2026-11-23T15:46:58.9772249Z        height and width.
+web	UNKNOWN STEP	2026-11-23T15:46:58.9772638Z 
+web	UNKNOWN STEP	2026-11-23T15:46:59.0710538Z ^[[90mstderr^[[2m | src/features/dashboard/DashboardPage.test.tsx^[[2m > ^[[22m^[[2mDashboardPage^[[2m > ^[[22m^[[2mshows stat cards, accounts, live runs and escalations
+web	UNKNOWN STEP	2026-11-23T15:46:59.0746286Z ^[[22m^[[39mThe width(0) and height(0) of chart should be greater than 0,
+web	UNKNOWN STEP	2026-11-23T15:46:59.0765062Z        please check the style of container, or the props width(100%) and height(100%),
+web	UNKNOWN STEP	2026-11-23T15:46:59.0794865Z        or add a minWidth(0) or minHeight(undefined) or use aspect(undefined) to control the
+web	UNKNOWN STEP	2026-11-23T15:46:59.0850442Z        height and width.
+web	UNKNOWN STEP	2026-11-23T15:46:59.0933879Z 
+web	UNKNOWN STEP	2026-11-23T15:46:59.2328238Z ^[[90mstderr^[[2m | src/features/dashboard/DashboardPage.test.tsx^[[2m > ^[[22m^[[2mDashboardPage^[[2m > ^[[22m^[[2mcolours headroom by threshold and renders unknown
+web	UNKNOWN STEP	2026-11-23T15:46:59.2334405Z ^[[22m^[[39mThe width(0) and height(0) of chart should be greater than 0,
+web	UNKNOWN STEP	2026-11-23T15:46:59.2335031Z        please check the style of container, or the props width(100%) and height(100%),
+web	UNKNOWN STEP	2026-11-23T15:46:59.2335672Z        or add a minWidth(0) or minHeight(undefined) or use aspect(undefined) to control the
+web	UNKNOWN STEP	2026-11-23T15:46:59.2336120Z        height and width.
+web	UNKNOWN STEP	2026-11-23T15:46:59.2336279Z 
+web	UNKNOWN STEP	2026-11-23T15:46:59.3066096Z ^[[90mstderr^[[2m | src/features/dashboard/DashboardPage.test.tsx^[[2m > ^[[22m^[[2mDashboardPage^[[2m > ^[[22m^[[2mshows empty states
+web	UNKNOWN STEP	2026-11-23T15:46:59.3067749Z ^[[22m^[[39mThe width(0) and height(0) of chart should be greater than 0,
+web	UNKNOWN STEP	2026-11-23T15:46:59.3068561Z        please check the style of container, or the props width(100%) and height(100%),
+web	UNKNOWN STEP	2026-11-23T15:46:59.3069524Z        or add a minWidth(0) or minHeight(undefined) or use aspect(undefined) to control the
+web	UNKNOWN STEP	2026-11-23T15:46:59.3072760Z        height and width.
+web	UNKNOWN STEP	2026-11-23T15:46:59.3073506Z 
+web	UNKNOWN STEP	2026-11-23T15:46:59.4022563Z ^[[90mstderr^[[2m | src/features/dashboard/DashboardPage.test.tsx^[[2m > ^[[22m^[[2mDashboardPage^[[2m > ^[[22m^[[2mshows a loading skeleton, then an error with retry
+web	UNKNOWN STEP	2026-11-23T15:46:59.4026948Z ^[[22m^[[39mThe width(0) and height(0) of chart should be greater than 0,
+web	UNKNOWN STEP	2026-11-23T15:46:59.4027916Z        please check the style of container, or the props width(100%) and height(100%),
+web	UNKNOWN STEP	2026-11-23T15:46:59.4028794Z        or add a minWidth(0) or minHeight(undefined) or use aspect(undefined) to control the
+web	UNKNOWN STEP	2026-11-23T15:46:59.4030368Z        height and width.
+web	UNKNOWN STEP	2026-11-23T15:46:59.4030718Z 
+web	UNKNOWN STEP	2026-11-23T15:46:59.4992110Z ^[[90mstderr^[[2m | src/features/dashboard/DashboardPage.test.tsx^[[2m > ^[[22m^[[2mDashboardPage^[[2m > ^[[22m^[[2mpatches the accounts table from SSE messages
+web	UNKNOWN STEP	2026-11-23T15:46:59.4993959Z ^[[22m^[[39mThe width(0) and height(0) of chart should be greater than 0,
+web	UNKNOWN STEP	2026-11-23T15:46:59.4994949Z        please check the style of container, or the props width(100%) and height(100%),
+web	UNKNOWN STEP	2026-11-23T15:46:59.4995594Z        or add a minWidth(0) or minHeight(undefined) or use aspect(undefined) to control the
+web	UNKNOWN STEP	2026-11-23T15:46:59.4996023Z        height and width.
+web	UNKNOWN STEP	2026-11-23T15:46:59.4996192Z 
+web	UNKNOWN STEP	2026-11-23T15:46:59.5412141Z ^[[90mstderr^[[2m | src/features/dashboard/DashboardPage.test.tsx^[[2m > ^[[22m^[[2mDashboardPage^[[2m > ^[[22m^[[2mpatches the accounts table from SSE messages
+web	UNKNOWN STEP	2026-11-23T15:46:59.5445338Z ^[[22m^[[39mThe width(0) and height(0) of chart should be greater than 0,
+web	UNKNOWN STEP	2026-11-23T15:46:59.5447996Z        please check the style of container, or the props width(100%) and height(100%),
+web	UNKNOWN STEP	2026-11-23T15:46:59.5449137Z        or add a minWidth(0) or minHeight(undefined) or use aspect(undefined) to control the
+web	UNKNOWN STEP	2026-11-23T15:46:59.5449862Z        height and width.
+web	UNKNOWN STEP	2026-11-23T15:46:59.5450349Z 
+web	UNKNOWN STEP	2026-11-23T15:46:59.6596374Z ^[[90mstderr^[[2m | src/features/dashboard/DashboardPage.test.tsx^[[2m > ^[[22m^[[2mDashboardPage^[[2m > ^[[22m^[[2mrefetches live runs when a run changes state
+web	UNKNOWN STEP	2026-11-23T15:46:59.6624990Z ^[[22m^[[39mThe width(0) and height(0) of chart should be greater than 0,
+web	UNKNOWN STEP	2026-11-23T15:46:59.6640796Z        please check the style of container, or the props width(100%) and height(100%),
+web	UNKNOWN STEP	2026-11-23T15:46:59.6641675Z        or add a minWidth(0) or minHeight(undefined) or use aspect(undefined) to control the
+web	UNKNOWN STEP	2026-11-23T15:46:59.6642290Z        height and width.
+web	UNKNOWN STEP	2026-11-23T15:46:59.6642594Z 
+web	UNKNOWN STEP	2026-11-23T15:46:59.7505787Z ^[[90mstderr^[[2m | src/features/dashboard/DashboardPage.test.tsx^[[2m > ^[[22m^[[2mDashboardPage^[[2m > ^[[22m^[[2mrefetches live runs when a run changes state
+web	UNKNOWN STEP	2026-11-23T15:46:59.7506864Z ^[[22m^[[39mThe width(0) and height(0) of chart should be greater than 0,
+web	UNKNOWN STEP	2026-11-23T15:46:59.7507441Z        please check the style of container, or the props width(100%) and height(100%),
+web	UNKNOWN STEP	2026-11-23T15:46:59.7508013Z        or add a minWidth(0) or minHeight(undefined) or use aspect(undefined) to control the
+web	UNKNOWN STEP	2026-11-23T15:46:59.7508525Z        height and width.
+web	UNKNOWN STEP	2026-11-23T15:46:59.7509377Z 
+web	UNKNOWN STEP	2026-11-23T15:46:59.7610245Z  ^[[32m✓^[[39m src/features/dashboard/DashboardPage.test.tsx ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[33m 1159^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:46:59.7661550Z    ^[[32m✓^[[39m DashboardPage ^[[2m(7)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:46:59.7664626Z      ^[[33m^[[2m✓^[[22m^[[39m shows a cooldown with its end time next to the account headroom^[[33m 373^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:00.8253018Z ^[[90mstderr^[[2m | src/test/a11y.test.tsx^[[2m > ^[[22m^[[2maxe: every page in its main state^[[2m > ^[[22m^[[2m/dashboard loaded
+web	UNKNOWN STEP	2026-11-23T15:47:00.8290077Z ^[[22m^[[39mThe width(0) and height(0) of chart should be greater than 0,
+web	UNKNOWN STEP	2026-11-23T15:47:00.8290716Z        please check the style of container, or the props width(100%) and height(100%),
+web	UNKNOWN STEP	2026-11-23T15:47:00.8291394Z        or add a minWidth(0) or minHeight(undefined) or use aspect(undefined) to control the
+web	UNKNOWN STEP	2026-11-23T15:47:00.8291953Z        height and width.
+web	UNKNOWN STEP	2026-11-23T15:47:00.8292106Z 
+web	UNKNOWN STEP	2026-11-23T15:47:01.1782568Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:01.5599273Z  ^[[32m✓^[[39m src/features/sessions/SessionsPage.test.tsx ^[[2m(^[[22m^[[2m10 tests^[[22m^[[2m)^[[22m^[[33m 2333^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:01.5600532Z    ^[[32m✓^[[39m SessionsPage ^[[2m(10)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:47:01.5601655Z      ^[[33m^[[2m✓^[[22m^[[39m lists sessions with status badges and open links^[[33m 313^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:01.5602687Z      ^[[33m^[[2m✓^[[22m^[[39m writes the search text to the URL (debounced)^[[33m 431^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:01.5604004Z      ^[[33m^[[2m✓^[[22m^[[39m re-syncs the search box when ?q= changes externally, without clobbering typing^[[33m 550^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:01.5605611Z      ^[[33m^[[2m✓^[[22m^[[39m loads more pages^[[33m 446^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:01.6645266Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:02.0422381Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:02.4744693Z  ^[[32m✓^[[39m src/features/timeline/viewport.test.ts ^[[2m(^[[22m^[[2m13 tests^[[22m^[[2m)^[[22m^[[32m 55^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:02.6175130Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:02.9384949Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:03.1135042Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:03.3435134Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:03.5666093Z  ^[[32m✓^[[39m src/components/layout/layout.test.tsx ^[[2m(^[[22m^[[2m16 tests^[[22m^[[2m)^[[22m^[[33m 2445^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:03.5684507Z    ^[[32m✓^[[39m SupervisorPill ^[[2m(3)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:47:03.5694475Z      ^[[33m^[[2m✓^[[22m^[[39m is red when /status fails^[[33m 1044^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:03.5754780Z    ^[[32m✓^[[39m ThemeToggle ^[[2m(2)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:47:03.5755675Z      ^[[33m^[[2m✓^[[22m^[[39m applies dark, persists it, and can go back to light^[[33m 319^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:03.5756266Z    ^[[32m✓^[[39m CommandPalette ^[[2m(3)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:47:03.5756811Z      ^[[33m^[[2m✓^[[22m^[[39m opens with ctrl+K and jumps to a page^[[33m 421^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:04.2855139Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:04.4341830Z ^[[90mstdout^[[2m | src/test/a11y.test.tsx^[[2m > ^[[22m^[[2maxe: every page in its main state^[[2m > ^[[22m^[[2msession timeline
+web	UNKNOWN STEP	2026-11-23T15:47:04.4371448Z ^[[22m^[[39m[timeline] 1 state_changed events disagreed with the tracked state
+web	UNKNOWN STEP	2026-11-23T15:47:04.4392384Z 
+web	UNKNOWN STEP	2026-11-23T15:47:04.7109706Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:04.7641241Z  ^[[32m✓^[[39m src/features/settings/schemas.test.ts ^[[2m(^[[22m^[[2m12 tests^[[22m^[[2m)^[[22m^[[32m 27^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:04.9005583Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:05.1186635Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:05.2409319Z  ^[[32m✓^[[39m src/features/workflows/WorkflowsPage.test.tsx ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[33m 1202^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:05.2410380Z    ^[[32m✓^[[39m WorkflowsPage ^[[2m(6)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:47:05.2411190Z      ^[[33m^[[2m✓^[[22m^[[39m runs a workflow with JSON args and rejects invalid JSON^[[33m 312^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:05.2615422Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:05.5105377Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:05.7027075Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:05.9594699Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:06.0545631Z  ^[[32m✓^[[39m src/api/client.test.ts ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[32m 188^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:06.1565152Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:06.3635510Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:06.5514889Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:06.7189209Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:07.2175204Z  ^[[32m✓^[[39m src/features/routing/schemas.test.ts ^[[2m(^[[22m^[[2m14 tests^[[22m^[[2m)^[[22m^[[32m 21^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:07.2725032Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:07.4325146Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:07.6494973Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:07.8462300Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:07.9986452Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:08.1596434Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:08.3187076Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:08.5022593Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:08.6132371Z ^[[90mstderr^[[2m | src/App.test.tsx^[[2m > ^[[22m^[[2mroutes^[[2m > ^[[22m^[[2mmarks the current nav item and navigates via the sidebar
+web	UNKNOWN STEP	2026-11-23T15:47:08.6134311Z ^[[22m^[[39mThe width(0) and height(0) of chart should be greater than 0,
+web	UNKNOWN STEP	2026-11-23T15:47:08.6135186Z        please check the style of container, or the props width(100%) and height(100%),
+web	UNKNOWN STEP	2026-11-23T15:47:08.6135945Z        or add a minWidth(0) or minHeight(undefined) or use aspect(undefined) to control the
+web	UNKNOWN STEP	2026-11-23T15:47:08.6136513Z        height and width.
+web	UNKNOWN STEP	2026-11-23T15:47:08.6136811Z 
+web	UNKNOWN STEP	2026-11-23T15:47:08.6955127Z Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+web	UNKNOWN STEP	2026-11-23T15:47:08.7309568Z  ^[[32m✓^[[39m src/test/a11y.test.tsx ^[[2m(^[[22m^[[2m23 tests^[[22m^[[2m)^[[22m^[[33m 8635^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.7345206Z    ^[[32m✓^[[39m axe: every page in its main state ^[[2m(15)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:47:08.7359996Z      ^[[33m^[[2m✓^[[22m^[[39m /dashboard loaded^[[33m 1203^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.7361636Z      ^[[33m^[[2m✓^[[22m^[[39m /sessions loaded^[[33m 402^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.7362405Z      ^[[33m^[[2m✓^[[22m^[[39m /accounts loaded^[[33m 381^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.7364060Z      ^[[33m^[[2m✓^[[22m^[[39m /routing loaded^[[33m 645^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.7364830Z      ^[[33m^[[2m✓^[[22m^[[39m session timeline^[[33m 1165^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.7365664Z      ^[[33m^[[2m✓^[[22m^[[39m agent editor, read-only and redacted warnings^[[33m 401^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.7366173Z      ^[[33m^[[2m✓^[[22m^[[39m workflows runs tab and run detail^[[33m 443^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.7366668Z      ^[[33m^[[2m✓^[[22m^[[39m settings tabs and the system tab^[[33m 1028^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.7367263Z      ^[[33m^[[2m✓^[[22m^[[39m add account dialog^[[33m 362^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8005787Z ^[[90mstderr^[[2m | src/App.test.tsx^[[2m > ^[[22m^[[2merror boundary^[[2m > ^[[22m^[[2mcontains a crashing route and keeps the shell
+web	UNKNOWN STEP	2026-11-23T15:47:08.8006926Z ^[[22m^[[39mError: kaboom
+web	UNKNOWN STEP	2026-11-23T15:47:08.8079016Z     at Boom ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39msrc/App.test.tsx:74:13^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8114978Z     at Object.react_stack_bottom_frame ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:28571:20^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8134637Z     at renderWithHooks ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:8030:22^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8159358Z     at updateFunctionComponent ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:10569:19^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8171066Z     at beginWork ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:12205:18^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8183631Z     at runWithFiberInDEV ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:1048:13^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8185003Z  ^[[32m✓^[[39m src/App.test.tsx ^[[2m(^[[22m^[[2m16 tests^[[22m^[[2m)^[[22m^[[33m 1969^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8224810Z     at performUnitOfWork ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:19176:22^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8226054Z    ^[[32m✓^[[39m routes ^[[2m(14)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8230105Z      ^[[33m^[[2m✓^[[22m^[[39m redirects / to the dashboard inside the shell^[[33m 724^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8231802Z     at workLoopSync ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:19004:41^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8234018Z     at renderRootSync ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:18985:11^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8236053Z     at performWorkOnRoot ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:18094:35^[[90m)^[[39m {
+web	UNKNOWN STEP	2026-11-23T15:47:08.8237745Z   [stack]: ^[[36m[Getter/Setter]^[[39m,
+web	UNKNOWN STEP	2026-11-23T15:47:08.8238201Z   [message]: ^[[32m'kaboom'^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8238528Z }
+web	UNKNOWN STEP	2026-11-23T15:47:08.8238654Z 
+web	UNKNOWN STEP	2026-11-23T15:47:08.8239362Z The above error occurred in the <Boom> component.
+web	UNKNOWN STEP	2026-11-23T15:47:08.8239691Z 
+web	UNKNOWN STEP	2026-11-23T15:47:08.8240186Z React will try to recreate this component tree from scratch using the error boundary you provided, RenderErrorBoundary.
+web	UNKNOWN STEP	2026-11-23T15:47:08.8240718Z 
+web	UNKNOWN STEP	2026-11-23T15:47:08.8248764Z React Router caught the following error during render Error: kaboom
+web	UNKNOWN STEP	2026-11-23T15:47:08.8267068Z     at Boom ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39msrc/App.test.tsx:74:13^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8268893Z     at Object.react_stack_bottom_frame ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:28571:20^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8271209Z     at renderWithHooks ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:8030:22^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8274112Z     at updateFunctionComponent ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:10569:19^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8277965Z     at beginWork ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:12205:18^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8280112Z     at runWithFiberInDEV ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:1048:13^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8282851Z     at performUnitOfWork ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:19176:22^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8285192Z     at workLoopSync ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:19004:41^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8287334Z     at renderRootSync ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:18985:11^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8289456Z     at performWorkOnRoot ^[[90m(/home/runner/work/superorchestrator/superorchestrator/web/^[[39mnode_modules/^[[4m.pnpm^[[24m/react-dom@19.3.1_react@19.3.1/node_modules/^[[4mreact-dom^[[24m/cjs/react-dom-client.development.js:18094:35^[[90m)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:08.8358455Z 
+web	UNKNOWN STEP	2026-11-23T15:47:09.2318417Z  ^[[32m✓^[[39m src/features/auth/TokenPage.test.tsx ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[33m 507^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:09.2321386Z    ^[[33m^[[2m✓^[[22m^[[39m posts the token then redirects to the dashboard^[[33m 324^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:10.2588025Z  ^[[32m✓^[[39m src/features/timeline/run-panel/hooks.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[33m 321^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:10.3217751Z  ^[[32m✓^[[39m src/lib/time.test.ts ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[32m 15^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:11.0516007Z  ^[[32m✓^[[39m src/features/timeline/colors.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[32m 17^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:11.2219762Z  ^[[32m✓^[[39m src/test/fixtures/large.test.ts ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[32m 112^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:11.8512452Z  ^[[32m✓^[[39m src/features/timeline/run-panel/data.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[32m 14^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:12.0708020Z  ^[[32m✓^[[39m src/components/common/Duration.test.tsx ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[32m 58^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:12.5898930Z  ^[[32m✓^[[39m src/api/queries.test.tsx ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[33m 2584^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:12.5936096Z    ^[[32m✓^[[39m query hooks ^[[2m(5)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:47:12.5987787Z      ^[[33m^[[2m✓^[[22m^[[39m sign-in status stops polling once done^[[33m 2360^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:12.9645731Z  ^[[32m✓^[[39m src/features/accounts/schemas.test.ts ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[32m 19^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:13.0652274Z  ^[[32m✓^[[39m src/components/ui/csp.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 68^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:13.8129287Z  ^[[32m✓^[[39m src/components/common/HeadroomBar.test.tsx ^[[2m(^[[22m^[[2m11 tests^[[22m^[[2m)^[[22m^[[32m 161^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:14.0395440Z  ^[[32m✓^[[39m src/lib/theme.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[32m 22^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:14.5815502Z  ^[[32m✓^[[39m src/components/common/ConfirmDialog.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[33m 343^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:15.3027512Z  ^[[32m✓^[[39m src/components/common/RelativeTime.test.tsx ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[32m 48^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:15.7132784Z  ^[[32m✓^[[39m src/features/workflows/RunWorkflowDialog.test.tsx ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[33m 338^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:15.7142764Z    ^[[32m✓^[[39m RunWorkflowDialog ^[[2m(1)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:47:15.7144249Z      ^[[33m^[[2m✓^[[22m^[[39m toasts through the app query client when the run cannot start (501)^[[33m 331^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:16.1745221Z  ^[[32m✓^[[39m src/components/common/JsonView.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[32m 212^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:16.6885600Z  ^[[32m✓^[[39m src/components/common/ProbabilityBars.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[32m 187^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:16.8357328Z  ^[[32m✓^[[39m src/lib/form-errors.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 19^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:17.4882674Z  ^[[32m✓^[[39m src/components/common/CooldownBadge.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 57^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:17.7376325Z  ^[[32m✓^[[39m src/features/timeline/minimapBuckets.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 19^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:18.4065995Z  ^[[32m✓^[[39m src/components/common/ErrorAlert.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 163^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:19.1875684Z  ^[[32m✓^[[39m src/components/common/CopyButton.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 226^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:19.4157939Z  ^[[32m✓^[[39m src/components/common/CommandBlock.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 145^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:19.5096978Z  ^[[32m✓^[[39m src/lib/contrast.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[32m 15^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:20.5312172Z  ^[[32m✓^[[39m src/features/timeline/colors.sync.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 11^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:20.5324510Z  ^[[32m✓^[[39m src/features/agents/frontmatter.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 13^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:20.8635594Z  ^[[32m✓^[[39m src/features/dashboard/LiveRuns.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 173^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:21.7045354Z  ^[[32m✓^[[39m src/components/common/StateBadge.test.tsx ^[[2m(^[[22m^[[2m10 tests^[[22m^[[2m)^[[22m^[[32m 78^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:21.8888533Z  ^[[32m✓^[[39m src/components/common/TableSkeleton.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 217^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:22.0278186Z  ^[[32m✓^[[39m src/features/sessions/filters.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[32m 22^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:22.8870543Z  ^[[32m✓^[[39m src/components/common/EmptyState.test.tsx ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[32m 161^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:22.9369928Z  ^[[32m✓^[[39m src/components/common/HarnessBadge.test.tsx ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[32m 31^[[2mms^[[22m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:22.9435516Z 
+web	UNKNOWN STEP	2026-11-23T15:47:22.9442293Z ^[[2m Test Files ^[[22m ^[[1m^[[32m55 passed^[[39m^[[22m^[[90m (55)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:22.9446163Z ^[[2m      Tests ^[[22m ^[[1m^[[32m564 passed^[[39m^[[22m^[[90m (564)^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:22.9446753Z ^[[2m   Start at ^[[22m 15:46:38
+web	UNKNOWN STEP	2026-11-23T15:47:22.9450183Z ^[[2m   Duration ^[[22m 44.71s^[[2m (tests 49%, environment 28%, import 11%, setup 9%, transform 2%)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:47:22.9455302Z 
+web	UNKNOWN STEP	2026-11-23T15:47:22.9456450Z ^[[2mEnvironment ^[[22m ^[[33mjsdom was created 55 times^[[39m^[[2m · 34.82s total, 28% of tracked time^[[22m
+web	UNKNOWN STEP	2026-11-23T15:47:22.9457744Z ^[[2m            ^[[22m ^[[2mcreate it once per worker with ^[[22m^[[33mpool: 'vmThreads'^[[39m^[[2m (keeps per-file isolation) or ^[[22m^[[33misolate: false^[[39m^[[2m (shares it across files)^[[22m
+web	UNKNOWN STEP	2026-11-23T15:47:22.9458919Z ^[[2m            ^[[22m ^[[2mlearn more: https://vitest.dev/guide/improving-performance#test-environments^[[22m
+web	UNKNOWN STEP	2026-11-23T15:47:22.9459497Z 
+web	UNKNOWN STEP	2026-11-23T15:47:23.0281053Z ##[group]Run pnpm -C web build
+web	UNKNOWN STEP	2026-11-23T15:47:23.0281291Z ^[[36;1mpnpm -C web build^[[0m
+web	UNKNOWN STEP	2026-11-23T15:47:23.0314233Z shell: /usr/bin/bash -e {0}
+web	UNKNOWN STEP	2026-11-23T15:47:23.0314410Z env:
+web	UNKNOWN STEP	2026-11-23T15:47:23.0314559Z   CARGO_TERM_COLOR: always
+web	UNKNOWN STEP	2026-11-23T15:47:23.0314769Z   PNPM_HOME: /home/runner/setup-pnpm/node_modules/.bin
+web	UNKNOWN STEP	2026-11-23T15:47:23.0314991Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:47:23.4158307Z $ tsc -b && vite build
+web	UNKNOWN STEP	2026-11-23T15:47:30.2139481Z ^[[36mvite v8.3.8 ^[[32mbuilding client environment for production...^[[36m^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:30.2227417Z transforming...
+web	UNKNOWN STEP	2026-11-23T15:47:30.5842721Z ✓ 3026 modules transformed.
+web	UNKNOWN STEP	2026-11-23T15:47:30.6832735Z rendering chunks...
+web	UNKNOWN STEP	2026-11-23T15:47:30.8033323Z computing gzip size...
+web	UNKNOWN STEP	2026-11-23T15:47:30.8118186Z dist/index.html                                              0.98 kB │ gzip:   0.41 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8119454Z dist/assets/geist-cyrillic-ext-wght-normal-DjL33-gN.woff2    7.42 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8120054Z dist/assets/geist-vietnamese-wght-normal-6IgcOCM7.woff2      8.00 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8120563Z dist/assets/geist-cyrillic-wght-normal-BEAKL7Jp.woff2       15.08 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8121141Z dist/assets/geist-latin-ext-wght-normal-DC-KSUi6.woff2      16.51 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8121714Z dist/assets/geist-latin-wght-normal-BgDaEnEv.woff2          29.40 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8122444Z dist/assets/index-B-NaodF9.css                             130.17 kB │ gzip:  20.56 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8123326Z dist/assets/style-nonce-UiC5KU4u.js                          0.12 kB │ gzip:   0.13 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8124075Z dist/assets/chevron-right-soPW6EPW.js                        0.16 kB │ gzip:   0.15 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8124842Z dist/assets/plus-R57VanUP.js                                 0.18 kB │ gzip:   0.17 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8125558Z dist/assets/arrow-left-CtWgPmjo.js                           0.19 kB │ gzip:   0.18 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8126304Z dist/assets/rotate-cw-BMerO-50.js                            0.23 kB │ gzip:   0.20 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8127021Z dist/assets/StatusBadge-Cr457_m9.js                          0.28 kB │ gzip:   0.23 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8127755Z dist/assets/HarnessBadge-D20rQE7q.js                         0.29 kB │ gzip:   0.23 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8128493Z dist/assets/collapsible-BkqmAeph.js                          0.36 kB │ gzip:   0.20 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8129206Z dist/assets/trash-BXg4r7sa.js                                0.37 kB │ gzip:   0.24 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8129919Z dist/assets/RelativeTime-ewbV_8om.js                         0.63 kB │ gzip:   0.39 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8130638Z dist/assets/Duration-DctRMXmq.js                             0.66 kB │ gzip:   0.41 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8131357Z dist/assets/NotAvailable-BXpRYRUh.js                         0.70 kB │ gzip:   0.45 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8132109Z dist/assets/rolldown-runtime-XKyaHtl9.js                     0.72 kB │ gzip:   0.42 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8132848Z dist/assets/JsonView-CfL8unZp.js                             0.75 kB │ gzip:   0.46 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8133739Z dist/assets/TableSkeleton-Cy3Ou2uY.js                        0.76 kB │ gzip:   0.40 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8134462Z dist/assets/textarea-AQ8y8zug.js                             0.79 kB │ gzip:   0.43 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8135197Z dist/assets/ConfirmDialog-D_eZW4H3.js                        1.06 kB │ gzip:   0.58 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8135922Z dist/assets/StateBadge-AHprYMom.js                           1.18 kB │ gzip:   0.58 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8136636Z dist/assets/toggle-Bg_SFzSv.js                               1.44 kB │ gzip:   0.68 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8137347Z dist/assets/complexity-Bczx_qJb.js                           1.49 kB │ gzip:   0.81 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8138087Z dist/assets/CommandBlock-Xumb-pSj.js                         1.50 kB │ gzip:   0.84 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8138779Z dist/assets/switch-j4671UlS.js                               1.64 kB │ gzip:   0.67 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8139912Z dist/assets/WorkflowStateBadge-BoIwdxSY.js                   1.92 kB │ gzip:   1.02 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8140660Z dist/assets/toggle-group-BaMamf4U.js                         2.10 kB │ gzip:   0.74 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8141387Z dist/assets/AgentsPage-BgFzedpT.js                           2.22 kB │ gzip:   0.97 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8142159Z dist/assets/dialog-BbQ0rPbJ.js                               2.35 kB │ gzip:   0.93 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8142864Z dist/assets/ScrollTable-BOXulj6r.js                          2.65 kB │ gzip:   0.95 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8143724Z dist/assets/tabs-XKJyheVN.js                                 2.75 kB │ gzip:   0.96 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8144429Z dist/assets/SignInState-D4kLiiyX.js                          2.83 kB │ gzip:   1.45 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8145176Z dist/assets/alert-dialog-C6vQVc8o.js                         2.86 kB │ gzip:   0.97 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8146123Z dist/assets/WorkflowRunPage-D2HtTTX7.js                      2.99 kB │ gzip:   1.21 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8146866Z dist/assets/WorkflowsPage-CgOPncTa.js                        4.29 kB │ gzip:   1.58 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8147587Z dist/assets/select-DOJ3pPBl.js                               4.37 kB │ gzip:   1.56 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8148301Z dist/assets/SessionsPage-C3upz0qJ.js                         5.34 kB │ gzip:   2.15 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8149033Z dist/assets/AgentEditor-B1WjgsVz.js                          7.33 kB │ gzip:   2.94 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8149788Z dist/assets/CommandPaletteDialog-bWQSMrFD.js                18.13 kB │ gzip:   6.55 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8150539Z dist/assets/SettingsPage-CyRMTCzv.js                        24.04 kB │ gzip:   7.69 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8151263Z dist/assets/RunPanel-7nBDDQdR.js                            24.38 kB │ gzip:   7.74 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8151978Z dist/assets/AccountsPage-CEHK9CsD.js                        25.76 kB │ gzip:   7.89 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8152728Z dist/assets/RoutingPage-D7kYuX3r.js                         33.10 kB │ gzip:   9.33 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8153427Z dist/assets/query-DxRLvwHw.js                               36.38 kB │ gzip:  10.59 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8153839Z dist/assets/queries-C8wnKGvy.js                             47.04 kB │ gzip:  17.98 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8154250Z dist/assets/index-C5ylYXaS.js                               79.35 kB │ gzip:  23.13 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8154667Z dist/assets/TimelinePage-DY29bEIt.js                        82.92 kB │ gzip:  26.90 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8155090Z dist/assets/router-CnepvTIv.js                              95.90 kB │ gzip:  31.32 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8155503Z dist/assets/zod-setup-By4CY8e_.js                          131.12 kB │ gzip:  39.63 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8155913Z dist/assets/radix-DrTFI2ly.js                              167.03 kB │ gzip:  51.50 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8156319Z dist/assets/react-C1iE8mnY.js                              218.75 kB │ gzip:  68.27 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8156745Z dist/assets/DashboardPage-PiovkvY-.js                      444.27 kB │ gzip: 126.19 kB
+web	UNKNOWN STEP	2026-11-23T15:47:30.8156960Z 
+web	UNKNOWN STEP	2026-11-23T15:47:30.8199290Z ^[[32m✓ built in 605ms^[[39m
+web	UNKNOWN STEP	2026-11-23T15:47:30.8927084Z ##[group]Run pnpm -C web size
+web	UNKNOWN STEP	2026-11-23T15:47:30.8927317Z ^[[36;1mpnpm -C web size^[[0m
+web	UNKNOWN STEP	2026-11-23T15:47:30.8959499Z shell: /usr/bin/bash -e {0}
+web	UNKNOWN STEP	2026-11-23T15:47:30.8959670Z env:
+web	UNKNOWN STEP	2026-11-23T15:47:30.8959813Z   CARGO_TERM_COLOR: always
+web	UNKNOWN STEP	2026-11-23T15:47:30.8960130Z   PNPM_HOME: /home/runner/setup-pnpm/node_modules/.bin
+web	UNKNOWN STEP	2026-11-23T15:47:30.8960369Z ##[endgroup]
+web	UNKNOWN STEP	2026-11-23T15:47:31.2515864Z $ node scripts/size.mjs
+web	UNKNOWN STEP	2026-11-23T15:47:31.3151143Z ok   entry chunk: 22.5 kB gzip (budget 70)
+web	UNKNOWN STEP	2026-11-23T15:47:31.3152122Z ok   initial JS total: 196.8 kB gzip (budget 200)
+web	UNKNOWN STEP	2026-11-23T15:47:31.3152657Z FAIL largest chunk (DashboardPage-PiovkvY-.js): 122.2 kB gzip (budget 120)
+web	UNKNOWN STEP	2026-11-23T15:47:31.3330381Z [ELIFECYCLE] Command failed with exit code 1.
+web	UNKNOWN STEP	2026-11-23T15:47:31.3618631Z ##[error]Process completed with exit code 1.
+web	UNKNOWN STEP	2026-11-23T15:47:31.3699429Z Post job cleanup.
+web	UNKNOWN STEP	2026-11-23T15:47:31.4882365Z Pruning is unnecessary.
+web	UNKNOWN STEP	2026-11-23T15:47:31.5095021Z Post job cleanup.
+web	UNKNOWN STEP	2026-11-23T15:47:31.5870408Z [command]/usr/bin/git version
+web	UNKNOWN STEP	2026-11-23T15:47:31.5917224Z git version 2.56.1
+web	UNKNOWN STEP	2026-11-23T15:47:31.5947991Z Temporarily overriding HOME='/home/runner/work/_temp/71e3f063-5db6-45a2-877d-cd48e610aff1' before making global git config changes
+web	UNKNOWN STEP	2026-11-23T15:47:31.5948921Z Adding repository directory to the temporary git global config as a safe directory
+web	UNKNOWN STEP	2026-11-23T15:47:31.5952703Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/superorchestrator/superorchestrator
+web	UNKNOWN STEP	2026-11-23T15:47:31.5998507Z Removing SSH command configuration
+web	UNKNOWN STEP	2026-11-23T15:47:31.6005366Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+web	UNKNOWN STEP	2026-11-23T15:47:31.6051509Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+web	UNKNOWN STEP	2026-11-23T15:47:31.6362059Z Removing HTTP extra header
+web	UNKNOWN STEP	2026-11-23T15:47:31.6367459Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+web	UNKNOWN STEP	2026-11-23T15:47:31.6414443Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+web	UNKNOWN STEP	2026-11-23T15:47:31.6716979Z Removing includeIf entries pointing to credentials config files
+web	UNKNOWN STEP	2026-11-23T15:47:31.6723950Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+web	UNKNOWN STEP	2026-11-23T15:47:31.6754320Z includeif.gitdir:/home/runner/work/superorchestrator/superorchestrator/.git.path
+web	UNKNOWN STEP	2026-11-23T15:47:31.6755371Z includeif.gitdir:/home/runner/work/superorchestrator/superorchestrator/.git/worktrees/*.path
+web	UNKNOWN STEP	2026-11-23T15:47:31.6756270Z includeif.gitdir:/github/workspace/.git.path
+web	UNKNOWN STEP	2026-11-23T15:47:31.6757011Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+web	UNKNOWN STEP	2026-11-23T15:47:31.6763131Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/superorchestrator/superorchestrator/.git.path
+web	UNKNOWN STEP	2026-11-23T15:47:31.6790194Z /home/runner/work/_temp/git-credentials-19292d74-fb07-4c25-99e0-a1c941df2bc1.config
+web	UNKNOWN STEP	2026-11-23T15:47:31.6799871Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/superorchestrator/superorchestrator/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-19292d74\-fb07\-4c25\-99e0\-a1c941df2bc1\.config
+web	UNKNOWN STEP	2026-11-23T15:47:31.6839258Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/superorchestrator/superorchestrator/.git/worktrees/*.path
+web	UNKNOWN STEP	2026-11-23T15:47:31.6874483Z /home/runner/work/_temp/git-credentials-19292d74-fb07-4c25-99e0-a1c941df2bc1.config
+web	UNKNOWN STEP	2026-11-23T15:47:31.6884452Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/superorchestrator/superorchestrator/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-19292d74\-fb07\-4c25\-99e0\-a1c941df2bc1\.config
+web	UNKNOWN STEP	2026-11-23T15:47:31.6921154Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+web	UNKNOWN STEP	2026-11-23T15:47:31.6949534Z /github/runner_temp/git-credentials-19292d74-fb07-4c25-99e0-a1c941df2bc1.config
+web	UNKNOWN STEP	2026-11-23T15:47:31.6956321Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-19292d74\-fb07\-4c25\-99e0\-a1c941df2bc1\.config
+web	UNKNOWN STEP	2026-11-23T15:47:31.6994180Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+web	UNKNOWN STEP	2026-11-23T15:47:31.7021203Z /github/runner_temp/git-credentials-19292d74-fb07-4c25-99e0-a1c941df2bc1.config
+web	UNKNOWN STEP	2026-11-23T15:47:31.7026557Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-19292d74\-fb07\-4c25\-99e0\-a1c941df2bc1\.config
+web	UNKNOWN STEP	2026-11-23T15:47:31.7064347Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+web	UNKNOWN STEP	2026-11-23T15:47:31.7335493Z Removing credentials config '/home/runner/work/_temp/git-credentials-19292d74-fb07-4c25-99e0-a1c941df2bc1.config'
+web	UNKNOWN STEP	2026-11-23T15:47:31.7499559Z Cleaning up orphan processes

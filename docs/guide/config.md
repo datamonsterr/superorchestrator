@@ -219,6 +219,28 @@ Used when a spawn and its agent name no harness, model or effort.
 | `model` | unset | Model id |
 | `effort` | unset | Effort level |
 
+### `[review]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `check_attempts` | `2` | How many times failed checks are sent back to the run before it is marked blocked; `0` disables retries |
+| `ci_wait_secs` | `1800` | Maximum seconds `ci` waits while checks are pending or not yet registered |
+| `summary_cap` | `1500` | Character cap for rendered CI failure summaries |
+
+### `[review.clairic]`
+
+Settings for the fail-open Cloudflare Workers AI ("Clairic") client that extracts CI failure fields from a log tail when rules do not match. Credentials come from `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the environment, or from `key_file`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | Enable the Clairic fallback extractor |
+| `key_file` | `"~/.config/superorchestrator/cloudflare.env"` | Dotenv file holding `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` |
+| `endpoint` | `"https://api.cloudflare.com/client/v4"` | Cloudflare API base URL (`https`, or `http` to a loopback host) |
+| `model` | `"clairic-flash"` | Workers AI model name under `@cf/cloudflare/` |
+| `timeout_ms` | `8000` | Request timeout in milliseconds (at least 1) |
+| `min_confidence` | `0.7` | Minimum confidence (`0.0` to `1.0`) to keep an extracted answer |
+| `max_log_bytes` | `24000` | Maximum trailing bytes of the CI log sent in `state` |
+
 ### Removed: choices table
 
 The old top-level choices table, and a `choices = [...]` list on a level, are no longer read. The config fails to load with this message: `[[choices]] is no longer read: list models on each [[router.levels]] entry as harness/model/effort, e.g. models = ["codex/gpt-6.1-sol/high"] (docs/guide/routing.md)`. Move each entry to a model ref on the level, as described in [routing](routing.md#migrating-from-the-choices-table).

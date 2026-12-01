@@ -143,8 +143,13 @@ ALTER TABLE workflow_runs ADD COLUMN owner_run_id TEXT;
 -- bumping it, and only PRAGMA user_version tracks the schema.
 ";
 
+const V10: &str = "
+-- Per-run check attempt limit override; NULL uses config.review.check_attempts.
+ALTER TABLE run_meta ADD COLUMN check_attempts INTEGER;
+";
+
 /// Ordered migrations; entry `i` brings the database to version `i + 1`.
-const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9];
+const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10];
 
 /// Latest schema version known to this build.
 pub fn latest_version() -> i64 {

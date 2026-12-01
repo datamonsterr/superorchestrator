@@ -1,0 +1,11 @@
+web-test	UNKNOWN STEP	2026-12-01T10:03:00.0000000Z ##[group]Run pnpm -C web test
+web-test	UNKNOWN STEP	2026-12-01T10:03:00.1000000Z $ vitest run
+web-test	UNKNOWN STEP	2026-12-01T10:03:01.0000000Z  [32m✓[39m src/api/stream.test.tsx [2m(42 tests)[22m 166ms
+web-test	UNKNOWN STEP	2026-12-01T10:03:01.5000000Z  [32m✓[39m src/features/timeline/derive.test.ts [2m(25 tests)[22m 268ms
+web-test	UNKNOWN STEP	2026-12-01T10:03:02.0000000Z  [31m❯[39m src/features/routing/RoutingPage.test.tsx [2m(19 tests | [31m1 failed[39m[2m)[22m 501ms
+web-test	UNKNOWN STEP	2026-12-01T10:03:02.1000000Z    [31m×[39m Levels tab > adds a model through the dialog 120ms
+web-test	UNKNOWN STEP	2026-12-01T10:03:02.2000000Z      [31m→[39m AssertionError: expected 'gpt-4' to be 'gpt-5'
+web-test	UNKNOWN STEP	2026-12-01T10:03:02.3000000Z [31mFAIL[39m  src/features/routing/RoutingPage.test.tsx > Levels tab > adds a model through the dialog
+web-test	UNKNOWN STEP	2026-12-01T10:03:02.4000000Z [31mAssertionError: expected 'gpt-4' to be 'gpt-5'[39m
+web-test	UNKNOWN STEP	2026-12-01T10:03:02.5000000Z  [90m❯[39m src/features/routing/RoutingPage.test.tsx:88:23
+web-test	UNKNOWN STEP	2026-12-01T10:03:02.6000000Z ##[error]Process completed with exit code 1.

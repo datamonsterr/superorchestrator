@@ -372,6 +372,9 @@ pub struct SpawnParams {
     /// `"ci"`, `"pr_threads"` or `"cmd:<shell command>"`. Only depth-0 callers may use `cmd:`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<String>,
+    /// Max check retries before marking blocked; defaults to `review.check_attempts`.
+    #[serde(default)]
+    pub check_attempts: Option<u32>,
     /// Block until the run finishes.
     #[serde(default, skip_serializing_if = "is_false")]
     pub wait: bool,
