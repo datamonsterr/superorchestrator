@@ -1261,7 +1261,7 @@ esac"#,
         .find(|m| m.kind == MessageKind::Result)
         .unwrap();
     assert!(
-        report.body.contains("Blocked after 2 attempt(s):"),
+        report.body.contains("Blocked after 2 attempt(s)."),
         "{}",
         report.body
     );
@@ -1322,7 +1322,7 @@ esac"#,
         .find(|m| m.kind == MessageKind::Result)
         .unwrap();
     assert!(
-        report.body.contains("Blocked after 0 attempt(s):"),
+        report.body.contains("Blocked after 0 attempt(s)."),
         "{}",
         report.body
     );

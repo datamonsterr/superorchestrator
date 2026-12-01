@@ -763,16 +763,15 @@ impl RunManager {
         self.inner.finished.send_modify(|n| *n += 1);
         // A pending review holds no slot: let the queue use it.
         self.request_drain();
-        let body = match &reason {
-            None => format!("Run {run_id} is ready for review."),
-            Some(r) => {
-                let mut b = format!("Run {run_id} is ready for review, but checks failed:\n");
-                for f in failed {
-                    b.push_str(&format!("- {}: {}\n", f.name, f.detail));
-                }
-                b.push_str(&format!("Blocked after {attempts} attempt(s): {r}\n"));
-                b
+        let body = if reason.is_some() {
+            let mut b = format!("Run {run_id} is ready for review, but checks failed:\n");
+            for f in failed {
+                b.push_str(&format!("- {}: {}\n", f.name, f.detail));
             }
+            b.push_str(&format!("Blocked after {attempts} attempt(s).\n"));
+            b
+        } else {
+            format!("Run {run_id} is ready for review.")
         };
         let _ = self
             .store_message(

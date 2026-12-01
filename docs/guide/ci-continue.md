@@ -10,7 +10,7 @@ Rules-based extraction condenses failed GitHub Actions job logs into a short, bo
    - If the rules are not confident (`first_error` missing), the gate strips timestamps and ANSI codes (`clean_log`) and calls the fail-open Clairic client (`[review.clairic]`), merging any confident fields back into the summary.
    - If no structured error is found, it falls back to `ci_summary::tail_summary`. Non-Actions checks fall back to `name (state) link`. The combined detail is capped at `review.summary_cap` (default `1500` chars).
    - For `pr_threads`, `THREADS_QUERY_DETAILED` and `threads_summary` format up to 5 unresolved threads as `path:line @author: first line`.
-3. **Continue loop or blocked**: While `failures < attempts` (per-spawn `check_attempts`, else `review.check_attempts`, default `2`), the gate sends the same run a continue message with the `- {check}: {detail}` lines. Once `attempts` retries are exhausted (or `attempts = 0`), the run enters `pending_review` with `blocked: {"status": "blocked", "blockers": [reason]}` in the `state_changed` event and a `Blocked after {attempts} attempt(s): {reason}` line in the parent's `result` message.
+3. **Continue loop or blocked**: While `failures < attempts` (per-spawn `check_attempts`, else `review.check_attempts`, default `2`), the gate sends the same run a continue message with the `- {check}: {detail}` lines. Once `attempts` retries are exhausted (or `attempts = 0`), the run enters `pending_review` with `blocked: {"status": "blocked", "blockers": [reason]}` in the `state_changed` event and a `Blocked after {attempts} attempt(s).` line in the parent's `result` message.
 
 ## Token size
 
