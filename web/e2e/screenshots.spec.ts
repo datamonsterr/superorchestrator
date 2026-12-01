@@ -4,6 +4,39 @@ import { resolve } from 'node:path'
 
 const enabled = !!process.env.SCREENSHOTS
 const output = (name: string) => resolve(process.cwd(), '..', 'docs', 'img', name)
+// The latest mock event is at 12:12 UTC on 2026-01-01. Keep screenshots 20 minutes later.
+const screenshotTime = new Date('2026-01-01T12:32:00.000Z')
+
+async function preparePage(page: import('@playwright/test').Page, theme: 'light' | 'dark') {
+  await page.clock.setFixedTime(screenshotTime)
+  await page.addInitScript((storedTheme) => {
+    localStorage.setItem('so-theme', storedTheme)
+
+    // Mock mode has no SSE endpoint. Report a healthy connection so the UI shows
+    // the same connected state it would show against a live supervisor.
+    class HealthyMockEventSource {
+      readyState = 0
+      onopen: ((event: Event) => void) | null = null
+      onerror: ((event: Event) => void) | null = null
+      private openTimer = window.setTimeout(() => {
+        this.readyState = 1
+        this.onopen?.(new Event('open'))
+      }, 0)
+
+      addEventListener(type: string, listener: EventListenerOrEventListenerObject) {
+        void type
+        void listener
+      }
+
+      close() {
+        window.clearTimeout(this.openTimer)
+        this.readyState = 2
+      }
+    }
+
+    globalThis.EventSource = HealthyMockEventSource as unknown as typeof EventSource
+  }, theme)
+}
 
 async function meanLuminance(page: import('@playwright/test').Page, dataUrl: string) {
   return page.evaluate(async (src) => {
@@ -30,19 +63,23 @@ test('captures current light and dark web screenshots', async ({ browser }) => {
   const viewport = { width: 1440, height: 900 }
   const lightContext = await browser.newContext({ viewport, colorScheme: 'light' })
   const lightPage = await lightContext.newPage()
-  await lightPage.addInitScript(() => localStorage.setItem('so-theme', 'light'))
+  await preparePage(lightPage, 'light')
   await lightPage.goto('/dashboard')
   await expect(lightPage.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
   await expect(lightPage.getByRole('row', { name: /codex-acc1/ }).first()).toBeVisible()
+  await expect(lightPage.locator('[data-slot="app-header"]')).not.toContainText('reconnecting')
+  await expect(lightPage.getByText(/\d{3}d/)).toHaveCount(0)
   const lightImage = await lightPage.screenshot({ path: output('web-dashboard.png') })
   const lightLuminance = await meanLuminance(lightPage, `data:image/png;base64,${lightImage.toString('base64')}`)
 
   const darkContext = await browser.newContext({ viewport, colorScheme: 'dark' })
   const darkPage = await darkContext.newPage()
-  await darkPage.addInitScript(() => localStorage.setItem('so-theme', 'dark'))
+  await preparePage(darkPage, 'dark')
   await darkPage.goto('/dashboard')
   await expect(darkPage.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
   await expect(darkPage.getByRole('row', { name: /codex-acc1/ }).first()).toBeVisible()
+  await expect(darkPage.locator('[data-slot="app-header"]')).not.toContainText('reconnecting')
+  await expect(darkPage.getByText(/\d{3}d/)).toHaveCount(0)
   const darkImage = await darkPage.screenshot({ path: output('web-dashboard-dark.png') })
   const darkLuminance = await meanLuminance(darkPage, `data:image/png;base64,${darkImage.toString('base64')}`)
 
@@ -59,6 +96,7 @@ test('captures current light and dark web screenshots', async ({ browser }) => {
   await lightPage.goto('/routing')
   const insights = lightPage.getByRole('region', { name: 'Insights', exact: true })
   await expect(insights.getByText('Refactor the session store to stream events')).toBeVisible()
+  await insights.scrollIntoViewIfNeeded()
   await lightPage.screenshot({ path: output('web-insights.png') })
   await lightContext.close()
   await darkContext.close()
