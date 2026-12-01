@@ -6,7 +6,7 @@ use std::{env, fs, io};
 
 const PLACEHOLDER: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-<title>Superorchestrator</title></head><body><h1>Superorchestrator</h1>\
+<title>SO</title></head><body><h1>SO</h1>\
 <p>The web UI is not built. Run <code>pnpm install &amp;&amp; pnpm build</code> in \
 <code>web/</code> and rebuild.</p></body></html>";
 

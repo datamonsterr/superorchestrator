@@ -223,7 +223,7 @@ pub struct Clef {
 impl Default for Clef {
     fn default() -> Self {
         Self {
-            key_file: "~/.config/superorchestrator/cloudflare.env".into(),
+            key_file: "~/.config/so/cloudflare.env".into(),
             endpoint: "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}".into(),
             model: ClefModel::default(),
             escalate_model: Some(ClefModel::Clef.as_str().into()),
@@ -873,7 +873,7 @@ impl Default for Report {
     fn default() -> Self {
         Self {
             extract: ReportExtract::Clairic,
-            key_file: "~/.config/superorchestrator/cloudflare.env".to_string(),
+            key_file: "~/.config/so/cloudflare.env".to_string(),
             model: "@cf/cloudflare/clairic".to_string(),
             timeout: HumanDuration::from_secs(15),
             min_confidence: 0.6,
@@ -922,7 +922,7 @@ impl Default for Clairic {
     fn default() -> Self {
         Self {
             enabled: true,
-            key_file: "~/.config/superorchestrator/cloudflare.env".into(),
+            key_file: "~/.config/so/cloudflare.env".into(),
             endpoint: "https://api.cloudflare.com/client/v4".into(),
             model: "clairic-flash".into(),
             timeout_ms: 8000,
@@ -2210,10 +2210,7 @@ mod tests {
     fn report_config_defaults_and_set_get() {
         let mut c = Config::default();
         assert_eq!(c.report.extract, ReportExtract::Clairic);
-        assert_eq!(
-            c.report.key_file,
-            "~/.config/superorchestrator/cloudflare.env"
-        );
+        assert_eq!(c.report.key_file, "~/.config/so/cloudflare.env");
         assert_eq!(c.report.model, "@cf/cloudflare/clairic");
         assert_eq!(c.report.timeout.to_string(), "15s");
         assert!((c.report.min_confidence - 0.6).abs() < f64::EPSILON);
@@ -2236,10 +2233,7 @@ mod tests {
             ("router.clef.escalate_model", "clef"),
             ("router.clef.timeout", "10s"),
             ("router.clef.on_unreachable", "error"),
-            (
-                "router.clef.key_file",
-                "~/.config/superorchestrator/cloudflare.env",
-            ),
+            ("router.clef.key_file", "~/.config/so/cloudflare.env"),
             (
                 "router.clef.endpoint",
                 "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}",
@@ -2370,10 +2364,7 @@ mod tests {
         assert_eq!(c.review.ci_wait_secs, 1800);
         assert_eq!(c.review.summary_cap, 1500);
         assert!(c.review.clairic.enabled);
-        assert_eq!(
-            c.review.clairic.key_file,
-            "~/.config/superorchestrator/cloudflare.env"
-        );
+        assert_eq!(c.review.clairic.key_file, "~/.config/so/cloudflare.env");
         assert_eq!(
             c.review.clairic.endpoint,
             "https://api.cloudflare.com/client/v4"

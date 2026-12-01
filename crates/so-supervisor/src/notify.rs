@@ -200,13 +200,19 @@ impl Sink for DesktopSink {
     }
 }
 
+fn resolve_discord_webhook(var_name: &str, env: so_core::env::EnvFn<'_>) -> Option<String> {
+    if let Some(suffix) = var_name.strip_prefix("SO_") {
+        so_core::env::var_trimmed_with_name(env, suffix).map(|(_, v)| v)
+    } else {
+        env(var_name).filter(|u| !u.trim().is_empty())
+    }
+}
+
 /// The sinks `cfg` asks for: Discord when the named variable holds a URL, and the desktop
 /// when enabled.
 pub fn sinks_from_config(cfg: &NotifyConfig, client: &reqwest::Client) -> Vec<Arc<dyn Sink>> {
     let mut sinks: Vec<Arc<dyn Sink>> = Vec::new();
-    if let Some(url) = std::env::var(&cfg.discord_webhook_env)
-        .ok()
-        .filter(|u| !u.trim().is_empty())
+    if let Some(url) = resolve_discord_webhook(&cfg.discord_webhook_env, &so_core::env::process_env)
     {
         sinks.push(Arc::new(DiscordSink::new(url, client.clone())));
     }
@@ -293,5 +299,55 @@ pub(crate) mod tests {
         assert!(program == "notify-send" || program == "osascript");
         assert!(args.iter().any(|a| a == "t; rm -rf /"));
         assert!(args.iter().all(|a| a != "sh" && a != "-c"));
+    }
+
+    #[test]
+    fn discord_webhook_falls_back_to_legacy_prefix() {
+        let env = |pairs: &[(&str, &str)]| {
+            let map: std::collections::HashMap<String, String> = pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect();
+            move |k: &str| map.get(k).cloned()
+        };
+
+        // Primary SO_ variable wins over legacy SUPERORCHESTRATOR_ variable.
+        let both = env(&[
+            ("SO_DISCORD_WEBHOOK", "https://new.example/hook"),
+            (
+                "SUPERORCHESTRATOR_DISCORD_WEBHOOK",
+                "https://old.example/hook",
+            ),
+        ]);
+        assert_eq!(
+            resolve_discord_webhook("SO_DISCORD_WEBHOOK", &both).as_deref(),
+            Some("https://new.example/hook")
+        );
+
+        // Falls back to SUPERORCHESTRATOR_<rest> when SO_<rest> is unset or empty.
+        let unset = env(&[(
+            "SUPERORCHESTRATOR_DISCORD_WEBHOOK",
+            "https://old.example/hook",
+        )]);
+        assert_eq!(
+            resolve_discord_webhook("SO_DISCORD_WEBHOOK", &unset).as_deref(),
+            Some("https://old.example/hook")
+        );
+
+        let empty = env(&[
+            ("SO_DISCORD_WEBHOOK", "   "),
+            (
+                "SUPERORCHESTRATOR_DISCORD_WEBHOOK",
+                "https://old.example/hook",
+            ),
+        ]);
+        assert_eq!(
+            resolve_discord_webhook("SO_DISCORD_WEBHOOK", &empty).as_deref(),
+            Some("https://old.example/hook")
+        );
+
+        // Non-SO_ configured names do not fall back.
+        let custom = env(&[("SUPERORCHESTRATOR_CUSTOM_HOOK", "https://old.example/hook")]);
+        assert_eq!(resolve_discord_webhook("CUSTOM_HOOK", &custom), None);
     }
 }
