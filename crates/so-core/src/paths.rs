@@ -198,8 +198,8 @@ pub fn socket_path_with(env: EnvFn<'_>, platform: Platform) -> Result<PathBuf> {
 }
 
 /// Client-side socket path: honours `SO_SOCKET` > `SUPERORCHESTRATOR_SOCKET`, otherwise
-/// returns `so.sock` if it exists or `superorchestrator.sock` does not, falling back to
-/// `superorchestrator.sock` when only the legacy socket exists.
+/// returns `so.sock` if it exists, falling back to `superorchestrator.sock` only when a
+/// legacy supervisor is actively listening on it.
 pub fn client_socket_path_with(env: EnvFn<'_>, platform: Platform) -> Result<PathBuf> {
     if let Some(p) = env_var(env, "SOCKET") {
         return expand_tilde_with(env, &p);
@@ -209,7 +209,7 @@ pub fn client_socket_path_with(env: EnvFn<'_>, platform: Platform) -> Result<Pat
         return Ok(new_sock);
     }
     let legacy_sock = socket_path_for_filename(env, platform, "superorchestrator.sock")?;
-    if legacy_sock.exists() {
+    if std::os::unix::net::UnixStream::connect(&legacy_sock).is_ok() {
         return Ok(legacy_sock);
     }
     Ok(new_sock)
@@ -740,6 +740,45 @@ mod tests {
         assert_eq!(
             client_socket_path_with(&env_rt, Platform::Linux).unwrap(),
             new_sock
+        );
+    }
+
+    #[test]
+    fn client_socket_ignores_stale_legacy_socket() {
+        let tmp = tempfile::Builder::new()
+            .prefix("so-stale-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let rt = tmp.path().join("rt");
+        std::fs::create_dir_all(&rt).unwrap();
+        let rt_s = rt.to_string_lossy().into_owned();
+        let env_rt = env_of(&[("XDG_RUNTIME_DIR", &rt_s), ("HOME", "/h")]);
+
+        let new_sock = rt.join("so.sock");
+        let legacy_sock = rt.join("superorchestrator.sock");
+
+        // Stale legacy socket (bound then dropped) with no so.sock -> new_sock
+        let listener = std::os::unix::net::UnixListener::bind(&legacy_sock).unwrap();
+        drop(listener);
+        assert_eq!(
+            client_socket_path_with(&env_rt, Platform::Linux).unwrap(),
+            new_sock
+        );
+
+        // Plain file at legacy path with no so.sock -> new_sock
+        std::fs::remove_file(&legacy_sock).unwrap();
+        std::fs::write(&legacy_sock, b"").unwrap();
+        assert_eq!(
+            client_socket_path_with(&env_rt, Platform::Linux).unwrap(),
+            new_sock
+        );
+
+        // Live legacy listener with no so.sock -> legacy_sock
+        std::fs::remove_file(&legacy_sock).unwrap();
+        let _live = std::os::unix::net::UnixListener::bind(&legacy_sock).unwrap();
+        assert_eq!(
+            client_socket_path_with(&env_rt, Platform::Linux).unwrap(),
+            legacy_sock
         );
     }
 }
