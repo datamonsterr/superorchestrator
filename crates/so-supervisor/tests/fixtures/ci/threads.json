@@ -1,0 +1,120 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "reviewDecision": "CHANGES_REQUESTED",
+        "reviewThreads": {
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": [
+            {
+              "isResolved": true,
+              "path": "crates/so-supervisor/src/runs/mod.rs",
+              "line": 12,
+              "comments": {
+                "nodes": [
+                  {
+                    "author": { "login": "alice" },
+                    "body": "Already fixed in the previous commit."
+                  }
+                ]
+              }
+            },
+            {
+              "isResolved": false,
+              "path": "crates/so-supervisor/src/runs/review.rs",
+              "line": 274,
+              "comments": {
+                "nodes": [
+                  {
+                    "author": { "login": "bob" },
+                    "body": "Handle missing line numbers gracefully.\nOtherwise file-level comments will panic or print 0."
+                  }
+                ]
+              }
+            },
+            {
+              "isResolved": false,
+              "path": "crates/so-supervisor/src/runs/ci_summary.rs",
+              "line": 88,
+              "comments": {
+                "nodes": [
+                  {
+                    "author": { "login": "alice" },
+                    "body": "This ANSI stripper should also handle CSI sequences ending in K or G, not just m, and avoid slicing mid-UTF-8 character when truncating to the cap."
+                  }
+                ]
+              }
+            },
+            {
+              "isResolved": false,
+              "path": "crates/so-core/src/config.rs",
+              "line": 45,
+              "comments": {
+                "nodes": [
+                  {
+                    "author": { "login": "carol" },
+                    "body": "Default timeout_ms should be 8000 per SPEC."
+                  }
+                ]
+              }
+            },
+            {
+              "isResolved": false,
+              "path": "web/src/features/timeline/derive.ts",
+              "line": null,
+              "comments": {
+                "nodes": [
+                  {
+                    "author": null,
+                    "body": "Please add a unit test for empty events."
+                  }
+                ]
+              }
+            },
+            {
+              "isResolved": false,
+              "path": "crates/so-supervisor/src/runs/pump.rs",
+              "line": 120,
+              "comments": {
+                "nodes": [
+                  {
+                    "author": { "login": "bob" },
+                    "body": "Increment failure counter before returning Retry."
+                  }
+                ]
+              }
+            },
+            {
+              "isResolved": false,
+              "path": "docs/guide/ci-continue.md",
+              "line": 10,
+              "comments": {
+                "nodes": [
+                  {
+                    "author": { "login": "alice" },
+                    "body": "Update the token table after adding new fixtures."
+                  }
+                ]
+              }
+            },
+            {
+              "isResolved": false,
+              "path": "SPEC.md",
+              "line": 310,
+              "comments": {
+                "nodes": [
+                  {
+                    "author": { "login": "carol" },
+                    "body": "Document the blocked field on state_changed."
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

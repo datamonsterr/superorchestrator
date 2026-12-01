@@ -1,0 +1,27 @@
+test	Run cargo test --workspace	2026-12-01T10:01:00.0000000Z ##[group]Run cargo test --workspace
+test	Run cargo test --workspace	2026-12-01T10:01:01.0000000Z    Compiling so-supervisor v0.1.0 (/home/runner/work/superorchestrator/superorchestrator/crates/so-supervisor)
+test	Run cargo test --workspace	2026-12-01T10:01:02.0000000Z     Finished `test` profile [unoptimized + debuginfo] target(s) in 4.21s
+test	Run cargo test --workspace	2026-12-01T10:01:03.0000000Z      Running unittests src/lib.rs (target/debug/deps/so_supervisor-abc123)
+test	Run cargo test --workspace	2026-12-01T10:01:03.1000000Z running 144 tests
+test	Run cargo test --workspace	2026-12-01T10:01:03.2000000Z test runs::queue::tests::enqueues_ok ... [32mok[0m
+test	Run cargo test --workspace	2026-12-01T10:01:03.3000000Z test runs::lifecycle::tests::finishes_cleanly ... [32mok[0m
+test	Run cargo test --workspace	2026-12-01T10:01:03.4000000Z test runs::review::tests::gate_retries_twice ... [31mFAILED[0m
+test	Run cargo test --workspace	2026-12-01T10:01:03.5000000Z test runs::review::tests::gate_blocks_after_limit ... [31mFAILED[0m
+test	Run cargo test --workspace	2026-12-01T10:01:03.6000000Z 
+test	Run cargo test --workspace	2026-12-01T10:01:03.7000000Z failures:
+test	Run cargo test --workspace	2026-12-01T10:01:03.8000000Z 
+test	Run cargo test --workspace	2026-12-01T10:01:03.9000000Z ---- runs::review::tests::gate_retries_twice stdout ----
+test	Run cargo test --workspace	2026-12-01T10:01:04.0000000Z 
+test	Run cargo test --workspace	2026-12-01T10:01:04.1000000Z thread 'runs::review::tests::gate_retries_twice' panicked at crates/so-supervisor/src/runs/review.rs:88:9:
+test	Run cargo test --workspace	2026-12-01T10:01:04.2000000Z assertion `left == right` failed
+test	Run cargo test --workspace	2026-12-01T10:01:04.3000000Z   left: 1
+test	Run cargo test --workspace	2026-12-01T10:01:04.4000000Z  right: 2
+test	Run cargo test --workspace	2026-12-01T10:01:04.5000000Z 
+test	Run cargo test --workspace	2026-12-01T10:01:04.6000000Z ---- runs::review::tests::gate_blocks_after_limit stdout ----
+test	Run cargo test --workspace	2026-12-01T10:01:04.7000000Z 
+test	Run cargo test --workspace	2026-12-01T10:01:04.8000000Z thread 'runs::review::tests::gate_blocks_after_limit' panicked at crates/so-supervisor/src/runs/review.rs:112:5:
+test	Run cargo test --workspace	2026-12-01T10:01:04.9000000Z expected blocked status
+test	Run cargo test --workspace	2026-12-01T10:01:05.0000000Z 
+test	Run cargo test --workspace	2026-12-01T10:01:05.1000000Z test result: FAILED. 142 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.23s
+test	Run cargo test --workspace	2026-12-01T10:01:05.2000000Z error: test failed, to rerun pass `-p so-supervisor --lib`
+test	Run cargo test --workspace	2026-12-01T10:01:05.3000000Z ##[error]Process completed with exit code 101.
