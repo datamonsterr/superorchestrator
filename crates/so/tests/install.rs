@@ -40,7 +40,11 @@ fn fake_claude(e: &Env) -> PathBuf {
              CFG=\"$HOME/.claude.json\"\n\
              case \"$1 $2\" in\n\
              \"mcp add\")\n\
-               if [ -f \"$CFG\" ] && /bin/grep -q '\"so\"' \"$CFG\"; then echo 'MCP server so already exists in user config' >&2; exit 1; fi\n\
+               if [ -f \"$CFG\" ]; then\n\
+                 while IFS= read -r line || [ -n \"$line\" ]; do\n\
+                   case \"$line\" in *'\"so\"'*) echo 'MCP server so already exists in user config' >&2; exit 1;; esac\n\
+                 done < \"$CFG\"\n\
+               fi\n\
                printf '{{\"mcpServers\":{{\"so\":{{\"command\":\"%s\",\"args\":[\"%s\"]}}}}}}' \"$7\" \"$8\" > \"$CFG\"; exit 0;;\n\
              \"mcp remove\") /bin/rm -f \"$CFG\"; exit 0;;\n\
              esac",
