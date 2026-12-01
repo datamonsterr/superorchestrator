@@ -10,6 +10,7 @@ use serde_json::Value;
 use so_core::proto::{
     AccountView, MessageView, RouteResult, RunView, SignInState, StatusResult, UsageTotals,
 };
+use so_core::report::{Checkpoint, RunReport};
 use so_core::{Config, ErrorKind, Event, Harness, RunState};
 
 /// One page of a list. `next_cursor` is opaque; pass it back as `cursor` (or `after`).
@@ -36,6 +37,10 @@ pub struct RunViewPublic {
     pub recent_events: Vec<Event>,
     #[serde(default)]
     pub result: Option<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checkpoints: Vec<Checkpoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<RunReport>,
     #[serde(default)]
     pub usage: UsageTotals,
     #[serde(default)]
@@ -76,8 +81,8 @@ impl From<RunView> for RunViewPublic {
             model,
             recent_events,
             result,
-            checkpoints: _,
-            report: _,
+            checkpoints,
+            report,
             usage,
             worktree,
             branch,
@@ -103,6 +108,8 @@ impl From<RunView> for RunViewPublic {
             model,
             recent_events,
             result,
+            checkpoints,
+            report,
             usage,
             worktree,
             branch,

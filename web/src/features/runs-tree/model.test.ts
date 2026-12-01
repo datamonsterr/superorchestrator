@@ -5,6 +5,7 @@ import {
   blockers,
   buildFolders,
   checkResults,
+  getRunReport,
   latestProgress,
   parseRunReport,
 } from './model'
@@ -223,6 +224,25 @@ describe('parseRunReport', () => {
     expect(report?.pr_url).toBeUndefined()
   })
 
+  it('accepts null for every optional field and treats null as absent while ignoring source', () => {
+    const report = parseRunReport({
+      status: 'done',
+      checkpoints: [{ id: 'cp1', text: null, met: true, evidence: null }],
+      blockers: null,
+      pr_url: null,
+      tests: null,
+      changed_files: null,
+      next: null,
+      notes: null,
+      source: 'clairic',
+    })
+
+    expect(report).toEqual({
+      status: 'done',
+      checkpoints: [{ id: 'cp1', met: true }],
+    })
+  })
+
   it('returns null for plain strings, null, or invalid objects', () => {
     expect(parseRunReport(null)).toBeNull()
     expect(parseRunReport(undefined)).toBeNull()
@@ -230,6 +250,63 @@ describe('parseRunReport', () => {
     expect(parseRunReport(42)).toBeNull()
     expect(parseRunReport({ status: 'bogus' })).toBeNull()
     expect(parseRunReport({ foo: 'bar' })).toBeNull()
+  })
+})
+
+describe('getRunReport', () => {
+  it('prefers run.report over run.result and falls back to run.result for older runs', () => {
+    const fromStored = getRunReport(
+      makeRun({
+        run_id: 'r1',
+        report: {
+          status: 'done',
+          checkpoints: [{ id: 'cp1', met: true, evidence: 'ok' }],
+          blockers: [],
+          changed_files: [],
+          pr_url: null,
+          tests: null,
+          next: null,
+          notes: null,
+          source: 'clairic',
+        },
+        result: 'Plain text result',
+      }),
+    )
+    expect(fromStored).toEqual({
+      status: 'done',
+      checkpoints: [{ id: 'cp1', met: true, evidence: 'ok' }],
+      blockers: [],
+      changed_files: [],
+    })
+
+    const fromLegacyResult = getRunReport(
+      makeRun({
+        run_id: 'r2',
+        result: { status: 'partial', next: 'finish tests' },
+      }),
+    )
+    expect(fromLegacyResult).toEqual({ status: 'partial', next: 'finish tests' })
+  })
+
+  it('returns null when status is unknown', () => {
+    const report = getRunReport(
+      makeRun({
+        run_id: 'r3',
+        report: {
+          status: 'unknown',
+          checkpoints: [],
+          blockers: [],
+          changed_files: [],
+          pr_url: null,
+          tests: null,
+          next: null,
+          notes: null,
+          source: 'none',
+        },
+        result: 'Raw fallback text',
+      }),
+    )
+    expect(report).toBeNull()
   })
 })
 

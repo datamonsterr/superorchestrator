@@ -34,6 +34,23 @@ pub fn redact_run(v: &mut RunViewPublic) {
     if let Some(r) = v.result.as_mut() {
         redact_json(r);
     }
+    for cp in &mut v.checkpoints {
+        cp.text = so_core::redact::redact(&cp.text);
+    }
+    if let Some(rep) = v.report.as_mut() {
+        for b in &mut rep.blockers {
+            *b = so_core::redact::redact(b);
+        }
+        for cp in &mut rep.checkpoints {
+            cp.evidence = so_core::redact::redact(&cp.evidence);
+        }
+        if let Some(n) = rep.next.as_mut() {
+            *n = so_core::redact::redact(n);
+        }
+        if let Some(n) = rep.notes.as_mut() {
+            *n = so_core::redact::redact(n);
+        }
+    }
 }
 
 async fn build_run_view_public(

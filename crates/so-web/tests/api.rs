@@ -421,6 +421,57 @@ async fn run_view_public_has_no_join_fields_and_no_secrets() {
 }
 
 #[tokio::test]
+async fn run_view_public_returns_stored_report_and_checkpoints() {
+    let f = fx().await;
+    let mut row = run_row(&f.session, RunState::Succeeded);
+    let checkpoints = vec![so_core::report::Checkpoint {
+        id: "cp1".into(),
+        text: "Tests pass".into(),
+    }];
+    let report = so_core::report::RunReport {
+        status: so_core::report::ReportStatus::Done,
+        checkpoints: vec![so_core::report::CheckpointResult {
+            id: "cp1".into(),
+            met: true,
+            evidence: "cargo test ok".into(),
+        }],
+        blockers: vec![],
+        pr_url: None,
+        tests: Some(so_core::report::TestCounts {
+            passed: 5,
+            failed: 0,
+        }),
+        changed_files: vec!["src/lib.rs".into()],
+        next: None,
+        notes: None,
+        source: so_core::report::ReportSource::Child,
+    };
+    row.checkpoints_json = Some(serde_json::to_string(&checkpoints).unwrap());
+    row.report_json = Some(serde_json::to_string(&report).unwrap());
+    f.handle.state().store.insert_run(&row).unwrap();
+
+    let (s, v) = get(&f.app, &format!("/api/v1/runs/{}", row.id)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["checkpoints"][0]["id"], "cp1");
+    assert_eq!(v["checkpoints"][0]["text"], "Tests pass");
+    assert_eq!(v["report"]["status"], "done");
+    assert_eq!(v["report"]["source"], "child");
+    assert_eq!(v["report"]["tests"]["passed"], 5);
+    assert!(v["report"]["pr_url"].is_null());
+
+    let (s, list) = get(&f.app, "/api/v1/runs").await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    let item = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["run_id"] == row.id.as_str())
+        .expect("run present in /api/v1/runs");
+    assert_eq!(item["report"]["status"], "done");
+    assert_eq!(item["checkpoints"][0]["id"], "cp1");
+}
+
+#[tokio::test]
 async fn join_returns_masked_argv_and_audits() {
     let f = fx().await;
     let (s, v) = post(&f.app, &format!("/api/v1/runs/{}/join", f.run), None).await;

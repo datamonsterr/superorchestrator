@@ -114,6 +114,17 @@ export interface Check {
   status: Status;
 }
 
+export interface Checkpoint {
+  id: string;
+  text: string;
+}
+
+export interface CheckpointResult {
+  evidence?: string;
+  id: string;
+  met: boolean;
+}
+
 /** Model ref `harness/model[/effort]`, for example `codex/gpt-6.1-sol/high` or `opencode/opencode/deepseek-v4.1-flash-free` */
 export type Choice = string;
 
@@ -539,6 +550,10 @@ export interface Report {
 /** Extraction mode for structured run reports (SPEC 7.8). */
 export type ReportExtract = "clairic" | "off";
 
+export type ReportSource = "child" | "clairic" | "none" | "gate";
+
+export type ReportStatus = "done" | "blocked" | "partial" | "failed" | "unknown";
+
 export interface RouteAlternative {
   account?: string | null;
   choice_id: string;
@@ -620,6 +635,18 @@ export interface Router {
 
 export type Rule = "shift_boundary" | "promote_model" | "assign_model" | "close_gap" | "remove_empty";
 
+export interface RunReport {
+  blockers?: string[];
+  changed_files?: string[];
+  checkpoints?: CheckpointResult[];
+  next?: string | null;
+  notes?: string | null;
+  pr_url?: string | null;
+  source: ReportSource;
+  status: ReportStatus;
+  tests?: TestCounts | null;
+}
+
 /** Lifecycle state of a run (SPEC 7.1). */
 export type RunState = "queued" | "starting" | "running" | "waiting" | "stalled" | "escalated" | "pending_review" | "succeeded" | "failed" | "cancelled";
 
@@ -627,6 +654,7 @@ export type RunState = "queued" | "starting" | "running" | "waiting" | "stalled"
 export interface RunViewPublic {
   account?: string | null;
   branch?: string | null;
+  checkpoints?: Checkpoint[];
   created_at?: string | null;
   cwd?: string | null;
   depth?: number;
@@ -640,6 +668,7 @@ export interface RunViewPublic {
   name?: string | null;
   parent_run?: string | null;
   recent_events?: Event[];
+  report?: RunReport | null;
   result?: unknown;
   run_id: string;
   session_id: string;
@@ -801,6 +830,11 @@ export interface Supervisor {
 
 /** Typed task family classification (SPEC 8.3). */
 export type TaskFamily = "code_implementation" | "code_review" | "debugging" | "documentation" | "research" | "planning" | "ui_design" | "other";
+
+export interface TestCounts {
+  failed: number;
+  passed: number;
+}
 
 export interface TokenRequest {
   token: string;
