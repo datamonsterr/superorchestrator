@@ -13,7 +13,10 @@ use axum::Router;
 use axum::routing::{get, patch, post};
 use so_core::Event;
 use so_core::redact::redact_json;
+use so_store::RunRow;
+use so_supervisor::SupervisorState;
 
+use crate::error::ApiResult;
 use crate::security::post_token;
 use crate::state::AppState;
 use crate::stream::get_stream;
@@ -33,6 +36,31 @@ pub fn redact_run(v: &mut RunViewPublic) {
     }
 }
 
+/// Extracts the routing `level` from a stored `route_json` string.
+pub fn level_from_route(route_json: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(route_json).ok()?;
+    let decision = if value.get("complexity").is_some() {
+        &value
+    } else {
+        value.get("result").unwrap_or(&value)
+    };
+    decision
+        .get("level")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned)
+}
+
+/// Builds a redacted [`RunViewPublic`] with its stored route `level` populated.
+pub async fn run_view_public(sup: &SupervisorState, row: RunRow) -> ApiResult<RunViewPublic> {
+    let run_id = row.id.clone();
+    let mut v = RunViewPublic::from(sup.runs.run_view(row).await?);
+    if let Some(route_json) = sup.db(move |s| s.get_run_route(&run_id)).await? {
+        v.level = level_from_route(&route_json);
+    }
+    redact_run(&mut v);
+    Ok(v)
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/token", post(post_token))
@@ -47,6 +75,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/sessions", get(sessions::list))
         .route("/api/v1/sessions/{id}", get(sessions::detail))
         .route("/api/v1/sessions/{id}/events", get(sessions::events))
+        .route("/api/v1/runs", get(runs::list))
         .route("/api/v1/runs/{id}", get(runs::get))
         .route("/api/v1/runs/{id}/events", get(runs::events))
         .route("/api/v1/runs/{id}/transcript", get(runs::transcript))

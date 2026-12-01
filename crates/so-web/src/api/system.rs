@@ -15,14 +15,14 @@ use so_supervisor::harnesses_view;
 use so_supervisor::services::decider::KeySource;
 use so_supervisor::services::worktrees as wt;
 
-use super::{redact_event, redact_run};
+use super::{redact_event, run_view_public};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ApiJson, ApiQuery, OptionalJson};
 use crate::page::{clamp_limit, decode_cursor, encode_cursor};
 use crate::state::AppState;
 use crate::types::{
     Caps, ConfigView, DailyUsage, DashboardView, LevelsView, Page, PruneRequest, PruneResult,
-    RouteRecord, RunViewPublic, SecretOrigin, SecretSource, StatusView, WorktreeView,
+    RouteRecord, SecretOrigin, SecretSource, StatusView, WorktreeView,
 };
 
 fn caps(st: &AppState) -> Caps {
@@ -87,9 +87,7 @@ pub async fn dashboard(State(st): State<AppState>) -> ApiResult<Json<DashboardVi
     let rows = st.db(|s| s.list_active_runs(1000)).await?;
     let mut live_runs = Vec::with_capacity(rows.len());
     for row in rows {
-        let mut v = RunViewPublic::from(st.sup.runs.run_view(row).await?);
-        redact_run(&mut v);
-        live_runs.push(v);
+        live_runs.push(run_view_public(&st.sup, row).await?);
     }
     let q = EventQuery {
         event_type: Some(EventType::Escalated),

@@ -1,5 +1,6 @@
 //! Runs: detail, events, transcript, route decision, cancel and join.
 
+use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 
 use axum::Json;
@@ -16,7 +17,7 @@ use so_harness::TranscriptWriter;
 use so_store::EventQuery;
 use so_supervisor::ConnCtx;
 
-use super::redact_run;
+use super::run_view_public;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ApiJson, ApiQuery, OptionalJson};
 use crate::page::clamp_limit;
@@ -26,11 +27,50 @@ use crate::types::{
     TranscriptPage, TranscriptRole, TranscriptTool,
 };
 
+#[derive(Debug, Deserialize)]
+pub struct ListQuery {
+    limit: Option<usize>,
+}
+
+const MAX_RUNS_LIST_LIMIT: usize = 500;
+
+/// `GET /api/v1/runs?limit=<n>`: newest runs first, always including every active run.
+pub async fn list(
+    State(st): State<AppState>,
+    ApiQuery(q): ApiQuery<ListQuery>,
+) -> ApiResult<Json<Page<RunViewPublic>>> {
+    let limit = clamp_limit(q.limit).min(MAX_RUNS_LIST_LIMIT);
+    let mut rows = st
+        .db(move |s| {
+            let mut recent = s.list_recent_runs(limit)?;
+            let active = s.list_active_runs(100_000)?;
+            let mut seen: HashSet<String> = recent.iter().map(|r| r.id.clone()).collect();
+            for row in active {
+                if seen.insert(row.id.clone()) {
+                    recent.push(row);
+                }
+            }
+            recent.sort_by(|a, b| {
+                b.created_at
+                    .cmp(&a.created_at)
+                    .then_with(|| b.id.cmp(&a.id))
+            });
+            Ok(recent)
+        })
+        .await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows.drain(..) {
+        items.push(run_view_public(&st.sup, row).await?);
+    }
+    Ok(Json(Page {
+        items,
+        next_cursor: None,
+    }))
+}
+
 async fn public_view(st: &AppState, id: &str) -> ApiResult<RunViewPublic> {
     let row = st.sup.runs.resolve_run(id).await?;
-    let mut v = RunViewPublic::from(st.sup.runs.run_view(row).await?);
-    redact_run(&mut v);
-    Ok(v)
+    run_view_public(&st.sup, row).await
 }
 
 pub async fn get(

@@ -9,12 +9,12 @@ use so_core::Event;
 use so_store::{EventQuery, SessionFilter, SessionRow, Store};
 use so_supervisor::SupervisorState;
 
-use super::{redact_event, redact_run};
+use super::{redact_event, run_view_public};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::ApiQuery;
 use crate::page::{clamp_limit, decode_cursor, encode_cursor};
 use crate::state::AppState;
-use crate::types::{Page, RunViewPublic, SessionDetail, SessionStatus, SessionSummary};
+use crate::types::{Page, SessionDetail, SessionStatus, SessionSummary};
 
 /// Most sessions one list request scans.
 const SCAN: usize = 5000;
@@ -135,9 +135,7 @@ pub async fn detail(
         .await?;
     let mut runs = Vec::with_capacity(rows.len());
     for row in rows {
-        let mut v = RunViewPublic::from(st.sup.runs.run_view(row).await?);
-        redact_run(&mut v);
-        runs.push(v);
+        runs.push(run_view_public(&st.sup, row).await?);
     }
     Ok(Json(SessionDetail { summary, runs }))
 }

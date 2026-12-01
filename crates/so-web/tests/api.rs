@@ -2857,3 +2857,138 @@ async fn routing_insights_are_authenticated_and_redacted() {
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn runs_list_newest_first_includes_old_active_clamps_limit_and_carries_level() {
+    let f = fx().await;
+    let store = &f.handle.state().store;
+
+    // Anonymous request is rejected.
+    let (status, _, _) = send(&f.app, anonymous_request("GET", "/api/v1/runs", None)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // An old active run (older than the newest window).
+    let mut old_active = run_row(&f.session, RunState::Running);
+    old_active.created_at = Utc::now() - Chrono::seconds(600);
+    old_active.parent_run_id = Some(f.run.clone());
+    old_active.cwd = Some("/work/old-active".into());
+    store.insert_run(&old_active).unwrap();
+    store
+        .set_run_route(
+            &old_active.id,
+            &json!({"result": {"complexity": 50, "level": "mid"}}).to_string(),
+        )
+        .unwrap();
+
+    // Two newer finished runs without routes.
+    let mut mid_done = run_row(&f.session, RunState::Succeeded);
+    mid_done.created_at = Utc::now() - Chrono::seconds(10);
+    mid_done.finished_at = Some(Utc::now() - Chrono::seconds(5));
+    store.insert_run(&mid_done).unwrap();
+
+    let mut newest_done = run_row(&f.session, RunState::Succeeded);
+    newest_done.created_at = Utc::now() + Chrono::seconds(10);
+    newest_done.finished_at = Some(Utc::now() + Chrono::seconds(15));
+    store.insert_run(&newest_done).unwrap();
+
+    // With limit=1, the newest run is returned AND the old active run is still included.
+    let (status, body) = get(&f.app, "/api/v1/runs?limit=1").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["next_cursor"].is_null());
+    let items = body["items"].as_array().unwrap();
+    let ids: Vec<&str> = items
+        .iter()
+        .map(|i| i["run_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids[0], newest_done.id);
+    assert!(ids.contains(&old_active.id.as_str()));
+    assert!(!ids.contains(&mid_done.id.as_str()));
+    // Note: f.run from fixture is also active (Running), so it is included too.
+    assert!(ids.contains(&f.run.as_str()));
+
+    // Check newest-first ordering across all returned items.
+    let created: Vec<&str> = items
+        .iter()
+        .map(|i| i["created_at"].as_str().unwrap())
+        .collect();
+    let mut sorted = created.clone();
+    sorted.sort_by(|a, b| b.cmp(a));
+    assert_eq!(created, sorted);
+
+    // Check fields on old_active in list response.
+    let old_item = items
+        .iter()
+        .find(|i| i["run_id"] == old_active.id.as_str())
+        .unwrap();
+    assert_eq!(old_item["level"], "mid");
+    assert_eq!(old_item["parent_run"], f.run.as_str());
+    assert_eq!(old_item["cwd"], "/work/old-active");
+    assert!(old_item["usage"].is_object());
+    assert!(old_item["recent_events"].is_array());
+
+    // Run without a route omits the `level` key.
+    let newest_item = items
+        .iter()
+        .find(|i| i["run_id"] == newest_done.id.as_str())
+        .unwrap();
+    assert!(newest_item.as_object().unwrap().get("level").is_none());
+
+    // limit=0 clamps to 1 (still includes active runs, but only 1 from recent).
+    let (status, clamped_zero) = get(&f.app, "/api/v1/runs?limit=0").await;
+    assert_eq!(status, StatusCode::OK);
+    let zero_ids: Vec<&str> = clamped_zero["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["run_id"].as_str().unwrap())
+        .collect();
+    assert!(zero_ids.contains(&newest_done.id.as_str()));
+    assert!(!zero_ids.contains(&mid_done.id.as_str()));
+
+    // limit=9999 clamps to 500 and succeeds.
+    let (status, _) = get(&f.app, "/api/v1/runs?limit=9999").await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn get_run_carries_level_when_route_present_and_omits_when_absent() {
+    let f = fx().await;
+    let store = &f.handle.state().store;
+
+    // Fixture run has no stored route in run_meta -> no `level` key.
+    let (status, body) = get(&f.app, &format!("/api/v1/runs/{}", f.run)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.as_object().unwrap().get("level").is_none());
+
+    // Store a route decision with a level -> `level` is returned.
+    store
+        .set_run_route(
+            &f.run,
+            &json!({"complexity": 80, "level": "high", "source": "llm"}).to_string(),
+        )
+        .unwrap();
+    let (status, body) = get(&f.app, &format!("/api/v1/runs/{}", f.run)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["level"], "high");
+
+    // Sessions detail and dashboard live_runs also carry `level`.
+    let (status, sess) = get(&f.app, &format!("/api/v1/sessions/{}", f.session)).await;
+    assert_eq!(status, StatusCode::OK);
+    let sess_run = sess["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["run_id"] == f.run.as_str())
+        .unwrap();
+    assert_eq!(sess_run["level"], "high");
+
+    let (status, dash) = get(&f.app, "/api/v1/dashboard").await;
+    assert_eq!(status, StatusCode::OK);
+    let dash_run = dash["live_runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["run_id"] == f.run.as_str())
+        .unwrap();
+    assert_eq!(dash_run["level"], "high");
+}
