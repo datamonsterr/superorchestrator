@@ -65,3 +65,25 @@ checkpoints and the report, and `runs show` prints both full result and report.
 - SQLite adds two nullable text columns, so existing runs remain readable.
   Successful extraction adds a measured Cloudflare Workers AI request when the
   subagent's final result supplies no valid report.
+
+## Evidence
+
+Measured on 2026-12-01 against the 10 most recent runs in `~/.config/superorchestrator/state.db` in state `succeeded`, `failed`, or `pending_review` with `result_json` longer than 300 characters.
+
+- Command: `https_proxy="" HTTPS_PROXY="" http_proxy="" HTTP_PROXY="" cargo run -p so-supervisor --example report_tokens` (proxy env cleared because `reqwest` is built without the `socks` feature)
+- Tokenizer: `chars/4` (`tiktoken` unavailable locally)
+
+| run | status | source | get_run before | get_run after | wait_agent before | wait_agent after | clairic_in | cost_usd |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 01a23261 | done | clairic | 603 | 391 | 416 | 204 | 14974 | $0.003594 |
+| 01a23251 | done | clairic | 1154 | 312 | 949 | 107 | 30598 | $0.007344 |
+| 01a23250 | done | clairic | 1638 | 320 | 1428 | 110 | 45166 | $0.010840 |
+| 01a23242 | done | clairic | 2053 | 391 | 1827 | 164 | 56972 | $0.013673 |
+| 01a23242 | done | clairic | 1976 | 331 | 1744 | 99 | 53468 | $0.012832 |
+| 01a23242 | done | clairic | 317 | 236 | 199 | 118 | 7966 | $0.001912 |
+| 01a23230 | done | clairic | 1176 | 335 | 961 | 120 | 29029 | $0.006967 |
+| 01a23230 | done | clairic | 960 | 308 | 758 | 106 | 22198 | $0.005328 |
+| 01a2322f | done | clairic | 881 | 500 | 520 | 139 | 15321 | $0.003677 |
+| 01a2322f | done | clairic | 484 | 386 | 207 | 109 | 7243 | $0.001738 |
+| **Total** | | | **11242** | **3510 (68.8% saved)** | **9009** | **1276 (85.8% saved)** | **282935** | **$0.067904** |
+| **Median** | | | **1057** | **333** | **854** | **114** | **25614** | **$0.006147** |
