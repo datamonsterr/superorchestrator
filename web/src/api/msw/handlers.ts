@@ -71,6 +71,7 @@ export function createHandlers({ large = false, largeOptions }: HandlerOptions =
       return HttpResponse.json(paginate(all, new URL(request.url), 1000))
     }),
 
+    http.get(`${B}/runs`, ({ request }) => HttpResponse.json(paginate(fx.treeRuns, new URL(request.url), 200))),
     http.get(`${B}/runs/:id`, ({ params }) => {
       const id = String(params.id)
       const run = fx.runs.find((r) => r.run_id === id) ?? getLarge().session.runs.find((r) => r.run_id === id)

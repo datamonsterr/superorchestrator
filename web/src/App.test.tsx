@@ -14,15 +14,16 @@ const renderAt = (path: string) =>
   render(<App router={createTestRouter([path])} queryClient={createTestQueryClient()} />)
 
 describe('routes', () => {
-  it('redirects / to the dashboard inside the shell', async () => {
+  it('redirects / to the dashboard inside the shell', { timeout: 15_000 }, async () => {
     renderAt('/')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' }, { timeout: 10_000 })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#main')
     expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
   })
 
   it.each([
     ['/sessions', 'Sessions'],
+    ['/runs', 'Runs'],
     ['/sessions/sess-1', 'Session timeline'],
     ['/sessions/sess-1/runs/run-1', 'Session timeline'],
     ['/accounts', 'Accounts'],

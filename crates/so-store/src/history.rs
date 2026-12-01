@@ -1,9 +1,19 @@
 //! Read-only routing history for insight reports.
+use std::collections::{HashMap, HashSet};
+
 use crate::codec::{get_enum, get_opt_enum, get_opt_ts, get_ts};
 use crate::{Result, Store};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use so_core::{ErrorKind, RunState};
+
+fn decision_from_value(value: &serde_json::Value) -> &serde_json::Value {
+    if value.get("complexity").is_some() {
+        value
+    } else {
+        value.get("result").unwrap_or(value)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct HistoryRow {
@@ -61,11 +71,7 @@ impl Store {
                     Box::new(e),
                 )
             })?;
-            let decision = if value.get("complexity").is_some() {
-                &value
-            } else {
-                value.get("result").unwrap_or(&value)
-            };
+            let decision = decision_from_value(&value);
             Ok(HistoryRow {
                 run_id: r.get(0)?,
                 prompt: r.get(1)?,
@@ -91,6 +97,40 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Returns the `level` from the newest `route_decision` event for each requested run id.
+    pub fn route_levels(&self, ids: &[String]) -> Result<HashMap<String, String>> {
+        let mut levels = HashMap::new();
+        if ids.is_empty() {
+            return Ok(levels);
+        }
+        let conn = self.conn();
+        let mut seen = HashSet::new();
+        for chunk in ids.chunks(500) {
+            let placeholders = vec!["?"; chunk.len()].join(",");
+            let mut stmt = conn.prepare(&format!(
+                "SELECT run_id, data_json FROM events \
+                 WHERE type = 'route_decision' AND run_id IN ({placeholders}) \
+                 ORDER BY run_id, ts DESC, id DESC"
+            ))?;
+            let mut rows = stmt.query(rusqlite::params_from_iter(chunk))?;
+            while let Some(row) = rows.next()? {
+                let run_id: String = row.get(0)?;
+                if !seen.insert(run_id.clone()) {
+                    continue;
+                }
+                let data: String = row.get(1)?;
+                if let Ok(value) = serde_json::from_str::<serde_json::Value>(&data)
+                    && let Some(level) = decision_from_value(&value)
+                        .get("level")
+                        .and_then(|v| v.as_str())
+                {
+                    levels.insert(run_id, level.to_owned());
+                }
+            }
+        }
+        Ok(levels)
     }
 }
 
@@ -168,6 +208,14 @@ mod tests {
         );
         let all = store.routing_history(10).unwrap();
         assert_eq!(all[1].run_id, old.id);
+
+        let levels = store
+            .route_levels(&[old.id.clone(), new.id.clone(), "missing".into()])
+            .unwrap();
+        assert_eq!(levels.get(&old.id), None);
+        assert_eq!(levels.get(&new.id).map(String::as_str), Some("mid"));
+        assert!(!levels.contains_key("missing"));
+        assert!(store.route_levels(&[]).unwrap().is_empty());
         assert_eq!(
             (
                 all[1].reviews_accepted,

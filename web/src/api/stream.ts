@@ -10,6 +10,7 @@ export function throttleMsFor(key: QueryKey): number | null {
   if (k === JSON.stringify(qk.dashboard())) return 2000
   if (k === JSON.stringify(qk.usageDailyAll())) return 10000
   if (key[0] === 'run' && key[2] === 'transcript') return 2000
+  if (key[0] === 'runs' && key[1] === 'tree') return 2000
   return null
 }
 
@@ -30,17 +31,20 @@ export function invalidationsFor(msg: SseMessage): QueryKey[] {
         case 'run_finished':
         case 'run_queued':
           if (rid) keys.push(qk.run(rid))
-          keys.push(qk.sessionsRoot(), qk.status())
+          keys.push(qk.sessionsRoot(), qk.status(), qk.runsTreeRoot())
           break
         case 'usage':
           if (rid) keys.push(qk.run(rid))
-          keys.push(qk.usageDailyAll())
+          keys.push(qk.usageDailyAll(), qk.runsTreeRoot())
           break
         case 'assistant_message':
         case 'tool_call_finished':
-        case 'progress':
           // Transcript lines are not pushed; refetch (throttled) while the stream is up.
           if (rid) keys.push(qk.transcript(rid))
+          break
+        case 'progress':
+          if (rid) keys.push(qk.transcript(rid))
+          keys.push(qk.runsTreeRoot())
           break
         case 'route_decision':
           if (rid) keys.push(qk.runRoute(rid))
@@ -50,6 +54,10 @@ export function invalidationsFor(msg: SseMessage): QueryKey[] {
         case 'question_asked':
         case 'question_answered':
           if (rid) keys.push(qk.runMessages(rid))
+          keys.push(qk.runsTreeRoot())
+          break
+        case 'check_result':
+          keys.push(qk.runsTreeRoot())
           break
         case 'worktree_created':
         case 'worktree_removed':
@@ -97,6 +105,15 @@ export function applyToCache(qc: QueryClient, msg: SseMessage) {
   if (msg.event === 'run') {
     const patch = msg.data
     qc.setQueryData<RunViewPublic>(qk.run(patch.run_id), (old) => (old ? { ...old, ...patch } : old))
+    const treeQueries = qc.getQueriesData<Page<RunViewPublic>>({ queryKey: qk.runsTreeRoot() })
+    for (const [key, data] of treeQueries) {
+      if (!data) continue
+      const idx = data.items.findIndex((r) => r.run_id === patch.run_id)
+      if (idx === -1) continue
+      const next = data.items.slice()
+      next[idx] = { ...next[idx], ...patch }
+      qc.setQueryData<Page<RunViewPublic>>(key, { ...data, items: next })
+    }
   }
   if (msg.event === 'session') {
     const patch: SessionSummary = msg.data

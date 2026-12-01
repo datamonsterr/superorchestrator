@@ -583,6 +583,7 @@ Long tools (`spawn_agent` with `wait`, `wait_agent`, `run_workflow`) are MCP tas
   - Recent escalations.
   - Cost and tokens per day.
 - **Sessions.** A list of sessions (orchestrator and interactive) with start time, orchestrator, run count, status and cost. Filters: active, escalated, failed.
+- **Runs.** Live run tree (`/runs`) grouped by workspace folder (root run's `cwd`), nesting parent-to-child runs with state, harness/account/model, level, age, and cost/tokens. Expanding a run shows `RunReport` checkpoints (met/unmet and evidence, when present), blockers, latest progress, check results, PR link, and timeline link; updates live over SSE with active-only and folder filters.
 - **Session timeline.** A Gantt chart with one lane per run, nested under its parent. The orchestrator is the top lane.
   - Each lane shows coloured state segments, failover attempts, tool-call ticks, message arrows between lanes, and stall and escalation markers.
   - Clicking a lane opens the run panel: brief, route decision with probabilities and rationale, events, transcript, final result, worktree and branch, join command, and actions (send message, cancel, accept, reject).
@@ -601,6 +602,8 @@ Long tools (`spawn_agent` with `wait`, `wait_agent`, `run_workflow`) are MCP tas
 - The socket RPC methods `decider_get`, `decider_set` and `decider_test` (same payloads, inspect connections only) serve the TUI.
 
 **API:** The JSON API under `/api/v1` mirrors the CLI. `/api/v1/stream` is SSE for events. The frontend uses only this API.
+
+`GET /api/v1/runs?limit=n` (default 200, max 500, newest first, always includes active runs) returns `Page<RunViewPublic>`. `RunViewPublic` includes optional `level` from the newest `route_decision` event.
 
 `GET /api/v1/routing/insights` returns per-level routing history analysis, suggestions and unassigned models (8.2.1).
 

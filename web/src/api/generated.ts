@@ -620,6 +620,7 @@ export interface RunViewPublic {
   error_kind?: ErrorKind | null;
   finished_at?: string | null;
   harness?: Harness | null;
+  level?: string | null;
   /** Messages to and from the run, oldest first; bodies are redacted. */
   messages?: MessageView[];
   model?: string | null;

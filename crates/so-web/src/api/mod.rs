@@ -13,7 +13,10 @@ use axum::Router;
 use axum::routing::{get, patch, post};
 use so_core::Event;
 use so_core::redact::redact_json;
+use so_store::RunRow;
+use so_supervisor::SupervisorState;
 
+use crate::error::ApiResult;
 use crate::security::post_token;
 use crate::state::AppState;
 use crate::stream::get_stream;
@@ -33,6 +36,40 @@ pub fn redact_run(v: &mut RunViewPublic) {
     }
 }
 
+async fn build_run_view_public(
+    sup: &SupervisorState,
+    row: RunRow,
+    level: Option<String>,
+) -> ApiResult<RunViewPublic> {
+    let mut v = RunViewPublic::from(sup.runs.run_view(row).await?);
+    v.level = level;
+    redact_run(&mut v);
+    Ok(v)
+}
+
+/// Builds a redacted [`RunViewPublic`] with its newest `route_decision` `level` populated.
+pub async fn run_view_public(sup: &SupervisorState, row: RunRow) -> ApiResult<RunViewPublic> {
+    let run_id = row.id.clone();
+    let mut levels = sup.db(move |s| s.route_levels(&[run_id])).await?;
+    let level = levels.remove(&row.id);
+    build_run_view_public(sup, row, level).await
+}
+
+/// Builds redacted [`RunViewPublic`] items with a single batched `route_levels` query.
+pub async fn runs_view_public(
+    sup: &SupervisorState,
+    rows: Vec<RunRow>,
+) -> ApiResult<Vec<RunViewPublic>> {
+    let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+    let mut levels = sup.db(move |s| s.route_levels(&ids)).await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let level = levels.remove(&row.id);
+        out.push(build_run_view_public(sup, row, level).await?);
+    }
+    Ok(out)
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/token", post(post_token))
@@ -47,6 +84,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/sessions", get(sessions::list))
         .route("/api/v1/sessions/{id}", get(sessions::detail))
         .route("/api/v1/sessions/{id}/events", get(sessions::events))
+        .route("/api/v1/runs", get(runs::list))
         .route("/api/v1/runs/{id}", get(runs::get))
         .route("/api/v1/runs/{id}/events", get(runs::events))
         .route("/api/v1/runs/{id}/transcript", get(runs::transcript))

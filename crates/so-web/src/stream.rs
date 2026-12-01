@@ -25,7 +25,7 @@ use tokio_stream::wrappers::BroadcastStream;
 
 use crate::extract::ApiQuery;
 use crate::state::AppState;
-use crate::types::{RunViewPublic, StreamHello};
+use crate::types::StreamHello;
 
 /// Messages kept for replay.
 pub const BUFFER: usize = 5000;
@@ -192,16 +192,14 @@ async fn derive(hub: &Hub, sup: &Arc<SupervisorState>, ev: &so_core::Event) {
         ev.event_type,
         RunQueued | RunStarted | StateChanged | RunFinished | Usage | Escalated
     ) && let Ok(row) = sup.runs.resolve_run(&run_id).await
-        && let Ok(view) = sup.runs.run_view(row).await
+        && let Ok(v) = crate::api::run_view_public(sup, row).await
+        && let Ok(mut json) = serde_json::to_value(&v)
     {
-        let v = RunViewPublic::from(view);
-        if let Ok(mut json) = serde_json::to_value(&v) {
-            if let Some(o) = json.as_object_mut() {
-                o.remove("recent_events");
-            }
-            so_core::redact::redact_json(&mut json);
-            hub.publish("run", &json, Some(ev.session_id.clone()));
+        if let Some(o) = json.as_object_mut() {
+            o.remove("recent_events");
         }
+        so_core::redact::redact_json(&mut json);
+        hub.publish("run", &json, Some(ev.session_id.clone()));
     }
     if matches!(ev.event_type, RunQueued | RunFinished | Escalated)
         && let Ok(s) = crate::api::sessions::summary_of(sup, &ev.session_id).await

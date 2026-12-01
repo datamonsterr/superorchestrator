@@ -21,6 +21,8 @@ export const qk = {
   session: (id: string) => ['session', id, 'summary'] as const,
   sessionEvents: (id: string) => ['session', id, 'events'] as const,
   run: (id: string) => ['run', id, 'view'] as const,
+  runsTreeRoot: () => ['runs', 'tree'] as const,
+  runsTree: (limit = 200) => ['runs', 'tree', limit] as const,
   runEvents: (id: string, type?: EventType) => (type ? (['run', id, 'events', type] as const) : (['run', id, 'events'] as const)),
   transcript: (id: string) => ['run', id, 'transcript'] as const,
   runRoute: (id: string) => ['run', id, 'route'] as const,
