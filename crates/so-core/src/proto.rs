@@ -403,6 +403,9 @@ pub struct WaitParams {
     /// does not end the wait or appear in updates.
     #[serde(default = "yes")]
     pub include_progress: bool,
+    /// MCP only: include full result and report in finished entries. The supervisor ignores it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub verbose: bool,
 }
 
 impl Default for WaitParams {
@@ -411,6 +414,7 @@ impl Default for WaitParams {
             runs: Vec::new(),
             timeout_ms: None,
             include_progress: true,
+            verbose: false,
         }
     }
 }

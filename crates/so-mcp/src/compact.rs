@@ -31,6 +31,8 @@ const PROGRESS_EVENTS: usize = 2;
 const EVENT_TEXT: usize = 300;
 /// Longest string kept in a check result: it holds the failing command's output.
 const CHECK_TEXT: usize = 2000;
+/// Longest raw `result` kept when a run has no report or an `unknown` report.
+const RESULT_TEXT: usize = 600;
 const BASE_CHARS: usize = 10;
 
 /// `ts` without the fractional seconds: `2026-10-22T22:29:18.048969Z` becomes
@@ -107,6 +109,15 @@ fn short_strings(v: Value, limit: usize) -> Value {
 /// The short view of one run, from a `get_run` reply (or the same fields of a `RunView`).
 /// With `brief` only what a caller needs to act after waiting: id, name, state, outcome.
 pub fn run_view(raw: Value, brief: bool) -> Value {
+    run_view_with_verbose(raw, brief, false)
+}
+
+/// The `wait_agent` finished-run view: brief `run_view`, with full `result` plus `report` when `verbose` is true.
+pub fn wait_run_view(raw: Value, verbose: bool) -> Value {
+    run_view_with_verbose(raw, true, verbose)
+}
+
+fn run_view_with_verbose(raw: Value, brief: bool, verbose: bool) -> Value {
     let Value::Object(mut run) = raw else {
         return raw;
     };
@@ -124,9 +135,7 @@ pub fn run_view(raw: Value, brief: bool) -> Value {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    if let Some(r) = run.remove("result").filter(|r| !r.is_null()) {
-        out.insert("result".into(), r);
-    }
+    apply_report_and_result(&mut run, &mut out, verbose);
     out.extend(pick(&mut run, &["error_kind", "branch"]));
     // A waiting run's question, so the caller can answer without reading messages.
     if matches!(state.as_str(), "waiting" | "escalated")
@@ -272,6 +281,71 @@ fn key_event(e: &Value) -> Value {
     })
 }
 
+/// Prunes a run report and drops `source` when it is `"child"`.
+fn compact_report(report: Value) -> Value {
+    let mut pruned = prune(report);
+    if let Value::Object(m) = &mut pruned
+        && m.get("source").and_then(Value::as_str) == Some("child")
+    {
+        m.remove("source");
+    }
+    pruned
+}
+
+/// Cuts `result` to `RESULT_TEXT` characters, serializing non-strings when they exceed the cap.
+fn truncate_result(r: Value) -> (Value, bool) {
+    match r {
+        Value::String(s) => {
+            if s.chars().count() > RESULT_TEXT {
+                (Value::String(cut(&s, RESULT_TEXT)), true)
+            } else {
+                (Value::String(s), false)
+            }
+        }
+        other => {
+            let s = other.to_string();
+            if s.chars().count() > RESULT_TEXT {
+                (Value::String(cut(&s, RESULT_TEXT)), true)
+            } else {
+                (other, false)
+            }
+        }
+    }
+}
+
+/// Applies the `report` / `result` projection rules to `out`:
+/// - Known report: keeps pruned `report` (without `source: "child"`) and omits `result` unless `verbose`.
+/// - Unknown or absent report: keeps `report` if present and caps `result` at 600 chars unless `verbose`.
+fn apply_report_and_result(
+    from: &mut Map<String, Value>,
+    out: &mut Map<String, Value>,
+    verbose: bool,
+) {
+    let report = from.remove("report").filter(|r| !r.is_null());
+    let result = from.remove("result").filter(|r| !r.is_null());
+    let is_unknown = report
+        .as_ref()
+        .is_some_and(|r| r.get("status").and_then(Value::as_str) == Some("unknown"));
+    let has_known_report = report.is_some() && !is_unknown;
+    if let Some(rep) = report {
+        let rep = compact_report(rep);
+        if !is_empty(&rep) {
+            out.insert("report".into(), rep);
+        }
+    }
+    if let Some(res) = result {
+        if verbose {
+            out.insert("result".into(), res);
+        } else if !has_known_report {
+            let (val, truncated) = truncate_result(res);
+            out.insert("result".into(), val);
+            if truncated {
+                out.insert("result_truncated".into(), json!(true));
+            }
+        }
+    }
+}
+
 /// Prunes everything but `result`, which is the agent's own data.
 fn prune_keep_result(mut out: Map<String, Value>) -> Value {
     let result = out.remove("result");
@@ -282,16 +356,13 @@ fn prune_keep_result(mut out: Map<String, Value>) -> Value {
     v
 }
 
-/// `spawn_agent` and `fork_agent`: `{run_id, state, result?, warnings?, error_kind?}`.
+/// `spawn_agent` and `fork_agent`: `{run_id, state, report?, result?, result_truncated?, warnings?, error_kind?}`.
 pub fn spawn_view(raw: Value) -> Value {
     let Value::Object(mut m) = raw else {
         return raw;
     };
-    let result = m.remove("result");
     let mut out = pick(&mut m, &["run_id", "state"]);
-    if let Some(r) = result.filter(|r| !r.is_null()) {
-        out.insert("result".into(), r);
-    }
+    apply_report_and_result(&mut m, &mut out, false);
     out.extend(pick(&mut m, &["warnings", "error_kind"]));
     prune_keep_result(out)
 }
@@ -877,5 +948,109 @@ mod tests {
         assert_eq!(v["failover"], "a -> b: quota");
         assert_eq!(v["question"], "which?");
         assert!(v.get("events").is_none());
+    }
+
+    fn sample_report(status: &str, source: &str) -> Value {
+        json!({
+            "status": status,
+            "checkpoints": [
+                {"id": "cp1", "met": true, "evidence": "tests pass"},
+                {"id": "cp2", "met": false, "evidence": "pending"}
+            ],
+            "blockers": [],
+            "pr_url": null,
+            "tests": {"passed": 5, "failed": 0},
+            "changed_files": ["src/lib.rs"],
+            "next": null,
+            "notes": "all good",
+            "source": source,
+        })
+    }
+
+    #[test]
+    fn report_present_shows_pruned_report_and_omits_result() {
+        for brief in [false, true] {
+            let mut r = run();
+            r["report"] = sample_report("done", "child");
+            let v = run_view(r, brief);
+            assert!(v.get("result").is_none(), "brief={brief}");
+            assert!(v.get("result_truncated").is_none(), "brief={brief}");
+            assert_eq!(
+                v["report"],
+                json!({
+                    "status": "done",
+                    "checkpoints": [
+                        {"id": "cp1", "met": true, "evidence": "tests pass"},
+                        {"id": "cp2", "met": false, "evidence": "pending"}
+                    ],
+                    "tests": {"passed": 5, "failed": 0},
+                    "changed_files": ["src/lib.rs"],
+                    "notes": "all good",
+                }),
+                "brief={brief}"
+            );
+        }
+
+        // Non-child source is preserved; spawn_view also projects report and omits result.
+        let s = spawn_view(json!({
+            "run_id": "r1",
+            "state": "succeeded",
+            "result": "full free text",
+            "report": sample_report("blocked", "gate"),
+        }));
+        assert!(s.get("result").is_none());
+        assert_eq!(s["report"]["source"], "gate");
+        assert_eq!(s["report"]["status"], "blocked");
+    }
+
+    #[test]
+    fn report_unknown_or_absent_keeps_result_and_truncates_at_600_chars() {
+        // Unknown report keeps report (with source: none) and short result without truncation flag.
+        let mut r = run();
+        r["report"] = json!({"status": "unknown", "checkpoints": [], "blockers": [], "changed_files": [], "source": "none"});
+        r["result"] = json!("a".repeat(600));
+        let v = run_view(r, false);
+        assert_eq!(v["report"], json!({"status": "unknown", "source": "none"}));
+        assert_eq!(v["result"], "a".repeat(600));
+        assert!(v.get("result_truncated").is_none());
+
+        // Unknown report with >600 char string result truncates and sets result_truncated: true.
+        let mut r = run();
+        r["report"] = json!({"status": "unknown", "source": "none"});
+        r["result"] = json!("b".repeat(650));
+        let v = run_view(r, true);
+        assert_eq!(v["report"]["status"], "unknown");
+        assert_eq!(v["result_truncated"], true);
+        let res = v["result"].as_str().unwrap();
+        assert!(
+            res.starts_with(&"b".repeat(600)) && res.len() <= 603,
+            "{res}"
+        );
+
+        // Absent report with >600 char string result in spawn_view also truncates.
+        let s = spawn_view(json!({
+            "run_id": "r1",
+            "state": "succeeded",
+            "result": "c".repeat(601),
+        }));
+        assert!(s.get("report").is_none());
+        assert_eq!(s["result_truncated"], true);
+        assert!(s["result"].as_str().unwrap().starts_with(&"c".repeat(600)));
+    }
+
+    #[test]
+    fn non_string_result_is_serialized_and_cut_when_over_600_chars() {
+        let big = json!({"output": "x".repeat(700), "extra": null});
+        let v = run_view(
+            json!({"run_id": "r1", "state": "succeeded", "result": big}),
+            false,
+        );
+        assert_eq!(v["result_truncated"], true);
+        let s = v["result"].as_str().unwrap();
+        assert!(
+            s.starts_with("{\"extra\":null,\"output\":\"") || s.starts_with("{\"output\":\""),
+            "{s}"
+        );
+        assert!(s.chars().count() <= 603, "len={}", s.chars().count());
     }
 }

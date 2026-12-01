@@ -507,6 +507,7 @@ async fn accept_merge_and_get_run_diff_reach_the_supervisor() {
         ("accept_run", "merge"),
         ("get_run", "diff"),
         ("get_run", "verbose"),
+        ("wait_agent", "verbose"),
     ] {
         let t = tools.iter().find(|t| t.name == tool).unwrap();
         assert!(
@@ -517,6 +518,84 @@ async fn accept_merge_and_get_run_diff_reach_the_supervisor() {
         );
     }
     f.sup.shutdown().await;
+}
+
+#[tokio::test]
+async fn wait_agent_default_omits_result_when_report_present_and_verbose_includes_both() {
+    let dir = tempfile::Builder::new()
+        .prefix("somcp-wait-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let cfg = dir.path().join("cfg");
+    std::fs::create_dir_all(&cfg).unwrap();
+    let sock = dir.path().join("run/s.sock");
+    let opts = SupervisorOptions::new(Paths::from_dir(cfg), Config::default(), sock.clone())
+        .with_idle_exit(Duration::from_secs(600))
+        .with_setup(|st| {
+            st.router.register("wait_agent", |_c, p| async move {
+                Ok(json!({"finished": p["runs"], "updates": [], "timed_out": false}))
+            });
+            st.router.register("get_run", |_c, p| async move {
+                Ok(json!({
+                    "run_id": p["run"],
+                    "state": "succeeded",
+                    "result": "full free-text result that is omitted by default",
+                    "report": {
+                        "status": "done",
+                        "checkpoints": [{"id": "c1", "met": true, "evidence": "ok"}],
+                        "blockers": [],
+                        "changed_files": ["a.rs"],
+                        "source": "child"
+                    }
+                }))
+            });
+        });
+    let sup = Supervisor::start(opts).await.unwrap();
+    let (sc, _) =
+        SupervisorClient::connect_or_spawn_hello(&sock, || Ok(()), "test", "/tmp", None, None)
+            .await
+            .unwrap();
+    let (st, ct) = tokio::io::duplex(65536);
+    let bridge = McpBridge::new(sc, false);
+    tokio::spawn(async move {
+        let svc = bridge.serve(st).await.unwrap();
+        let _ = svc.waiting().await;
+    });
+    let client = Collector::default().serve(ct).await.unwrap();
+
+    // Default wait_agent: finished entry has report (without source: child) and omits result.
+    let def = client
+        .call_tool(
+            CallToolRequestParams::new("wait_agent")
+                .with_arguments(json!({"runs": ["r1"]}).as_object().unwrap().clone()),
+        )
+        .await
+        .unwrap();
+    let def_json = def.structured_content.unwrap();
+    assert_eq!(def_json["finished"][0]["report"]["status"], "done");
+    assert!(def_json["finished"][0]["report"].get("source").is_none());
+    assert!(def_json["finished"][0].get("result").is_none());
+
+    // verbose: true includes full result and report.
+    let verb = client
+        .call_tool(
+            CallToolRequestParams::new("wait_agent").with_arguments(
+                json!({"runs": ["r1"], "verbose": true})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
+        )
+        .await
+        .unwrap();
+    let verb_json = verb.structured_content.unwrap();
+    assert_eq!(
+        verb_json["finished"][0]["result"],
+        "full free-text result that is omitted by default"
+    );
+    assert_eq!(verb_json["finished"][0]["report"]["status"], "done");
+
+    sup.shutdown().await;
 }
 
 async fn real_fixture() -> Fixture {

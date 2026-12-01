@@ -245,6 +245,41 @@ async fn show(ctx: &Ctx, run: &str, diff: bool) -> Result<()> {
         if let Some(r) = &v.result {
             writeln!(w, "result:   {r}")?;
         }
+        if let Some(rep) = &v.report {
+            writeln!(w, "report:")?;
+            writeln!(w, "  status: {}", rep.status)?;
+            if !rep.checkpoints.is_empty() {
+                let met = rep.checkpoints.iter().filter(|c| c.met).count();
+                writeln!(w, "  checkpoints: {met}/{}", rep.checkpoints.len())?;
+                for cp in &rep.checkpoints {
+                    let state = if cp.met { "met" } else { "unmet" };
+                    writeln!(w, "    - {} ({state}): {}", cp.id, cp.evidence)?;
+                }
+            }
+            if !rep.blockers.is_empty() {
+                writeln!(w, "  blockers: {}", rep.blockers.join("; "))?;
+            }
+            if let Some(url) = &rep.pr_url {
+                writeln!(w, "  pr_url: {url}")?;
+            }
+            if let Some(tests) = &rep.tests {
+                writeln!(
+                    w,
+                    "  tests: {} passed, {} failed",
+                    tests.passed, tests.failed
+                )?;
+            }
+            if !rep.changed_files.is_empty() {
+                writeln!(w, "  changed_files: {}", rep.changed_files.join(", "))?;
+            }
+            if let Some(next) = &rep.next {
+                writeln!(w, "  next: {next}")?;
+            }
+            if let Some(notes) = &rep.notes {
+                writeln!(w, "  notes: {notes}")?;
+            }
+            writeln!(w, "  source: {}", rep.source)?;
+        }
         if !v.messages.is_empty() {
             writeln!(w, "messages:")?;
             for m in &v.messages {
@@ -287,6 +322,7 @@ async fn watch(ctx: &Ctx, run: &str) -> Result<ExitCode> {
             runs: vec![v.run_id.clone()],
             timeout_ms: Some(30_000),
             include_progress: true,
+            verbose: false,
         };
         let call = client.call::<_, WaitResult>(METHOD_WAIT_AGENT, params);
         tokio::pin!(call);

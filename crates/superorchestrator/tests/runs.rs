@@ -57,6 +57,7 @@ async fn runs_list_show_and_join_print() {
                 runs: vec![r.run_id.clone()],
                 timeout_ms: Some(20_000),
                 include_progress: true,
+                verbose: false,
             },
         )
         .await
@@ -85,6 +86,55 @@ async fn runs_list_show_and_join_print() {
     // `--diff` is accepted; a run without a worktree has nothing to show.
     let (out, ok) = cli(&e, &["runs", "show", prefix, "--diff"]).await;
     assert!(ok && !out.contains("diff:"), "{out}");
+
+    // When a report is stored on the run, `runs show` prints both result and `report:`,
+    // and `--json` includes `report`.
+    let report = json!({
+        "status": "partial",
+        "checkpoints": [
+            {"id": "tests", "met": true, "evidence": "cargo test passed"},
+            {"id": "docs", "met": false, "evidence": "pending"}
+        ],
+        "blockers": ["waiting on review"],
+        "pr_url": "https://example.com/pr/1",
+        "tests": {"passed": 12, "failed": 1},
+        "changed_files": ["src/main.rs"],
+        "next": "update docs",
+        "notes": "mostly done",
+        "source": "child"
+    });
+    e.store()
+        .set_run_report(&r.run_id, &report.to_string())
+        .unwrap();
+    let (out, ok) = cli(&e, &["runs", "show", prefix]).await;
+    assert!(ok);
+    for needle in [
+        "result:",
+        "report:",
+        "partial",
+        "1/2",
+        "tests",
+        "cargo test passed",
+        "docs",
+        "pending",
+        "waiting on review",
+        "https://example.com/pr/1",
+        "12 passed, 1 failed",
+        "src/main.rs",
+        "update docs",
+        "mostly done",
+        "child",
+    ] {
+        assert!(out.contains(needle), "missing {needle:?} in:\n{out}");
+    }
+    let (out, ok) = cli(&e, &["runs", "show", prefix, "--json"]).await;
+    assert!(ok);
+    let show_json: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(show_json["report"]["status"], "partial");
+    assert_eq!(
+        show_json["report"]["checkpoints"].as_array().unwrap().len(),
+        2
+    );
 
     let (out, ok) = cli(&e, &["join", prefix]).await;
     assert!(ok);
