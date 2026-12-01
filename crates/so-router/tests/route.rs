@@ -70,6 +70,7 @@ async fn serve_with_delays(script: Vec<(u16, Value, usize)>, delays: Vec<u64>) -
     };
     let app = Router::new()
         .route("/decisions", post(handler))
+        .route("/decisions/clef", post(handler))
         .with_state(fake.clone());
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/decisions", l.local_addr().unwrap());
@@ -2102,6 +2103,187 @@ async fn task_family_choice_probability_used_when_confidence_key_missing() {
 
 // ---- decision cache ----
 
+fn enable_clef(w: &mut World, endpoint: &str) {
+    w.config.set("router.decider", "clef").unwrap();
+    w.config.set("router.clef.endpoint", endpoint).unwrap();
+    let key_file = w._dir.path().join("cloudflare.env");
+    std::fs::write(
+        &key_file,
+        "export CLOUDFLARE_ACCOUNT_ID='file-account'\nCLOUDFLARE_API_TOKEN=file-token\n",
+    )
+    .unwrap();
+    w.config
+        .set("router.clef.key_file", key_file.to_str().unwrap())
+        .unwrap();
+}
+
+fn clef_answer(model: &str, score: f64, conf: f64) -> Value {
+    let mut result = answer(score, conf);
+    result["model"] = json!(model);
+    result["usage"] = json!({"input_tokens": 189, "output_tokens": 7});
+    json!({"result": result, "success": true, "errors": [], "messages": []})
+}
+
+fn clef_error(code: u16) -> Value {
+    json!({"result": null, "success": false, "errors": [{"code": code, "message": "file-token"}]})
+}
+
+#[tokio::test]
+async fn clef_routes_with_shared_payload_env_overrides_and_input_only_cost() {
+    let (url, fake) = serve(vec![(200, clef_answer("clef", 3.4, 0.4), 0)]).await;
+    let mut w = world(&url, false);
+    enable_clef(&mut w, &url.replace("/decisions", "/{account_id}/{model}"));
+    w.config.set("router.decider", "jev").unwrap();
+    w.config.set("router.clef.min_confidence", "0.35").unwrap();
+    let mut inputs = w.inputs();
+    inputs.env = |name| {
+        match name {
+            "SUPERORCHESTRATOR_DECIDER" => Some("clef"),
+            "SUPERORCHESTRATOR_CLEF_MODEL" => Some(" clef "),
+            "CLOUDFLARE_ACCOUNT_ID" => Some("decisions"),
+            "CLOUDFLARE_API_TOKEN" => Some("env-token"),
+            _ => None,
+        }
+        .map(str::to_owned)
+    };
+    let out = route_detailed(&inputs, &params("scope the work"))
+        .await
+        .unwrap();
+    let result = out.result;
+    assert_eq!(serde_json::to_value(result.source).unwrap(), "clef");
+    assert_eq!(result.complexity, Some(85.0));
+    assert_eq!(result.confidence, Some(0.4));
+    assert!(result.rationale.starts_with("Clef rated complexity 85.0"));
+    assert_eq!(result.decider_model.as_deref(), Some("clef"));
+    assert_eq!(result.usage.input_tokens, 189);
+    assert_eq!(result.usage.output_tokens, 7);
+    assert_eq!(result.usage.cost, 189.0 * 0.24 / 1_000_000.0);
+    assert_eq!(out.fallback_reason, None);
+    assert_eq!(fake.hits.load(Ordering::SeqCst), 1);
+    let seen = fake.seen.lock().unwrap();
+    assert_eq!(seen[0].0, "Bearer env-token");
+    assert_eq!(
+        seen[0].1,
+        json!({
+            "model": "clef",
+            "state": {"task_content": "scope the work", "agent": "worker"},
+            "questions": {"complexity": {
+                "type": "score",
+                "instructions": w.config.router.instruction,
+                "criteria": so_core::config::COMPLEXITY_ANCHORS
+            }}
+        })
+    );
+}
+
+#[tokio::test]
+async fn clef_failure_falls_back_to_jev_then_uses_jevs_unreachable_policy() {
+    let (clef, clef_fake) = serve(vec![(200, clef_error(10000), 0)]).await;
+    let (jev, jev_fake) = serve(vec![(200, answer(2.0, 0.9), 0), (401, json!({}), 0)]).await;
+    let mut w = world(&jev, true);
+    enable_clef(&mut w, &clef);
+    let route = params("fix the thing");
+    let first = route_detailed(
+        &RouteInputs {
+            env: |_| None,
+            ..w.inputs()
+        },
+        &route,
+    )
+    .await
+    .unwrap();
+    assert_eq!(first.result.source, RouteSource::Jev);
+    let reason = first.fallback_reason.unwrap();
+    assert!(
+        reason.contains("Clef") && reason.contains("10000"),
+        "{reason}"
+    );
+    assert!(!reason.contains("file-token"));
+    assert!(first.result.rationale.contains("Clef"));
+
+    w.config.router.jev.on_unreachable = OnUnreachable::Heuristic;
+    let second = route_detailed(
+        &RouteInputs {
+            env: |_| None,
+            ..w.inputs()
+        },
+        &route,
+    )
+    .await
+    .unwrap();
+    assert_eq!(second.result.source, RouteSource::Heuristic);
+    let reason = second.fallback_reason.unwrap();
+    assert!(
+        reason.contains("Clef") && reason.contains("Jev"),
+        "{reason}"
+    );
+    assert_eq!(clef_fake.hits.load(Ordering::SeqCst), 2);
+    assert_eq!(jev_fake.hits.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn clef_confidence_override_does_not_change_jev_gate() {
+    let (clef, _) = serve(vec![(200, clef_answer("clef-flash", 1.0, 0.2), 0)]).await;
+    let (jev, _) = serve(vec![(200, answer(2.0, 0.4), 0)]).await;
+    let mut w = world(&jev, true);
+    enable_clef(&mut w, &clef);
+    w.config.set("router.clef.min_confidence", "0.35").unwrap();
+    let inputs = RouteInputs {
+        env: |_| None,
+        ..w.inputs()
+    };
+    let out = route_detailed(&inputs, &params("fix the thing"))
+        .await
+        .unwrap();
+    assert_eq!(out.result.source, RouteSource::Heuristic);
+    let reason = out.fallback_reason.unwrap();
+    assert!(
+        reason.contains("Clef decision rejected") && reason.contains("Jev decision rejected"),
+        "{reason}"
+    );
+    assert_eq!(out.result.usage.input_tokens, 201);
+    assert_eq!(out.result.usage.cost, 0.001 + 189.0 * 0.038 / 1_000_000.0);
+}
+
+#[tokio::test]
+async fn clef_unreachable_policy_applies_without_a_jev_key() {
+    let (clef, fake) = serve(vec![(200, clef_error(403), 0)]).await;
+    let mut w = world(&clef, false);
+    enable_clef(&mut w, &clef);
+    let route = params("fix the thing");
+    let err = route_detailed(
+        &RouteInputs {
+            env: |_| None,
+            ..w.inputs()
+        },
+        &route,
+    )
+    .await
+    .unwrap_err();
+    let RouterError::DeciderUnreachable(reason) = err else {
+        panic!("{err}")
+    };
+    assert!(
+        reason.contains("Clef") && reason.contains("403"),
+        "{reason}"
+    );
+    assert!(!reason.contains("file-token"));
+    assert_eq!(fake.hits.load(Ordering::SeqCst), 1);
+    w.config
+        .set("router.clef.on_unreachable", "heuristic")
+        .unwrap();
+    let out = route_detailed(
+        &RouteInputs {
+            env: |_| None,
+            ..w.inputs()
+        },
+        &route,
+    )
+    .await
+    .unwrap();
+    assert_eq!(out.result.source, RouteSource::Heuristic);
+}
+
 async fn route_cached(
     w: &World,
     cache: Option<&so_router::DecisionCache>,
@@ -2141,6 +2323,35 @@ async fn a_repeated_prompt_is_answered_from_the_cache() {
         "{}",
         b.rationale
     );
+}
+
+#[tokio::test]
+async fn cache_separates_deciders_with_the_same_model_and_endpoint() {
+    let (url, fake) = serve(vec![
+        (200, answer(3.4, 0.9), 0),
+        (200, clef_answer("clef-flash", 1.0, 0.9), 0),
+        (200, clef_answer("clef", 2.0, 0.9), 0),
+    ])
+    .await;
+    let mut w = world(&url, true);
+    w.config.router.jev.model = "clef-flash".into();
+    let cache = so_router::DecisionCache::default();
+    let jev = route_cached(&w, Some(&cache), "same task").await;
+    assert_eq!(jev.source, RouteSource::Jev);
+    enable_clef(&mut w, &url);
+    let clef = route_cached(&w, Some(&cache), "same task").await;
+    assert_eq!(serde_json::to_value(clef.source).unwrap(), "clef");
+    assert_eq!(clef.complexity, Some(25.0));
+    assert_eq!(clef.usage.cost, 189.0 * 0.038 / 1_000_000.0);
+    assert!(!clef.decider_cached);
+    let cached = route_cached(&w, Some(&cache), "same task").await;
+    assert!(cached.decider_cached);
+    assert_eq!(cached.usage.cost, 0.0);
+    w.config.set("router.clef.model", "clef").unwrap();
+    let changed = route_cached(&w, Some(&cache), "same task").await;
+    assert_eq!(changed.complexity, Some(50.0));
+    assert!(!changed.decider_cached);
+    assert_eq!(fake.hits.load(Ordering::SeqCst), 3);
 }
 
 #[tokio::test]

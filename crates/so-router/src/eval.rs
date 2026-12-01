@@ -7,9 +7,11 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use so_core::Choice;
+use so_core::config::{Decider, JevModels, ModelSource};
 use so_core::proto::RouteParams;
 
-use crate::route::{RouteCtx, eligible_choice_ids, route_with};
+use crate::clef;
+use crate::route::{DeciderMode, RouteCtx, eligible_choice_ids, route_with_decider};
 
 const BUNDLED_EN: &str = include_str!("../evals/en.jsonl");
 const BUNDLED_VI: &str = include_str!("../evals/vi.jsonl");
@@ -94,7 +96,7 @@ pub struct CaseRecord {
     /// The decider model that answered (also when its answer was rejected).
     pub decider_model: Option<String>,
     pub confidence: Option<f64>,
-    /// Jev's probabilities per complexity anchor ("0".."4"), also kept when the gate rejected
+    /// The decider's probabilities per complexity anchor ("0".."4"), also kept when the gate rejected
     /// the answer.
     pub probabilities: BTreeMap<String, f64>,
     /// Why the decider's answer was not used (no task text, no credentials).
@@ -122,8 +124,9 @@ pub struct EvalReport {
     /// Cases where the decider was wanted but its answer was not used.
     pub fallback_count: usize,
     pub errors_count: usize,
+    pub decider: Decider,
     /// The decider models in effect (env > config > default) and where each came from.
-    pub decider_models: so_core::config::JevModels,
+    pub decider_models: JevModels,
     pub sources: BTreeMap<String, usize>,
     pub latency_ms: Latency,
     pub total_cost: f64,
@@ -139,16 +142,25 @@ fn percentile(sorted: &[f64], q: f64) -> f64 {
     sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - pos.floor())
 }
 
-fn source_name(s: so_core::proto::RouteSource) -> &'static str {
-    match s {
-        so_core::proto::RouteSource::Jev => "jev",
-        so_core::proto::RouteSource::Heuristic => "heuristic",
-        so_core::proto::RouteSource::Pinned => "pinned",
-    }
-}
-
 /// Replays `cases` sequentially against the live router state in `ctx`.
 pub async fn evaluate(ctx: &RouteCtx<'_>, cases: &[Case]) -> EvalReport {
+    evaluate_cases(ctx, cases, None).await
+}
+
+pub async fn evaluate_with_decider(
+    ctx: &RouteCtx<'_>,
+    cases: &[Case],
+    decider: Decider,
+) -> EvalReport {
+    evaluate_cases(ctx, cases, Some(decider)).await
+}
+
+async fn evaluate_cases(
+    ctx: &RouteCtx<'_>,
+    cases: &[Case],
+    selected: Option<Decider>,
+) -> EvalReport {
+    let mode = selected.map_or(DeciderMode::Configured, DeciderMode::Selected);
     let mut records = Vec::new();
     let mut sources: BTreeMap<String, usize> = BTreeMap::new();
     let mut latencies = Vec::new();
@@ -175,7 +187,7 @@ pub async fn evaluate(ctx: &RouteCtx<'_>, cases: &[Case]) -> EvalReport {
             ..RouteParams::default()
         };
         let started = Instant::now();
-        let routed = route_with(ctx, &params).await;
+        let routed = route_with_decider(ctx, &params, mode).await;
         let latency_ms = started.elapsed().as_secs_f64() * 1000.0;
         latencies.push(latency_ms);
         let rec = match routed {
@@ -196,7 +208,7 @@ pub async fn evaluate(ctx: &RouteCtx<'_>, cases: &[Case]) -> EvalReport {
                     complexity_ok,
                     correct: case.expected_choices.contains(&r.choice_id),
                     eligible: eligible.contains(&r.choice_id),
-                    source: source_name(r.source).into(),
+                    source: r.source.as_str().into(),
                     decider_model: r.decider_model.clone(),
                     confidence: r.confidence,
                     probabilities: r.probabilities.clone(),
@@ -242,6 +254,20 @@ pub async fn evaluate(ctx: &RouteCtx<'_>, cases: &[Case]) -> EvalReport {
     let n = records.len().max(1) as f64;
     latencies.sort_by(f64::total_cmp);
     let scored: Vec<bool> = records.iter().filter_map(|r| r.complexity_ok).collect();
+    let router = &ctx.config.router;
+    let decider =
+        selected.unwrap_or_else(|| router.resolve_decider(ctx.env).unwrap_or(router.decider));
+    let decider_models = match decider {
+        Decider::Clef => {
+            let (model, source) = router
+                .clef
+                .resolve_model(ctx.env)
+                .or_else(|_| router.clef.resolve_model(|_| None))
+                .unwrap_or((router.clef.model, ModelSource::Config));
+            clef::model_details(model, source)
+        }
+        Decider::Jev => router.jev.resolve_models(ctx.env),
+    };
     EvalReport {
         case_count: records.len(),
         accuracy: records.iter().filter(|r| r.correct).count() as f64 / n,
@@ -250,7 +276,8 @@ pub async fn evaluate(ctx: &RouteCtx<'_>, cases: &[Case]) -> EvalReport {
         eligible_compliance: records.iter().filter(|r| r.eligible).count() as f64 / n,
         fallback_count: fallbacks,
         errors_count: errors,
-        decider_models: ctx.config.router.jev.resolve_models(ctx.env),
+        decider,
+        decider_models,
         sources,
         latency_ms: Latency {
             p50: percentile(&latencies, 0.5),

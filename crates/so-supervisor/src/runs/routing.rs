@@ -14,7 +14,7 @@ use so_core::proto::{
     DECIDER_UNREACHABLE, RouteParams, RouteResult, RouteSource, RpcError, UNAVAILABLE,
 };
 use so_core::{AccountFile, Config, Harness};
-use so_router::{Catalog, RouteOutcome, Snapshot, route::MAX_PROMPT_CHARS};
+use so_router::{Catalog, DeciderMode, RouteOutcome, Snapshot, route::MAX_PROMPT_CHARS};
 
 use super::{R, RunManager, lock, rpc};
 use crate::catalog::cached_catalog;
@@ -97,14 +97,15 @@ impl RunManager {
         }
     }
 
-    fn route_env<'a>(&'a self, config: &'a Config, ignore_caps: bool) -> RouteEnv<'a> {
+    fn route_env<'a>(&'a self, config: &'a Config, decider_mode: DeciderMode) -> RouteEnv<'a> {
         RouteEnv {
             store: &self.inner.store,
             config,
             paths: &self.inner.paths,
             http: &self.inner.http,
-            ignore_caps,
+            ignore_caps: false,
             cache: Some(&self.inner.decisions),
+            decider_mode,
         }
     }
 
@@ -118,7 +119,7 @@ impl RunManager {
     /// `recovery` is set for mid-run recovery (a failover or a queued reroute). Those must not
     /// fail a run because the decider is down: an outage degrades to the heuristic, and the
     /// flag remembers it so the decider is not asked again within the same recovery. An
-    /// explicit request (`recovery: None`) follows `router.jev.on_unreachable`.
+    /// explicit request (`recovery: None`) follows the last decider's outage policy.
     pub(crate) async fn route_run(
         &self,
         prompt: &str,
@@ -131,7 +132,7 @@ impl RunManager {
         let Some(outage) = recovery else {
             return self
                 .route_run_with(
-                    &self.inner.config,
+                    self.route_env(&self.inner.config, DeciderMode::Configured),
                     prompt,
                     pins,
                     exclude_accounts,
@@ -142,14 +143,15 @@ impl RunManager {
         };
         let mut config = self.inner.config.clone();
         config.router.jev.on_unreachable = OnUnreachable::Heuristic;
-        if outage.load(Ordering::SeqCst) {
-            // Already known to be down in this recovery: no key means no decider call.
-            config.router.jev.key_env = "SUPERORCHESTRATOR_DECIDER_SKIPPED".into();
-            config.router.jev.key_file = None;
-        }
+        config.router.clef.on_unreachable = OnUnreachable::Heuristic;
+        let mode = if outage.load(Ordering::SeqCst) {
+            DeciderMode::Disabled
+        } else {
+            DeciderMode::Configured
+        };
         let routed = self
             .route_run_with(
-                &config,
+                self.route_env(&config, mode),
                 prompt,
                 pins,
                 exclude_accounts,
@@ -157,9 +159,10 @@ impl RunManager {
                 queue_over_cap,
             )
             .await?;
-        if let Some(why) = routed.decision["fallback_reason"]
-            .as_str()
-            .filter(|w| w.contains("decider unreachable"))
+        if routed.result.source == RouteSource::Heuristic
+            && let Some(why) = routed.decision["fallback_reason"]
+                .as_str()
+                .filter(|w| w.contains("decider unreachable"))
             && !outage.swap(true, Ordering::SeqCst)
         {
             tracing::warn!(
@@ -172,13 +175,14 @@ impl RunManager {
 
     async fn route_run_with(
         &self,
-        config: &Config,
+        env: RouteEnv<'_>,
         prompt: &str,
         pins: &RoutePins,
         exclude_accounts: &[String],
         choice: ChoiceFilter<'_>,
         queue_over_cap: bool,
     ) -> R<Routed> {
+        let config = env.config;
         let agent = pins.agent.clone().unwrap_or_else(|| "worker".into());
         let mut skip = exclude_accounts.to_vec();
         if !pins.allow_accounts.is_empty() {
@@ -204,7 +208,6 @@ impl RunManager {
             model: pins.model.clone(),
             effort: pins.effort.clone(),
         };
-        let env = self.route_env(config, false);
         let mut attempt = None;
         if let Some(cid) = choice.only {
             params.exclude = config
@@ -225,7 +228,14 @@ impl RunManager {
             _ => route_decide(&env, &params).await,
         };
         if queue_over_cap && outcome.as_ref().is_err_and(|e| e.code == UNAVAILABLE) {
-            outcome = route_decide(&self.route_env(config, true), &params).await;
+            outcome = route_decide(
+                &RouteEnv {
+                    ignore_caps: true,
+                    ..env
+                },
+                &params,
+            )
+            .await;
         }
         let outcome = match outcome {
             Err(e) if e.code == UNAVAILABLE && pins.harness.is_some() => {

@@ -327,6 +327,9 @@ pub enum RouteSub {
     Eval {
         #[arg(long)]
         cases: Option<PathBuf>,
+        /// Select the decider for this eval (clef or jev)
+        #[arg(long)]
+        decider: Option<so_core::config::Decider>,
         #[arg(long)]
         require_live: bool,
         #[arg(long)]

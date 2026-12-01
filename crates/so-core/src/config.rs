@@ -122,6 +122,126 @@ pub enum OnUnreachable {
     Heuristic,
 }
 
+pub const ENV_DECIDER: &str = "SUPERORCHESTRATOR_DECIDER";
+pub const ENV_CLEF_MODEL: &str = "SUPERORCHESTRATOR_CLEF_MODEL";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Decider {
+    Clef,
+    #[default]
+    Jev,
+}
+
+impl Decider {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Clef => "clef",
+            Self::Jev => "jev",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Clef => "Clef",
+            Self::Jev => "Jev",
+        }
+    }
+}
+
+impl std::str::FromStr for Decider {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
+        match value.trim() {
+            "clef" => Ok(Self::Clef),
+            "jev" => Ok(Self::Jev),
+            _ => Err("expected clef or jev"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClefModel {
+    Clef,
+    #[default]
+    ClefFlash,
+}
+
+impl ClefModel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Clef => "clef",
+            Self::ClefFlash => "clef-flash",
+        }
+    }
+}
+
+impl std::str::FromStr for ClefModel {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
+        match value.trim() {
+            "clef" => Ok(Self::Clef),
+            "clef-flash" => Ok(Self::ClefFlash),
+            _ => Err("expected clef or clef-flash"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ClefModel {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        String::deserialize(deserializer)?
+            .parse()
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Clef {
+    /// Dotenv file holding the Cloudflare account ID and API token.
+    pub key_file: String,
+    /// Workers AI URL, with account ID and model placeholders.
+    pub endpoint: String,
+    pub model: ClefModel,
+    pub timeout: HumanDuration,
+    pub on_unreachable: OnUnreachable,
+    pub min_confidence: Option<f64>,
+}
+
+impl Default for Clef {
+    fn default() -> Self {
+        Self {
+            key_file: "~/.config/superorchestrator/cloudflare.env".into(),
+            endpoint: "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}".into(),
+            model: ClefModel::default(),
+            timeout: HumanDuration::from_secs(10),
+            on_unreachable: OnUnreachable::Error,
+            min_confidence: None,
+        }
+    }
+}
+
+impl Clef {
+    pub fn resolve_model(
+        &self,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> std::result::Result<(ClefModel, ModelSource), &'static str> {
+        match env(ENV_CLEF_MODEL).filter(|v| !v.trim().is_empty()) {
+            Some(value) => value
+                .parse()
+                .map(|model| (model, ModelSource::Env))
+                .map_err(|_| "SUPERORCHESTRATOR_CLEF_MODEL must be clef or clef-flash"),
+            None if self.model == ClefModel::default() => Ok((self.model, ModelSource::Default)),
+            None => Ok((self.model, ModelSource::Config)),
+        }
+    }
+}
+
 /// Environment variable that overrides `router.jev.model`.
 pub const ENV_ROUTER_MODEL: &str = "SUPERORCHESTRATOR_ROUTER_MODEL";
 /// Environment variable that overrides `router.jev.fallback_model` (`none` disables it).
@@ -493,12 +613,26 @@ pub struct Router {
     pub priority: Vec<Harness>,
     pub weights: Weights,
     pub instruction: String,
+    pub decider: Decider,
+    pub clef: Clef,
     pub jev: Jev,
     pub policy: Policy,
     pub levels: Vec<Level>,
 }
 
 impl Router {
+    pub fn resolve_decider(
+        &self,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> std::result::Result<Decider, &'static str> {
+        match env(ENV_DECIDER).filter(|v| !v.trim().is_empty()) {
+            Some(value) => value
+                .parse()
+                .map_err(|_| "SUPERORCHESTRATOR_DECIDER must be clef or jev"),
+            None => Ok(self.decider),
+        }
+    }
+
     /// Whether the decider should be asked for the task family: some level lists models
     /// for at least one family.
     pub fn asks_task_family(&self) -> bool {
@@ -519,6 +653,8 @@ impl Default for Router {
             ],
             weights: Weights::default(),
             instruction: DEFAULT_ROUTER_INSTRUCTION.to_string(),
+            decider: Decider::default(),
+            clef: Clef::default(),
             jev: Jev::default(),
             policy: Policy::default(),
             levels: default_levels(),
@@ -663,9 +799,10 @@ pub struct Config {
 const OLD_CHOICES_HINT: &str = "list models on each [[router.levels]] entry as harness/model/effort, e.g. models = [\"codex/gpt-6.1-sol/high\"] (docs/guide/routing.md)";
 
 /// Optional keys are absent from the default value tree, so they are listed here.
-const OPTION_KEYS: [&str; 5] = [
+const OPTION_KEYS: [&str; 6] = [
     "ui.token",
     "router.jev.key_file",
+    "router.clef.min_confidence",
     "defaults.harness",
     "defaults.model",
     "defaults.effort",
@@ -717,6 +854,14 @@ impl Config {
         }
         if self.limits.max_children == 0 {
             return Err("limits.max_children must be at least 1".into());
+        }
+        if self
+            .router
+            .clef
+            .min_confidence
+            .is_some_and(|confidence| !(0.0..=1.0).contains(&confidence))
+        {
+            return Err("router.clef.min_confidence must be between 0 and 1".into());
         }
         self.validate_levels()
     }
@@ -1543,6 +1688,7 @@ mod tests {
         let mut full = Config::default();
         full.ui.token = Some("t".into());
         full.router.jev.key_file = Some("f".into());
+        full.router.clef.min_confidence = Some(0.4);
         full.defaults = Defaults {
             harness: Some(Harness::Agy),
             model: Some("m".into()),
@@ -1815,5 +1961,73 @@ mod tests {
         let encoded = toml::to_string(&c).unwrap();
         let decoded: Config = toml::from_str(&encoded).unwrap();
         assert_eq!(decoded.orchestrator.reserved_accounts, vec!["codex-1"]);
+    }
+
+    #[test]
+    fn clef_defaults_and_dotted_keys() {
+        let mut cfg = Config::default();
+        for (key, value) in [
+            ("router.decider", "jev"),
+            ("router.clef.model", "clef-flash"),
+            ("router.clef.timeout", "10s"),
+            ("router.clef.on_unreachable", "error"),
+            (
+                "router.clef.key_file",
+                "~/.config/superorchestrator/cloudflare.env",
+            ),
+            (
+                "router.clef.endpoint",
+                "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}",
+            ),
+        ] {
+            assert_eq!(cfg.get(key).unwrap().as_deref(), Some(value));
+        }
+        assert_eq!(cfg.get("router.clef.min_confidence").unwrap(), None);
+        cfg.set("router.decider", "clef").unwrap();
+        cfg.set("router.clef.min_confidence", "0.35").unwrap();
+        assert_eq!(cfg.get("router.decider").unwrap().as_deref(), Some("clef"));
+        assert_eq!(
+            cfg.get("router.clef.min_confidence").unwrap().as_deref(),
+            Some("0.35")
+        );
+        assert!(cfg.set("router.clef.model", "unknown").is_err());
+    }
+
+    #[test]
+    fn clef_table_rejects_unknown_fields_and_invalid_models() {
+        let path = std::path::Path::new("config.toml");
+        let valid = "[router]\ndecider = 'clef'\n[router.clef]\nmodel = ' clef '\n";
+        assert!(Config::parse(valid, path).is_ok());
+        for field in ["unknown = 'x'", "model = 'CLEF'", "model = 'clef-ultra'"] {
+            let text = format!("[router.clef]\n{field}\n");
+            assert!(Config::parse(&text, path).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn decider_and_clef_model_environment_overrides_are_validated() {
+        let router = Router::default();
+        assert_eq!(router.resolve_decider(|_| None), Ok(Decider::Jev));
+        assert_eq!(
+            router.resolve_decider(|name| (name == ENV_DECIDER).then(|| " clef ".into())),
+            Ok(Decider::Clef)
+        );
+        assert!(router.resolve_decider(|_| Some("other".into())).is_err());
+        assert_eq!(
+            router.clef.resolve_model(|_| Some(" ".into())),
+            Ok((ClefModel::ClefFlash, ModelSource::Default))
+        );
+        assert_eq!(
+            router
+                .clef
+                .resolve_model(|name| (name == ENV_CLEF_MODEL).then(|| " clef ".into())),
+            Ok((ClefModel::Clef, ModelSource::Env))
+        );
+        assert!(
+            router
+                .clef
+                .resolve_model(|_| Some("clef-preview".into()))
+                .is_err()
+        );
     }
 }
