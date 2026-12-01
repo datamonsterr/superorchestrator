@@ -92,7 +92,7 @@ impl Notifications {
             last.retain(|_, t| now.duration_since(*t) < self.window);
             last.insert(k, now);
         }
-        let title = format!("superorchestrator: {event}");
+        let title = format!("so: {event}");
         let reason = short(reason);
         let body = if reason.is_empty() {
             short(name)
@@ -152,7 +152,7 @@ pub fn desktop_command(title: &str, body: &str) -> Option<(&'static str, Vec<Str
         Some((
             "notify-send",
             vec![
-                "--app-name=superorchestrator".into(),
+                "--app-name=so".into(),
                 "--".into(),
                 title.into(),
                 body.into(),
@@ -279,7 +279,7 @@ pub(crate) mod tests {
         let long = "word ".repeat(100);
         n.notify("escalated", "r", "name", &long).await;
         let sent = lock(&rec.sent);
-        assert_eq!(sent[0].0, "superorchestrator: escalated");
+        assert_eq!(sent[0].0, "so: escalated");
         assert!(sent[0].1.starts_with("name: word word"));
         assert!(sent[0].1.chars().count() <= "name: ".len() + MAX_REASON_CHARS);
         assert!(sent[0].1.ends_with('…'));

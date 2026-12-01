@@ -1600,7 +1600,7 @@ async fn a_silent_run_is_nudged_three_times_then_escalated_and_recovers() {
     {
         let sent = sent.lock().unwrap();
         assert_eq!(sent.len(), 1);
-        assert_eq!(sent[0].0, "superorchestrator: escalated");
+        assert_eq!(sent[0].0, "so: escalated");
         assert!(sent[0].1.starts_with("stally"));
         assert!(!sent[0].1.contains(PROMPT));
     }
@@ -2339,7 +2339,7 @@ async fn an_unanswered_question_raises_question_waiting() {
     {
         let sent = sent.lock().unwrap();
         assert_eq!(sent.len(), 1);
-        assert_eq!(sent[0].0, "superorchestrator: question_waiting_10m");
+        assert_eq!(sent[0].0, "so: question_waiting_10m");
         assert!(sent[0].1.starts_with("asker"));
         assert!(
             !sent[0].1.contains("secret question"),
@@ -2720,7 +2720,7 @@ async fn accept_merge_commits_without_a_git_identity() {
     assert!(env.repo.join("loose.txt").exists());
     if !name_set {
         let author = git(&env.repo, &["log", "--format=%an", "-n", "2"]);
-        assert!(author.contains("superorchestrator"), "{author}");
+        assert!(author.contains("so"), "{author}");
     }
     h.shutdown().await;
 }

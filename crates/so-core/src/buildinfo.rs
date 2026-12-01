@@ -114,10 +114,10 @@ impl ExeWatch {
 pub fn restart_hint(pid: Option<u32>) -> String {
     let stop = match pid {
         Some(pid) => format!("`kill {pid}`"),
-        None => "stop the `superorchestrator daemon` process".to_string(),
+        None => "stop the `so daemon` process".to_string(),
     };
     format!(
-        "Restart the daemon: {stop} once no run is active; the next superorchestrator command starts the new binary."
+        "Restart the daemon: {stop} once no run is active; the next so command starts the new binary."
     )
 }
 

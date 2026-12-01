@@ -80,7 +80,7 @@ impl RunManager {
             if !path.exists() {
                 return Err(rpc(
                     NOT_FOUND,
-                    format!("account not found: `{name}`: run `superorchestrator account list` for configured accounts, or drop the `account` pin"),
+                    format!("account not found: `{name}`: run `so account list` for configured accounts, or drop the `account` pin"),
                 ));
             }
             AccountFile::load(&path).map_err(|e| rpc(UNAVAILABLE, format!("{e}: {name}")))
@@ -130,7 +130,7 @@ impl RunManager {
             return Err(rpc(
                 INVALID_PARAMS,
                 format!(
-                    "account {} is a {} account, not {h}: {hint} (accounts: `superorchestrator status`)",
+                    "account {} is a {} account, not {h}: {hint} (accounts: `so status`)",
                     account.name, account.harness
                 ),
             ));
@@ -139,7 +139,7 @@ impl RunManager {
             return Err(rpc(
                 UNAVAILABLE,
                 format!(
-                    "account {} is disabled: run `superorchestrator account enable {}`, or drop the `account` pin",
+                    "account {} is disabled: run `so account enable {}`, or drop the `account` pin",
                     account.name, account.name
                 ),
             ));
@@ -325,7 +325,7 @@ impl RunManager {
                 let mut found = None;
                 let mut last = rpc(
                     UNAVAILABLE,
-                    "no usable account for the requested route: run `superorchestrator status` for accounts and headroom, or pin `model` with a ref from `superorchestrator levels list`",
+                    "no usable account for the requested route: run `so status` for accounts and headroom, or pin `model` with a ref from `so levels list`",
                 );
                 for name in &routed.result.ranked_accounts {
                     match self.usable_account(name, Some(routed.result.harness)).await {

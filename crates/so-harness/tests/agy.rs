@@ -386,7 +386,7 @@ async fn per_run_gemini_dir_contents_modes_and_mcp_merge() {
     assert_eq!(mcp["extra"], 1, "unrelated keys survive");
     assert_eq!(mcp["mcpServers"]["other"]["command"], "/bin/other");
     assert_eq!(
-        mcp["mcpServers"]["superorchestrator"],
+        mcp["mcpServers"]["so"],
         json!({
             "command": "/bin/so-mcp",
             "args": ["mcp"],

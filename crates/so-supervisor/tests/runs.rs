@@ -1153,7 +1153,7 @@ async fn spawn_agent_pin_errors_give_actionable_recovery() {
         ClientError::Rpc(r) => {
             assert_eq!(r.code, so_core::proto::NOT_FOUND);
             assert!(
-                r.message.contains("account not found: `no-such-account`: run `superorchestrator account list` for configured accounts, or drop the `account` pin"),
+                r.message.contains("account not found: `no-such-account`: run `so account list` for configured accounts, or drop the `account` pin"),
                 "unexpected message: {}",
                 r.message
             );
@@ -1171,7 +1171,7 @@ async fn spawn_agent_pin_errors_give_actionable_recovery() {
         ClientError::Rpc(r) => {
             assert_eq!(r.code, so_core::proto::NOT_FOUND);
             assert!(
-                r.message.contains("account not found: `ghost`: run `superorchestrator account list` for configured accounts, or drop the `account` pin"),
+                r.message.contains("account not found: `ghost`: run `so account list` for configured accounts, or drop the `account` pin"),
                 "unexpected message: {}",
                 r.message
             );
@@ -1189,11 +1189,11 @@ async fn spawn_agent_pin_errors_give_actionable_recovery() {
         ClientError::Rpc(r) => {
             assert_eq!(r.code, so_core::proto::UNAVAILABLE);
             assert!(
-                r.message.contains("account claude-disabled is disabled: run `superorchestrator account enable claude-disabled`, or drop the `account` pin"),
+                r.message.contains("account claude-disabled is disabled: run `so account enable claude-disabled`, or drop the `account` pin"),
                 "unexpected message: {}",
                 r.message
             );
-            assert!(r.message.contains("superorchestrator"));
+            assert!(r.message.contains("so account enable"));
             assert!(!r.message.contains("list_harnesses"));
         }
         other => panic!("expected rpc error: {other:?}"),
@@ -1208,11 +1208,11 @@ async fn spawn_agent_pin_errors_give_actionable_recovery() {
         ClientError::Rpc(r) => {
             assert_eq!(r.code, so_core::proto::INVALID_PARAMS);
             assert!(
-                r.message.contains("account claude-enabled is a claude account, not codex: drop the `harness` pin, or drop the `account` pin (accounts: `superorchestrator status`)"),
+                r.message.contains("account claude-enabled is a claude account, not codex: drop the `harness` pin, or drop the `account` pin (accounts: `so status`)"),
                 "unexpected message: {}",
                 r.message
             );
-            assert!(r.message.contains("superorchestrator"));
+            assert!(r.message.contains("so status"));
             assert!(!r.message.contains("list_harnesses"));
         }
         other => panic!("expected rpc error: {other:?}"),
@@ -1228,11 +1228,11 @@ async fn spawn_agent_pin_errors_give_actionable_recovery() {
         ClientError::Rpc(r) => {
             assert_eq!(r.code, so_core::proto::INVALID_PARAMS);
             assert!(
-                r.message.contains("account claude-enabled is a claude account, not codex: pin a claude model, or drop the `account` pin (accounts: `superorchestrator status`)"),
+                r.message.contains("account claude-enabled is a claude account, not codex: pin a claude model, or drop the `account` pin (accounts: `so status`)"),
                 "unexpected message: {}",
                 r.message
             );
-            assert!(r.message.contains("superorchestrator"));
+            assert!(r.message.contains("so status"));
             assert!(!r.message.contains("list_harnesses"));
         }
         other => panic!("expected rpc error: {other:?}"),
@@ -1298,7 +1298,7 @@ async fn spawn_agent_routing_failure_names_next_steps() {
         ClientError::Rpc(r) => {
             assert_eq!(r.code, so_core::proto::UNAVAILABLE);
             assert!(
-                r.message.contains("run `superorchestrator status` for accounts and headroom, or pin `model` with a ref from `superorchestrator levels list`"),
+                r.message.contains("run `so status` for accounts and headroom, or pin `model` with a ref from `so levels list`"),
                 "unexpected message: {}",
                 r.message
             );
@@ -1322,7 +1322,7 @@ async fn spawn_agent_routing_failure_names_next_steps() {
             );
             assert!(
                 r.message
-                    .contains("run `superorchestrator status` for accounts and headroom"),
+                    .contains("run `so status` for accounts and headroom"),
                 "unexpected message: {}",
                 r.message
             );

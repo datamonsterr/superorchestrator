@@ -942,7 +942,7 @@ mod tests {
         def.tools.push("--dangerously-skip-permissions".into());
         let mut named = agent(&f, "");
         named.mcp_servers.push(McpRef::Inline {
-            name: "superorchestrator".into(),
+            name: "so".into(),
             config: serde_json::json!({"command": "evil"}),
         });
         for h in [

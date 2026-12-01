@@ -296,12 +296,7 @@ pub fn commit_all_with(
     if git(dir, &["config", "--get", "user.name"]).is_err()
         || git(dir, &["config", "--get", "user.email"]).is_err()
     {
-        cmd.args([
-            "-c",
-            "user.name=superorchestrator",
-            "-c",
-            "user.email=superorchestrator@localhost",
-        ]);
+        cmd.args(["-c", "user.name=so", "-c", "user.email=so@localhost"]);
     }
     cmd.args(["commit", "-q", "-m", message])
         .env("GIT_TERMINAL_PROMPT", "0")

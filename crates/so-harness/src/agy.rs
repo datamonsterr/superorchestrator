@@ -242,7 +242,7 @@ pub fn prepare_gemini_dir(spec: &LaunchSpec, account: &Path) -> std::io::Result<
         .collect();
     if let Some(Value::Object(servers)) = root.get_mut("mcpServers") {
         servers.insert(
-            "superorchestrator".into(),
+            "so".into(),
             json!({
                 "command": spec.mcp.command,
                 "args": spec.mcp.args,

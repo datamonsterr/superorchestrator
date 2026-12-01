@@ -717,7 +717,7 @@ async fn spawned_server_gets_password_and_config_via_env_and_file() {
     );
     let cfg: Value = serde_json::from_str(&std::fs::read_to_string(&config_path).unwrap()).unwrap();
     assert_eq!(
-        cfg["mcp"]["superorchestrator"],
+        cfg["mcp"]["so"],
         json!({
             "type": "local",
             "command": ["/bin/so-mcp", "mcp"],

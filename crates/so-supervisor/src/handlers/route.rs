@@ -46,17 +46,17 @@ pub fn map_no_eligible(m: &str) -> String {
             .unwrap_or(rest);
         let pin_word = if pins.contains(',') { "pins" } else { "pin" };
         format!(
-            "{m}: drop or relax the {pins} {pin_word}, run `superorchestrator status` for accounts and headroom, or pin `model` with a ref from `superorchestrator levels list`"
+            "{m}: drop or relax the {pins} {pin_word}, run `so status` for accounts and headroom, or pin `model` with a ref from `so levels list`"
         )
     } else if m.contains("nothing matches") {
         format!(
-            "{m}: drop or relax pins, run `superorchestrator status` for accounts and headroom, or pin `model` with a ref from `superorchestrator levels list`"
+            "{m}: drop or relax pins, run `so status` for accounts and headroom, or pin `model` with a ref from `so levels list`"
         )
     } else if m.starts_with("no eligible choice") {
-        "no eligible choice: every model listed on a level is excluded, over its cap or out of headroom: run `superorchestrator status` for accounts and headroom, or pin `model` with a ref from `superorchestrator levels list`".to_string()
+        "no eligible choice: every model listed on a level is excluded, over its cap or out of headroom: run `so status` for accounts and headroom, or pin `model` with a ref from `so levels list`".to_string()
     } else {
         format!(
-            "{m}: run `superorchestrator status` for accounts and headroom, or pin `model` with a ref from `superorchestrator levels list`"
+            "{m}: run `so status` for accounts and headroom, or pin `model` with a ref from `so levels list`"
         )
     }
 }

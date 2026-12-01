@@ -488,7 +488,7 @@ impl UsageService {
 pub fn codex_probe_lines() -> Vec<String> {
     vec![
         json!({"id": 1, "method": "initialize", "params": {"clientInfo": {
-            "name": "superorchestrator", "title": null, "version": env!("CARGO_PKG_VERSION")}}})
+            "name": "so", "title": null, "version": env!("CARGO_PKG_VERSION")}}})
         .to_string(),
         json!({"method": "initialized"}).to_string(),
         json!({"id": 2, "method": "account/rateLimits/read"}).to_string(),

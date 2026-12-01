@@ -193,7 +193,7 @@ async fn daemon_build_mismatch_is_in_the_instructions() {
 async fn server_info_and_tool_counts() {
     let f = fixture(false).await;
     let info = f.client.peer_info().unwrap();
-    assert_eq!(info.server_info.as_ref().unwrap().name, "superorchestrator");
+    assert_eq!(info.server_info.as_ref().unwrap().name, "so");
     assert_eq!(
         info.server_info.as_ref().unwrap().version,
         env!("CARGO_PKG_VERSION")
@@ -694,7 +694,7 @@ async fn mcp_actionable_errors_for_unknown_run_refs_and_unavailable_pins() {
     assert_eq!(r.is_error, Some(true));
     let t = text(&r);
     assert!(
-        t.contains("nothing matches the pinned `harness` with an available account: drop or relax the `harness` pin, run `superorchestrator status` for accounts and headroom, or pin `model` with a ref from `superorchestrator levels list`"),
+        t.contains("nothing matches the pinned `harness` with an available account: drop or relax the `harness` pin, run `so status` for accounts and headroom, or pin `model` with a ref from `so levels list`"),
         "{t}"
     );
     assert!(t.contains("(code -32004)"), "{t}");
@@ -715,7 +715,7 @@ async fn mcp_actionable_errors_for_unknown_run_refs_and_unavailable_pins() {
     assert_eq!(r.is_error, Some(true));
     let t = text(&r);
     assert!(
-        t.contains("account not found: `missing-acc`: run `superorchestrator account list` for configured accounts, or drop the `account` pin"),
+        t.contains("account not found: `missing-acc`: run `so account list` for configured accounts, or drop the `account` pin"),
         "{t}"
     );
     assert!(t.contains("(code -32003)"), "{t}");

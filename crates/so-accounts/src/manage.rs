@@ -12,7 +12,7 @@ use crate::host::{HostEnv, canon, same_path};
 use crate::wrapper::{is_managed, remove_wrapper, write_wrapper};
 
 /// Command name wrappers `exec` into.
-pub const SELF_EXE: &str = "superorchestrator";
+pub const SELF_EXE: &str = "so";
 
 fn wrapper_dir(cfg: &Config, host: &HostEnv) -> Result<PathBuf> {
     host.expand(&cfg.accounts.wrapper_dir)

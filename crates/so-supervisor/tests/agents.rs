@@ -189,7 +189,7 @@ async fn list_agents_returns_user_and_project_agents() {
     assert_eq!(by("reviewer").source.as_deref(), Some("user"));
     assert_eq!(by("reviewer").harness.as_deref(), Some("claude"));
     assert_eq!(by("reviewer").description, "Reviews a diff.");
-    assert_eq!(by("proj").source.as_deref(), Some("superorchestrator"));
+    assert_eq!(by("proj").source.as_deref(), Some("so"));
     assert!(by("proj").path.as_deref().unwrap().ends_with("AGENT.md"));
     h.shutdown().await;
 }

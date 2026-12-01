@@ -111,7 +111,7 @@ fn run_config(spec: &LaunchSpec) -> Value {
     command.extend(spec.mcp.args.iter().cloned().map(Value::String));
     let mut config = json!({
         "$schema": "https://opencode.ai/config.json",
-        "mcp": {"superorchestrator": {
+        "mcp": {"so": {
             "type": "local",
             "command": command,
             "environment": env,
@@ -119,8 +119,7 @@ fn run_config(spec: &LaunchSpec) -> Value {
         }},
         "permission": {"*": "allow"},
     });
-    spec.agent
-        .merge_into(&mut config, ("mcp", "superorchestrator"));
+    spec.agent.merge_into(&mut config, ("mcp", "so"));
     config
 }
 

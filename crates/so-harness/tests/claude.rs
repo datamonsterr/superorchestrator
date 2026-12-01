@@ -380,7 +380,7 @@ async fn argv_modes_and_run_files() {
     assert!(log[1]["stdin"].as_str().unwrap().contains(PROMPT));
 
     let mcp: Value = serde_json::from_slice(&std::fs::read(run.join("mcp.json")).unwrap()).unwrap();
-    let srv = &mcp["mcpServers"]["superorchestrator"];
+    let srv = &mcp["mcpServers"]["so"];
     assert_eq!(srv["command"], "/bin/so-mcp");
     assert_eq!(srv["args"], json!(["--stdio"]));
     assert_eq!(srv["env"]["SO_SECRET_TOKEN"], "s3cret");

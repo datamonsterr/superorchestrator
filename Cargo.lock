@@ -3136,6 +3136,43 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5b3dc8af474f516a851ff4bd12db780f948b9250ad37211e4eec0bccea54e01b"
 
 [[package]]
+name = "so"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assert_cmd",
+ "chrono",
+ "clap",
+ "dialoguer",
+ "insta",
+ "predicates",
+ "ratatui",
+ "reqwest",
+ "rmcp",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "so-accounts",
+ "so-agents",
+ "so-core",
+ "so-harness",
+ "so-mcp",
+ "so-router",
+ "so-store",
+ "so-supervisor",
+ "so-usage",
+ "so-web",
+ "so-workflow",
+ "tempfile",
+ "tokio",
+ "toml",
+ "toml_edit",
+ "tracing",
+ "tracing-subscriber",
+ "unicode-width",
+]
+
+[[package]]
 name = "so-accounts"
 version = "0.1.0"
 dependencies = [
@@ -3425,43 +3462,6 @@ name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
-
-[[package]]
-name = "superorchestrator"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "assert_cmd",
- "chrono",
- "clap",
- "dialoguer",
- "insta",
- "predicates",
- "ratatui",
- "reqwest",
- "rmcp",
- "rusqlite",
- "serde",
- "serde_json",
- "so-accounts",
- "so-agents",
- "so-core",
- "so-harness",
- "so-mcp",
- "so-router",
- "so-store",
- "so-supervisor",
- "so-usage",
- "so-web",
- "so-workflow",
- "tempfile",
- "tokio",
- "toml",
- "toml_edit",
- "tracing",
- "tracing-subscriber",
- "unicode-width",
-]
 
 [[package]]
 name = "syn"
