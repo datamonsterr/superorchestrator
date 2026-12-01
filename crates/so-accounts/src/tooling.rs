@@ -600,13 +600,45 @@ fn otherskill_marker(harness: Harness) -> String {
     format!("'find' '--agent' '{}'", agent_name(harness))
 }
 
+fn owner_otherskill_config(host: &HostEnv) -> Option<PathBuf> {
+    let path = host.home.join(".config/otherskill/otherskill.config.json");
+    path.is_file().then_some(path)
+}
+
 fn otherskill_command(launcher: &Path, host: &HostEnv, harness: Harness) -> String {
-    format!(
+    let mut cmd = format!(
         "{} 'find' '--agent' {} '--home' {}",
         shell_quote(&launcher.to_string_lossy()),
         shell_quote(agent_name(harness)),
         shell_quote(&host.home.to_string_lossy()),
-    )
+    );
+    if let Some(cfg_path) = owner_otherskill_config(host) {
+        cmd.push_str(" '--config' ");
+        cmd.push_str(&shell_quote(&cfg_path.to_string_lossy()));
+    }
+    cmd
+}
+
+fn rewrite_opencode_plugin(raw: &str, stage_dir: &str, host: &HostEnv) -> Result<String> {
+    let host_home_str = host.home.to_string_lossy();
+    let rewritten = raw.replace(stage_dir, host_home_str.as_ref());
+    let Some(cfg_path) = owner_otherskill_config(host) else {
+        return Ok(rewritten);
+    };
+    let home_json =
+        serde_json::to_string(host_home_str.as_ref()).map_err(|e| AccountsError::InvalidJson {
+            path: host.home.clone(),
+            reason: e.to_string(),
+        })?;
+    let cfg_json = serde_json::to_string(cfg_path.to_string_lossy().as_ref()).map_err(|e| {
+        AccountsError::InvalidJson {
+            path: cfg_path.clone(),
+            reason: e.to_string(),
+        }
+    })?;
+    let needle = format!("\"--home\",{home_json}");
+    let replacement = format!("{needle},\"--config\",{cfg_json}");
+    Ok(rewritten.replace(&needle, &replacement))
 }
 
 fn tokimi_hook_command(node: &Path, tokimi_dir: &Path, script: &str) -> String {
@@ -902,8 +934,7 @@ fn prepare_otherskill_for_harness(
             let src_plugin = stage2_path.join(".config/opencode/plugins/otherskill.ts");
             let raw = std::fs::read_to_string(&src_plugin)
                 .map_err(|e| AccountsError::io(&src_plugin, e))?;
-            let host_home_str = host.home.to_string_lossy();
-            let rewritten = raw.replace(&stage2_str, host_home_str.as_ref());
+            let rewritten = rewrite_opencode_plugin(&raw, &stage2_str, host)?;
 
             let dst_plugin = home.join("config/opencode/plugins/otherskill.ts");
             let existing = read_optional_string(&dst_plugin)?;
@@ -1923,5 +1954,163 @@ mod tests {
         let second = prepare_account(&a, &host, &cfg, &exec).unwrap();
         assert!(second.is_ready());
         assert_eq!(std::fs::read(&settings).unwrap(), first_bytes);
+    }
+
+    fn create_global_otherskill_config(host: &HostEnv) -> PathBuf {
+        let cfg_path = host.home.join(".config/otherskill/otherskill.config.json");
+        std::fs::create_dir_all(cfg_path.parent().unwrap()).unwrap();
+        std::fs::write(&cfg_path, b"{}\n").unwrap();
+        cfg_path
+    }
+
+    fn otherskill_target_file(dir: &Path, harness: Harness, acct_dir: &str) -> PathBuf {
+        let h = dir.join(acct_dir);
+        match harness {
+            Harness::Claude => h.join("settings.json"),
+            Harness::Codex => h.join("hooks.json"),
+            Harness::Opencode => h.join("config/opencode/plugins/otherskill.ts"),
+            Harness::Agy => h.join(".gemini/config/hooks.json"),
+        }
+    }
+
+    #[test]
+    fn otherskill_uses_global_config_when_present_and_is_idempotent() {
+        let (dir, host, cfg, _node, _otherskill) = setup_env();
+        let global_cfg = create_global_otherskill_config(&host);
+        let exec = FakeExec::new();
+
+        let cases = [
+            ("claude-cfg", Harness::Claude, ".claude-cfg"),
+            ("codex-cfg", Harness::Codex, ".codex-cfg"),
+            ("oc-cfg", Harness::Opencode, ".oc-cfg"),
+            ("agy-cfg", Harness::Agy, ".agy-cfg"),
+        ];
+
+        for (name, harness, acct_dir) in cases {
+            let a = acct(name, harness, &format!("~/{acct_dir}"));
+            let st = prepare_account(&a, &host, &cfg, &exec).unwrap();
+            assert!(st.is_ready(), "not ready for {name}: {st}");
+
+            let target = otherskill_target_file(dir.path(), harness, acct_dir);
+            let first_bytes = std::fs::read(&target).unwrap();
+            let text = String::from_utf8(first_bytes.clone()).unwrap();
+
+            match harness {
+                Harness::Opencode => {
+                    let expected = format!(
+                        "\"--home\",\"{}\",\"--config\",\"{}\"",
+                        host.home.display(),
+                        global_cfg.display()
+                    );
+                    assert!(
+                        text.contains(&expected),
+                        "opencode plugin missing {expected}: {text}"
+                    );
+                }
+                _ => {
+                    let expected = format!("'--config' '{}'", global_cfg.display());
+                    assert!(
+                        text.contains(&expected),
+                        "{name} hook missing {expected}: {text}"
+                    );
+                }
+            }
+
+            let second = prepare_account(&a, &host, &cfg, &exec).unwrap();
+            assert!(second.is_ready(), "second prepare not ready for {name}");
+            assert_eq!(
+                std::fs::read(&target).unwrap(),
+                first_bytes,
+                "second prepare not byte-identical for {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn otherskill_omits_config_when_global_config_absent() {
+        let (dir, host, cfg, _node, _otherskill) = setup_env();
+        let exec = FakeExec::new();
+
+        let cases = [
+            ("claude-nocfg", Harness::Claude, ".claude-nocfg"),
+            ("codex-nocfg", Harness::Codex, ".codex-nocfg"),
+            ("oc-nocfg", Harness::Opencode, ".oc-nocfg"),
+            ("agy-nocfg", Harness::Agy, ".agy-nocfg"),
+        ];
+
+        for (name, harness, acct_dir) in cases {
+            let a = acct(name, harness, &format!("~/{acct_dir}"));
+            let st = prepare_account(&a, &host, &cfg, &exec).unwrap();
+            assert!(st.is_ready(), "not ready for {name}: {st}");
+
+            let target = otherskill_target_file(dir.path(), harness, acct_dir);
+            let text = std::fs::read_to_string(&target).unwrap();
+            assert!(
+                !text.contains("--config"),
+                "{name} unexpectedly contains --config: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn otherskill_updates_preexisting_entry_without_config_to_include_it() {
+        let (dir, host, cfg, _node, _otherskill) = setup_env();
+        let exec = FakeExec::new();
+
+        let cases = [
+            ("claude-upd", Harness::Claude, ".claude-upd"),
+            ("codex-upd", Harness::Codex, ".codex-upd"),
+            ("oc-upd", Harness::Opencode, ".oc-upd"),
+            ("agy-upd", Harness::Agy, ".agy-upd"),
+        ];
+
+        for (name, harness, acct_dir) in cases {
+            let a = acct(name, harness, &format!("~/{acct_dir}"));
+            let before = prepare_account(&a, &host, &cfg, &exec).unwrap();
+            assert!(before.is_ready(), "initial prepare failed for {name}");
+            let target = otherskill_target_file(dir.path(), harness, acct_dir);
+            assert!(
+                !std::fs::read_to_string(&target)
+                    .unwrap()
+                    .contains("--config")
+            );
+        }
+
+        let global_cfg = create_global_otherskill_config(&host);
+
+        for (name, harness, acct_dir) in cases {
+            let a = acct(name, harness, &format!("~/{acct_dir}"));
+            let updated = prepare_account(&a, &host, &cfg, &exec).unwrap();
+            assert!(
+                updated.is_ready(),
+                "updated prepare failed for {name}: {updated}"
+            );
+            assert_eq!(check_account(&a, &host, &cfg).otherskill, ToolState::Ok);
+
+            let target = otherskill_target_file(dir.path(), harness, acct_dir);
+            let text = std::fs::read_to_string(&target).unwrap();
+            assert!(
+                text.contains(&global_cfg.display().to_string()),
+                "{name} missing global config after update: {text}"
+            );
+            if harness != Harness::Opencode {
+                let marker = otherskill_marker(harness);
+                assert_eq!(
+                    text.matches(&marker).count(),
+                    1,
+                    "{name} expected exactly 1 entry, got: {text}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn opencode_rewrite_leaves_file_unchanged_when_needle_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = test_host(dir.path(), Platform::Linux);
+        create_global_otherskill_config(&host);
+        let raw = "const args = [\"find\",\"--agent\",\"opencode\"];\n";
+        let out = rewrite_opencode_plugin(raw, "/tmp/stage-xyz", &host).unwrap();
+        assert_eq!(out, raw);
     }
 }
