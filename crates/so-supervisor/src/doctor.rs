@@ -288,10 +288,10 @@ fn check_pass_env(
     }
 }
 
-/// `--version` timeout; `SUPERORCHESTRATOR_DOCTOR_TIMEOUT_MS` overrides the 5 s default.
+/// `--version` timeout; `SO_DOCTOR_TIMEOUT_MS` (or `SUPERORCHESTRATOR_DOCTOR_TIMEOUT_MS`)
+/// overrides the 5 s default.
 fn version_timeout() -> Duration {
-    let ms = std::env::var("SUPERORCHESTRATOR_DOCTOR_TIMEOUT_MS")
-        .ok()
+    let ms = so_core::env::get("DOCTOR_TIMEOUT_MS")
         .and_then(|v| v.trim().parse::<u64>().ok())
         .filter(|ms| *ms > 0)
         .unwrap_or(DEFAULT_TIMEOUT_MS);
@@ -426,7 +426,7 @@ fn check_db(c: &mut Checks, paths: &Paths) {
 }
 
 fn check_socket(c: &mut Checks) -> bool {
-    let path = match Paths::socket_path() {
+    let path = match Paths::client_socket_path() {
         Ok(p) => p,
         Err(e) => {
             c.fail("socket", e.to_string());

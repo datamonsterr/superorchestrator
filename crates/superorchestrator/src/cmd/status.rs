@@ -12,7 +12,7 @@ use crate::views::{collect_views, open_existing_store, views_json, write_views_t
 
 /// Asks a running supervisor for its status; `None` when none answers.
 pub fn supervisor_status() -> Option<StatusResult> {
-    let socket = Paths::socket_path().ok()?;
+    let socket = Paths::client_socket_path().ok()?;
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

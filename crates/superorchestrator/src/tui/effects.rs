@@ -146,7 +146,7 @@ impl Link {
 /// Reads: the snapshot and the open run's detail. Never blocks the draw loop, and never
 /// waits on the supervisor for longer than [`SUP_TIMEOUT`].
 pub fn read_loop(ctx: Ctx, host: HostEnv, rx: Receiver<Effect>, tx: Sender<Update>) {
-    let Some(mut link) = Link::new(Paths::socket_path().ok(), SUP_TIMEOUT) else {
+    let Some(mut link) = Link::new(Paths::client_socket_path().ok(), SUP_TIMEOUT) else {
         send(&tx, Update::ReadFailed("could not start the reader".into()));
         return;
     };
@@ -575,7 +575,7 @@ fn import_all(
 
 /// Runs one blocking call against the supervisor; never starts it.
 fn supervisor_call<P: Serialize, R: DeserializeOwned>(method: &str, params: P) -> Result<R> {
-    let socket = Paths::socket_path()?;
+    let socket = Paths::client_socket_path()?;
     let cwd = std::env::current_dir()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();

@@ -25,15 +25,19 @@ pub struct SavedWorkflow {
 #[derive(Debug, Clone)]
 pub struct SavedWorkflows {
     config_dir: PathBuf,
-    project_dir: Option<PathBuf>,
+    project_dirs: Vec<PathBuf>,
 }
 
 impl SavedWorkflows {
     /// `config_workflows_dir` is `Paths::workflows_dir()`; `cwd` is the caller's directory.
     pub fn new(config_workflows_dir: impl Into<PathBuf>, cwd: impl AsRef<Path>) -> Self {
+        let cwd = cwd.as_ref();
         Self {
             config_dir: config_workflows_dir.into(),
-            project_dir: Some(cwd.as_ref().join(".superorchestrator").join("workflows")),
+            project_dirs: vec![
+                cwd.join(".so").join("workflows"),
+                cwd.join(".superorchestrator").join("workflows"),
+            ],
         }
     }
 
@@ -41,17 +45,20 @@ impl SavedWorkflows {
     pub fn config_only(config_workflows_dir: impl Into<PathBuf>) -> Self {
         Self {
             config_dir: config_workflows_dir.into(),
-            project_dir: None,
+            project_dirs: Vec::new(),
         }
     }
 
     /// All saved workflows sorted by name; a project script hides a config one of the same name.
     pub fn list(&self) -> Vec<SavedWorkflow> {
-        let mut out = self
-            .project_dir
-            .as_ref()
-            .map(|dir| scan(dir, SavedSource::Project))
-            .unwrap_or_default();
+        let mut out = Vec::new();
+        for dir in &self.project_dirs {
+            for w in scan(dir, SavedSource::Project) {
+                if !out.iter().any(|o: &SavedWorkflow| o.name == w.name) {
+                    out.push(w);
+                }
+            }
+        }
         for w in scan(&self.config_dir, SavedSource::Config) {
             if !out.iter().any(|o| o.name == w.name) {
                 out.push(w);

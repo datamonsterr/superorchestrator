@@ -11,8 +11,7 @@ use crate::logfile::{KEEP, MAX_BYTES, RotatingLog};
 use crate::redact::MakeRedacting;
 
 fn filter() -> EnvFilter {
-    std::env::var("SUPERORCHESTRATOR_LOG")
-        .ok()
+    so_core::env::get("LOG")
         .and_then(|v| EnvFilter::try_new(v).ok())
         .unwrap_or_else(|| EnvFilter::new("info"))
 }

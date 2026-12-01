@@ -54,6 +54,10 @@ async fn mcp_serves_tools_and_list_harnesses_returns_configured_accounts() {
             .env("HOME", &home)
             .env("SUPERORCHESTRATOR_SOCKET", &sock)
             .env_remove("XDG_RUNTIME_DIR")
+            .env_remove("SO_RUN_ID")
+            .env_remove("SO_RUN_TOKEN")
+            .env_remove("SO_CONFIG_DIR")
+            .env_remove("SO_SOCKET")
             .env_remove("SUPERORCHESTRATOR_RUN_ID")
             .env_remove("SUPERORCHESTRATOR_RUN_TOKEN")
             .env_remove("SUPERORCHESTRATOR_CONFIG_DIR");

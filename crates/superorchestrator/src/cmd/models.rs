@@ -69,7 +69,7 @@ async fn refresh_cmd(ctx: &Ctx) -> Result<()> {
     let host = ctx.host()?;
     let http = reqwest::Client::new();
     // Tests point this at a local server; users never need it.
-    let url = std::env::var("SUPERORCHESTRATOR_MODELS_DEV_URL").ok();
+    let url = so_core::env::get("MODELS_DEV_URL");
     let (_, report, _) = refresh_and_save(&ctx.paths, &host, &http, url.as_deref()).await?;
     ctx.emit(&report, |w| {
         for s in &report.sources {

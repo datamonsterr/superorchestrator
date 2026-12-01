@@ -66,7 +66,7 @@ pub async fn serve_stdio(opts: McpOptions) -> anyhow::Result<()> {
             run_token: opts
                 .run_id
                 .as_ref()
-                .and_then(|_| std::env::var("SUPERORCHESTRATOR_RUN_TOKEN").ok()),
+                .and_then(|_| so_core::env::get("RUN_TOKEN")),
             pid: Some(std::process::id()),
             inspect: false,
         },

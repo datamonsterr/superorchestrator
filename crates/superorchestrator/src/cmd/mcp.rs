@@ -9,8 +9,7 @@ use crate::redact::MakeRedacting;
 
 /// Logs to stderr only: stdout is the MCP channel.
 fn init_tracing() {
-    let filter = std::env::var("SUPERORCHESTRATOR_LOG")
-        .ok()
+    let filter = so_core::env::get("LOG")
         .and_then(|v| EnvFilter::try_new(v).ok())
         .unwrap_or_else(|| EnvFilter::new("warn"));
     let _ = tracing_subscriber::fmt()
@@ -23,11 +22,9 @@ fn init_tracing() {
 pub fn run(ctx: &Ctx, client: &str) -> Result<()> {
     init_tracing();
     let opts = so_mcp::McpOptions {
-        socket_path: Paths::socket_path()?,
+        socket_path: Paths::client_socket_path()?,
         config_dir: ctx.paths.config_dir.clone(),
-        run_id: std::env::var("SUPERORCHESTRATOR_RUN_ID")
-            .ok()
-            .filter(|v| !v.is_empty()),
+        run_id: so_core::env::get("RUN_ID"),
         client_name: client.to_string(),
         cwd: std::env::current_dir().context("could not read the current directory")?,
         spawn_exe: std::env::current_exe().context("could not find this executable")?,

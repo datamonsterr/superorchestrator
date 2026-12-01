@@ -60,5 +60,5 @@ pub fn interactive() -> bool {
 
 /// Debug logging for paths that must stay silent otherwise (`exec`).
 pub fn debug_enabled() -> bool {
-    std::env::var("SUPERORCHESTRATOR_LOG").is_ok_and(|v| v.contains("debug") || v.contains("trace"))
+    so_core::env::get("LOG").is_some_and(|v| v.contains("debug") || v.contains("trace"))
 }

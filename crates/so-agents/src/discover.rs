@@ -1,5 +1,5 @@
 //! Agent discovery (SPEC 10). Search order, earlier wins on a name clash:
-//! 1. `<cwd>/.superorchestrator/agents/`
+//! 1. `<cwd>/.so/agents/` (fallback: `<cwd>/.superorchestrator/agents/`)
 //! 2. `<config dir>/agents/`
 //! 3. `<cwd>/.claude/agents/` (read-only import)
 //!
@@ -21,9 +21,10 @@ pub struct Discovery {
     pub shadowed: Vec<(PathBuf, PathBuf)>,
 }
 
-/// The three search directories in order.
-pub fn search_dirs(cwd: &Path, paths: &Paths) -> [(PathBuf, AgentSource); 3] {
+/// The search directories in order (`.so/agents` wins over `.superorchestrator/agents`).
+pub fn search_dirs(cwd: &Path, paths: &Paths) -> [(PathBuf, AgentSource); 4] {
     [
+        (cwd.join(".so/agents"), AgentSource::Superorchestrator),
         (
             cwd.join(".superorchestrator/agents"),
             AgentSource::Superorchestrator,
@@ -400,5 +401,33 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = discover(t.path(), &Paths::from_dir(t.path().join("none")));
         assert!(d.agents.is_empty() && d.problems.is_empty());
+    }
+
+    #[test]
+    fn dot_so_wins_over_dot_superorchestrator() {
+        let t = tempfile::tempdir().unwrap();
+        let cwd = t.path().join("proj");
+        let paths = Paths::from_dir(t.path().join("cfg"));
+        write(&cwd.join(".so/agents/dup.md"), &agent_md("dup", "from so"));
+        write(
+            &cwd.join(".superorchestrator/agents/dup.md"),
+            &agent_md("dup", "from legacy"),
+        );
+        write(
+            &cwd.join(".superorchestrator/agents/legacy-only.md"),
+            &agent_md("legacy-only", "still discovered"),
+        );
+
+        let d = discover(&cwd, &paths);
+        let dup = d.agents.iter().find(|a| a.name == "dup").unwrap();
+        assert_eq!(dup.description, "from so");
+        assert!(d.agents.iter().any(|a| a.name == "legacy-only"));
+        assert_eq!(d.shadowed.len(), 1);
+        assert!(
+            d.shadowed[0]
+                .0
+                .ends_with(".superorchestrator/agents/dup.md")
+        );
+        assert!(d.shadowed[0].1.ends_with(".so/agents/dup.md"));
     }
 }

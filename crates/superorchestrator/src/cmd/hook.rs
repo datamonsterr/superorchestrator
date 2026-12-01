@@ -163,7 +163,7 @@ fn read_waiting(db: &Path, cwd: &Path, event: HookCmd) -> Option<Vec<WaitingRun>
 
 async fn collect(ctx: &Ctx, cwd: &Path, event: HookCmd) -> Option<Value> {
     // Liveness gate: with no supervisor, print nothing.
-    let socket = Paths::socket_path().ok()?;
+    let socket = Paths::client_socket_path().ok()?;
     let client = SupervisorClient::connect(&socket).await.ok()?;
     client
         .hello_inspect("hook", &cwd.to_string_lossy(), Some(std::process::id()))

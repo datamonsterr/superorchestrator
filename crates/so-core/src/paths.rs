@@ -3,18 +3,9 @@
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
+pub use crate::env::EnvFn;
+use crate::env::{non_empty, process_env, var as env_var};
 use crate::error::{CoreError, Result};
-
-/// Environment lookup, injectable so tests never touch the process environment.
-pub type EnvFn<'a> = &'a dyn Fn(&str) -> Option<String>;
-
-fn process_env(key: &str) -> Option<String> {
-    std::env::var(key).ok().filter(|v| !v.is_empty())
-}
-
-fn non_empty(env: EnvFn<'_>, key: &str) -> Option<String> {
-    env(key).filter(|v| !v.is_empty())
-}
 
 /// Operating system family, for the socket location.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,29 +49,46 @@ pub struct Paths {
 }
 
 impl Paths {
-    /// Resolves the config directory from the process environment.
+    /// Resolves the config directory from the process environment, migrating a legacy
+    /// `superorchestrator` directory when no env override is set.
     pub fn resolve() -> Result<Self> {
-        Self::resolve_with(&process_env, Platform::current())
+        Self::resolve_and_migrate_with(&process_env, Platform::current(), &|a, b| {
+            std::fs::rename(a, b)
+        })
     }
 
-    /// Resolves the config directory: `SUPERORCHESTRATOR_CONFIG_DIR`, then (Linux)
-    /// `$XDG_CONFIG_HOME/superorchestrator`, then `~/.config/superorchestrator`.
+    /// Resolves the config directory: `SO_CONFIG_DIR`, then `SUPERORCHESTRATOR_CONFIG_DIR`,
+    /// then (Linux) `$XDG_CONFIG_HOME/so`, then `~/.config/so`.
     pub fn resolve_with(env: EnvFn<'_>, platform: Platform) -> Result<Self> {
-        if let Some(dir) = non_empty(env, "SUPERORCHESTRATOR_CONFIG_DIR") {
+        if let Some(dir) = env_var(env, "CONFIG_DIR") {
             return Ok(Self::from_dir(expand_tilde_with(env, &dir)?));
         }
         if platform == Platform::Linux
             && let Some(xdg) = non_empty(env, "XDG_CONFIG_HOME")
             && Path::new(&xdg).is_absolute()
         {
-            return Ok(Self::from_dir(PathBuf::from(xdg).join("superorchestrator")));
+            return Ok(Self::from_dir(PathBuf::from(xdg).join("so")));
         }
         let home = non_empty(env, "HOME").ok_or(CoreError::NoHomeDir)?;
         Ok(Self::from_dir(
-            PathBuf::from(home)
-                .join(".config")
-                .join("superorchestrator"),
+            PathBuf::from(home).join(".config").join("so"),
         ))
+    }
+
+    /// Resolves the config directory and, when no env override is set, migrates a legacy
+    /// `superorchestrator` directory into `so` with a compatibility symlink.
+    pub fn resolve_and_migrate_with(
+        env: EnvFn<'_>,
+        platform: Platform,
+        rename_fn: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+    ) -> Result<Self> {
+        let resolved = Self::resolve_with(env, platform)?;
+        if env_var(env, "CONFIG_DIR").is_some() {
+            return Ok(resolved);
+        }
+        let legacy_dir = resolved.config_dir.with_file_name("superorchestrator");
+        let dir = migrate_legacy(&legacy_dir, &resolved.config_dir, rename_fn);
+        Ok(Self::from_dir(dir))
     }
 
     pub fn from_dir(dir: PathBuf) -> Self {
@@ -128,10 +136,49 @@ impl Paths {
         self.config_dir.join("legacy-backup").join(ts)
     }
 
-    /// Supervisor socket path from the process environment.
+    /// Supervisor socket path from the process environment (server bind path).
     pub fn socket_path() -> Result<PathBuf> {
         socket_path_with(&process_env, Platform::current())
     }
+
+    /// Supervisor socket path for clients, falling back to a running legacy socket.
+    pub fn client_socket_path() -> Result<PathBuf> {
+        client_socket_path_with(&process_env, Platform::current())
+    }
+}
+
+fn migrate_legacy(
+    legacy_dir: &Path,
+    new_dir: &Path,
+    rename_fn: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+) -> PathBuf {
+    if std::fs::symlink_metadata(new_dir).is_ok() {
+        return new_dir.to_path_buf();
+    }
+    let Ok(meta) = std::fs::symlink_metadata(legacy_dir) else {
+        return new_dir.to_path_buf();
+    };
+    if !meta.file_type().is_dir() {
+        return new_dir.to_path_buf();
+    }
+    if let Err(err) = rename_fn(legacy_dir, new_dir) {
+        tracing::warn!(
+            legacy = %legacy_dir.display(),
+            new = %new_dir.display(),
+            error = %err,
+            "could not migrate legacy config directory; using legacy directory"
+        );
+        return legacy_dir.to_path_buf();
+    }
+    if let Err(err) = std::os::unix::fs::symlink(new_dir, legacy_dir) {
+        tracing::warn!(
+            legacy = %legacy_dir.display(),
+            new = %new_dir.display(),
+            error = %err,
+            "migrated config directory but could not create legacy symlink"
+        );
+    }
+    new_dir.to_path_buf()
 }
 
 /// The temp dir of the run whose state dir is `run_dir`.
@@ -139,14 +186,36 @@ pub fn run_tmp_dir(run_dir: &Path) -> PathBuf {
     run_dir.join("tmp")
 }
 
-/// Socket path: `SUPERORCHESTRATOR_SOCKET`; else on Linux `$XDG_RUNTIME_DIR/superorchestrator.sock`
-/// (or `/run/user/<uid>/superorchestrator.sock` when the env is absent and safe, preserving
+/// Socket path: `SO_SOCKET` > `SUPERORCHESTRATOR_SOCKET`; else on Linux `$XDG_RUNTIME_DIR/so.sock`
+/// (or `/run/user/<uid>/so.sock` when the env is absent and safe, preserving
 /// an existing `/tmp/superorchestrator-<uid>/` socket if the standard socket does not exist);
 /// on macOS `~/Library/Caches/superorchestrator/sock`.
 pub fn socket_path_with(env: EnvFn<'_>, platform: Platform) -> Result<PathBuf> {
-    if let Some(p) = non_empty(env, "SUPERORCHESTRATOR_SOCKET") {
+    if let Some(p) = env_var(env, "SOCKET") {
         return expand_tilde_with(env, &p);
     }
+    socket_path_for_filename(env, platform, "so.sock")
+}
+
+/// Client-side socket path: honours `SO_SOCKET` > `SUPERORCHESTRATOR_SOCKET`, otherwise
+/// returns `so.sock` if it exists or `superorchestrator.sock` does not, falling back to
+/// `superorchestrator.sock` when only the legacy socket exists.
+pub fn client_socket_path_with(env: EnvFn<'_>, platform: Platform) -> Result<PathBuf> {
+    if let Some(p) = env_var(env, "SOCKET") {
+        return expand_tilde_with(env, &p);
+    }
+    let new_sock = socket_path_for_filename(env, platform, "so.sock")?;
+    if new_sock.exists() {
+        return Ok(new_sock);
+    }
+    let legacy_sock = socket_path_for_filename(env, platform, "superorchestrator.sock")?;
+    if legacy_sock.exists() {
+        return Ok(legacy_sock);
+    }
+    Ok(new_sock)
+}
+
+fn socket_path_for_filename(env: EnvFn<'_>, platform: Platform, filename: &str) -> Result<PathBuf> {
     match platform {
         Platform::MacOs => {
             let home = non_empty(env, "HOME").ok_or(CoreError::NoHomeDir)?;
@@ -156,16 +225,15 @@ pub fn socket_path_with(env: EnvFn<'_>, platform: Platform) -> Result<PathBuf> {
         }
         Platform::Linux => {
             let uid = rustix::process::geteuid().as_raw();
-            let tmp_sock = PathBuf::from(format!("/tmp/superorchestrator-{uid}"))
-                .join("superorchestrator.sock");
+            let tmp_sock = PathBuf::from(format!("/tmp/superorchestrator-{uid}")).join(filename);
             if let Some(rt) = non_empty(env, "XDG_RUNTIME_DIR") {
                 if Path::new(&rt).is_absolute() {
-                    return Ok(PathBuf::from(rt).join("superorchestrator.sock"));
+                    return Ok(PathBuf::from(rt).join(filename));
                 }
                 return Ok(tmp_sock);
             }
             let standard_dir = PathBuf::from(format!("/run/user/{uid}"));
-            Ok(resolve_linux_socket(&standard_dir, tmp_sock, uid))
+            Ok(resolve_linux_socket(&standard_dir, tmp_sock, uid, filename))
         }
     }
 }
@@ -184,8 +252,13 @@ fn safe_runtime_dir(path: &Path, expected_uid: u32) -> bool {
     meta.uid() == expected_uid && (meta.mode() & 0o777) == 0o700
 }
 
-fn resolve_linux_socket(standard_dir: &Path, tmp_sock: PathBuf, uid: u32) -> PathBuf {
-    let standard_sock = standard_dir.join("superorchestrator.sock");
+fn resolve_linux_socket(
+    standard_dir: &Path,
+    tmp_sock: PathBuf,
+    uid: u32,
+    filename: &str,
+) -> PathBuf {
+    let standard_sock = standard_dir.join(filename);
     if safe_runtime_dir(standard_dir, uid) && (is_socket(&standard_sock) || !is_socket(&tmp_sock)) {
         standard_sock
     } else {
@@ -198,7 +271,7 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+    fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> + use<> {
         let m: HashMap<String, String> = pairs
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -231,13 +304,13 @@ mod tests {
             Paths::resolve_with(&env, Platform::Linux)
                 .unwrap()
                 .config_dir,
-            PathBuf::from("/xdg/superorchestrator")
+            PathBuf::from("/xdg/so")
         );
         assert_eq!(
             Paths::resolve_with(&env, Platform::MacOs)
                 .unwrap()
                 .config_dir,
-            PathBuf::from("/home/u/.config/superorchestrator")
+            PathBuf::from("/home/u/.config/so")
         );
     }
 
@@ -248,7 +321,7 @@ mod tests {
             Paths::resolve_with(&env, Platform::Linux)
                 .unwrap()
                 .config_dir,
-            PathBuf::from("/home/u/.config/superorchestrator")
+            PathBuf::from("/home/u/.config/so")
         );
         let none = env_of(&[]);
         assert!(Paths::resolve_with(&none, Platform::Linux).is_err());
@@ -314,7 +387,7 @@ mod tests {
         let env = env_of(&[("XDG_RUNTIME_DIR", "/run/user/1000"), ("HOME", "/h")]);
         assert_eq!(
             socket_path_with(&env, Platform::Linux).unwrap(),
-            PathBuf::from("/run/user/1000/superorchestrator.sock")
+            PathBuf::from("/run/user/1000/so.sock")
         );
 
         let env = env_of(&[("XDG_RUNTIME_DIR", "relative/dir")]);
@@ -412,34 +485,261 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&standard_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
 
-        let standard_sock = standard_dir.join("superorchestrator.sock");
-        let tmp_sock = tmp_dir.join("superorchestrator.sock");
+        let standard_sock = standard_dir.join("so.sock");
+        let tmp_sock = tmp_dir.join("so.sock");
 
         // 1. Neither socket exists, standard dir is safe -> returns standard_sock
         assert_eq!(
-            resolve_linux_socket(&standard_dir, tmp_sock.clone(), uid),
+            resolve_linux_socket(&standard_dir, tmp_sock.clone(), uid, "so.sock"),
             standard_sock
         );
 
         // 2. tmp_sock exists, standard_sock does not -> preserves tmp_sock
         let _tmp_listener = std::os::unix::net::UnixListener::bind(&tmp_sock).unwrap();
         assert_eq!(
-            resolve_linux_socket(&standard_dir, tmp_sock.clone(), uid),
+            resolve_linux_socket(&standard_dir, tmp_sock.clone(), uid, "so.sock"),
             tmp_sock
         );
 
         // 3. Both sockets exist -> standard_sock wins
         let _std_listener = std::os::unix::net::UnixListener::bind(&standard_sock).unwrap();
         assert_eq!(
-            resolve_linux_socket(&standard_dir, tmp_sock.clone(), uid),
+            resolve_linux_socket(&standard_dir, tmp_sock.clone(), uid, "so.sock"),
             standard_sock
         );
 
         // 4. Standard dir unsafe (e.g. mode 0755) -> falls back to tmp_sock
         std::fs::set_permissions(&standard_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(
-            resolve_linux_socket(&standard_dir, tmp_sock, uid),
-            tmp_dir.join("superorchestrator.sock")
+            resolve_linux_socket(&standard_dir, tmp_sock, uid, "so.sock"),
+            tmp_dir.join("so.sock")
+        );
+    }
+
+    #[test]
+    fn config_dir_so_precedence_over_legacy_xdg_and_home() {
+        let both = env_of(&[
+            ("SO_CONFIG_DIR", "/so/dir"),
+            ("SUPERORCHESTRATOR_CONFIG_DIR", "/old/dir"),
+            ("XDG_CONFIG_HOME", "/xdg"),
+            ("HOME", "/home/u"),
+        ]);
+        assert_eq!(
+            Paths::resolve_with(&both, Platform::Linux)
+                .unwrap()
+                .config_dir,
+            PathBuf::from("/so/dir")
+        );
+
+        let empty_so = env_of(&[
+            ("SO_CONFIG_DIR", ""),
+            ("SUPERORCHESTRATOR_CONFIG_DIR", "/old/dir"),
+            ("XDG_CONFIG_HOME", "/xdg"),
+            ("HOME", "/home/u"),
+        ]);
+        assert_eq!(
+            Paths::resolve_with(&empty_so, Platform::Linux)
+                .unwrap()
+                .config_dir,
+            PathBuf::from("/old/dir")
+        );
+
+        let xdg = env_of(&[("XDG_CONFIG_HOME", "/xdg"), ("HOME", "/home/u")]);
+        assert_eq!(
+            Paths::resolve_with(&xdg, Platform::Linux)
+                .unwrap()
+                .config_dir,
+            PathBuf::from("/xdg/so")
+        );
+
+        let home_only = env_of(&[("HOME", "/home/u")]);
+        assert_eq!(
+            Paths::resolve_with(&home_only, Platform::Linux)
+                .unwrap()
+                .config_dir,
+            PathBuf::from("/home/u/.config/so")
+        );
+    }
+
+    #[test]
+    fn migrate_legacy_moves_and_symlinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let xdg = tmp.path().join("xdg");
+        let legacy = xdg.join("superorchestrator");
+        let new_dir = xdg.join("so");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("config.toml"), "ok = true\n").unwrap();
+
+        let xdg_s = xdg.to_string_lossy().into_owned();
+        let home_s = tmp.path().to_string_lossy().into_owned();
+        let env = env_of(&[("XDG_CONFIG_HOME", &xdg_s), ("HOME", &home_s)]);
+
+        let resolved =
+            Paths::resolve_and_migrate_with(&env, Platform::Linux, &|a, b| std::fs::rename(a, b))
+                .unwrap();
+        assert_eq!(resolved.config_dir, new_dir);
+        assert!(new_dir.join("config.toml").is_file());
+        let meta = std::fs::symlink_metadata(&legacy).unwrap();
+        assert!(meta.file_type().is_symlink());
+        assert_eq!(std::fs::read_link(&legacy).unwrap(), new_dir);
+    }
+
+    #[test]
+    fn migrate_legacy_noop_when_new_exists() {
+        let tmp = tempfile::tempdir().unwrap();
+        let xdg = tmp.path().join("xdg");
+        let legacy = xdg.join("superorchestrator");
+        let new_dir = xdg.join("so");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::create_dir_all(&new_dir).unwrap();
+        std::fs::write(legacy.join("old.txt"), "old").unwrap();
+        std::fs::write(new_dir.join("new.txt"), "new").unwrap();
+
+        let xdg_s = xdg.to_string_lossy().into_owned();
+        let env = env_of(&[("XDG_CONFIG_HOME", &xdg_s), ("HOME", &xdg_s)]);
+        let resolved =
+            Paths::resolve_and_migrate_with(&env, Platform::Linux, &|a, b| std::fs::rename(a, b))
+                .unwrap();
+        assert_eq!(resolved.config_dir, new_dir);
+        assert!(legacy.is_dir());
+        assert!(
+            !std::fs::symlink_metadata(&legacy)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(legacy.join("old.txt").is_file());
+        assert!(new_dir.join("new.txt").is_file());
+    }
+
+    #[test]
+    fn migrate_legacy_noop_with_env_override() {
+        let tmp = tempfile::tempdir().unwrap();
+        let xdg = tmp.path().join("xdg");
+        let legacy = xdg.join("superorchestrator");
+        let new_dir = xdg.join("so");
+        let custom = tmp.path().join("custom");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("config.toml"), "ok = true\n").unwrap();
+
+        let xdg_s = xdg.to_string_lossy().into_owned();
+        let custom_s = custom.to_string_lossy().into_owned();
+        for key in ["SO_CONFIG_DIR", "SUPERORCHESTRATOR_CONFIG_DIR"] {
+            let env = env_of(&[(key, &custom_s), ("XDG_CONFIG_HOME", &xdg_s)]);
+            let resolved = Paths::resolve_and_migrate_with(&env, Platform::Linux, &|a, b| {
+                std::fs::rename(a, b)
+            })
+            .unwrap();
+            assert_eq!(resolved.config_dir, custom);
+            assert!(!new_dir.exists());
+            assert!(
+                !std::fs::symlink_metadata(&legacy)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+        }
+    }
+
+    #[test]
+    fn migrate_legacy_noop_when_legacy_is_symlink() {
+        let tmp = tempfile::tempdir().unwrap();
+        let xdg = tmp.path().join("xdg");
+        let target = tmp.path().join("elsewhere");
+        let legacy = xdg.join("superorchestrator");
+        let new_dir = xdg.join("so");
+        std::fs::create_dir_all(&xdg).unwrap();
+        std::fs::create_dir_all(&target).unwrap();
+        std::os::unix::fs::symlink(&target, &legacy).unwrap();
+
+        let xdg_s = xdg.to_string_lossy().into_owned();
+        let env = env_of(&[("XDG_CONFIG_HOME", &xdg_s), ("HOME", &xdg_s)]);
+        let resolved =
+            Paths::resolve_and_migrate_with(&env, Platform::Linux, &|a, b| std::fs::rename(a, b))
+                .unwrap();
+        assert_eq!(resolved.config_dir, new_dir);
+        assert!(!new_dir.exists());
+        assert!(
+            std::fs::symlink_metadata(&legacy)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+    }
+
+    #[test]
+    fn migrate_legacy_falls_back_when_rename_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let xdg = tmp.path().join("xdg");
+        let legacy = xdg.join("superorchestrator");
+        let new_dir = xdg.join("so");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("config.toml"), "ok = true\n").unwrap();
+
+        let xdg_s = xdg.to_string_lossy().into_owned();
+        let env = env_of(&[("XDG_CONFIG_HOME", &xdg_s), ("HOME", &xdg_s)]);
+        let fail_rename =
+            |_: &Path, _: &Path| -> std::io::Result<()> { Err(std::io::Error::other("EXDEV")) };
+        let resolved =
+            Paths::resolve_and_migrate_with(&env, Platform::Linux, &fail_rename).unwrap();
+        assert_eq!(resolved.config_dir, legacy);
+        assert!(!new_dir.exists());
+        assert!(legacy.join("config.toml").is_file());
+    }
+
+    #[test]
+    fn socket_new_and_legacy_client_fallback() {
+        let tmp = tempfile::Builder::new()
+            .prefix("so-cs-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let rt = tmp.path().join("rt");
+        std::fs::create_dir_all(&rt).unwrap();
+        let rt_s = rt.to_string_lossy().into_owned();
+
+        // Env override: SO_SOCKET wins over SUPERORCHESTRATOR_SOCKET
+        let env_both = env_of(&[
+            ("SO_SOCKET", "/new.sock"),
+            ("SUPERORCHESTRATOR_SOCKET", "/old.sock"),
+            ("XDG_RUNTIME_DIR", &rt_s),
+        ]);
+        assert_eq!(
+            socket_path_with(&env_both, Platform::Linux).unwrap(),
+            PathBuf::from("/new.sock")
+        );
+        assert_eq!(
+            client_socket_path_with(&env_both, Platform::Linux).unwrap(),
+            PathBuf::from("/new.sock")
+        );
+
+        let env_rt = env_of(&[("XDG_RUNTIME_DIR", &rt_s), ("HOME", "/h")]);
+        let new_sock = rt.join("so.sock");
+        let legacy_sock = rt.join("superorchestrator.sock");
+
+        // Server always binds so.sock
+        assert_eq!(
+            socket_path_with(&env_rt, Platform::Linux).unwrap(),
+            new_sock
+        );
+
+        // Neither exists -> client returns new_sock
+        assert_eq!(
+            client_socket_path_with(&env_rt, Platform::Linux).unwrap(),
+            new_sock
+        );
+
+        // Only legacy exists -> client connects to legacy_sock
+        let _legacy_listener = std::os::unix::net::UnixListener::bind(&legacy_sock).unwrap();
+        assert_eq!(
+            client_socket_path_with(&env_rt, Platform::Linux).unwrap(),
+            legacy_sock
+        );
+
+        // Both exist -> client connects to new_sock
+        let _new_listener = std::os::unix::net::UnixListener::bind(&new_sock).unwrap();
+        assert_eq!(
+            client_socket_path_with(&env_rt, Platform::Linux).unwrap(),
+            new_sock
         );
     }
 }

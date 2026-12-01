@@ -29,7 +29,7 @@ pub(crate) fn runtime() -> Result<tokio::runtime::Runtime> {
 /// Connects to the supervisor, starting it when it is not running, without opening a
 /// session: for commands that only read or control (SPEC 3.1: only `mcp` opens one).
 pub(crate) async fn connect(ctx: &Ctx) -> Result<SupervisorClient> {
-    let socket = Paths::socket_path()?;
+    let socket = Paths::client_socket_path()?;
     let exe = std::env::current_exe().context("could not find this executable")?;
     let dir = ctx.paths.config_dir.clone();
     let cwd = std::env::current_dir()
@@ -48,7 +48,7 @@ pub(crate) async fn connect(ctx: &Ctx) -> Result<SupervisorClient> {
 
 /// Like [`connect`], but opens a session: for commands that spawn (`workflow run`).
 pub(crate) async fn connect_session(ctx: &Ctx) -> Result<SupervisorClient> {
-    let socket = Paths::socket_path()?;
+    let socket = Paths::client_socket_path()?;
     let exe = std::env::current_exe().context("could not find this executable")?;
     let dir = ctx.paths.config_dir.clone();
     let cwd = std::env::current_dir()

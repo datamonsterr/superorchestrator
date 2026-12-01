@@ -128,7 +128,7 @@ async fn main() {
         &partial_script(json!({"sleep_ms": 3_600_000})),
     );
 
-    let socket = Paths::socket_path().unwrap();
+    let socket = Paths::client_socket_path().unwrap();
     let (c, _) = SupervisorClient::connect_or_spawn_hello(
         &socket,
         || spawn_daemon_process(&exe, &cfg),

@@ -36,7 +36,7 @@ const CLI_FRONT_MATTER: &str = "---\nname: superorchestrator-cli\ndescription: D
 const CONFIG_FRONT_MATTER: &str = "---\nname: superorchestrator-config\ndescription: Configure superorchestrator workflows, accounts, agent profiles, routing and levels.\n---\n";
 
 /// Environment variable that disables [`refresh`].
-pub const SKIP_ENV: &str = "SUPERORCHESTRATOR_SKIP_SKILL_REFRESH";
+pub const SKIP_ENV: &str = "SO_SKIP_SKILL_REFRESH";
 
 /// Longest agent description kept in the skill, in characters.
 const DESCRIPTION_MAX: usize = 160;
@@ -234,7 +234,7 @@ pub struct Refresh {
 /// runs that use a throwaway config dir against a real `HOME`, such as `scripts/smoke.sh`.
 pub fn refresh(paths: &Paths, home: &Path) -> Refresh {
     let mut out = Refresh::default();
-    if std::env::var_os(SKIP_ENV).is_some_and(|v| !v.is_empty()) {
+    if so_core::env::get("SKIP_SKILL_REFRESH").is_some() {
         return out;
     }
     let mut existing: Vec<(PathBuf, String)> = Vec::new();

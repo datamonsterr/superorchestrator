@@ -222,15 +222,23 @@ pub fn view_with_env(
     let disk = Config::load(paths).map_err(internal)?;
     let j = &disk.router.jev;
     let mut overrides = Vec::new();
-    for (name, field) in [
-        (ENV_ROUTER_MODEL, "model"),
-        (ENV_ROUTER_FALLBACK_MODEL, "fallback_model"),
+    for (suffix, field) in [
+        ("ROUTER_MODEL", "model"),
+        ("ROUTER_FALLBACK_MODEL", "fallback_model"),
     ] {
-        if let Some(value) = env(name).filter(|v| !v.trim().is_empty()) {
+        if let Some((name, value)) = so_core::env::var_trimmed_with_name(&env, suffix) {
             overrides.push(EnvOverride {
-                name: name.into(),
+                name,
                 field: field.into(),
-                value: (name != j.key_env && name != running.router.jev.key_env).then_some(value),
+                value: (j.key_env != ENV_ROUTER_MODEL
+                    && j.key_env != "SUPERORCHESTRATOR_ROUTER_MODEL"
+                    && running.router.jev.key_env != ENV_ROUTER_MODEL
+                    && running.router.jev.key_env != "SUPERORCHESTRATOR_ROUTER_MODEL"
+                    && j.key_env != ENV_ROUTER_FALLBACK_MODEL
+                    && j.key_env != "SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL"
+                    && running.router.jev.key_env != ENV_ROUTER_FALLBACK_MODEL
+                    && running.router.jev.key_env != "SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL")
+                    .then_some(value),
             });
         }
     }
@@ -244,13 +252,15 @@ pub fn view_with_env(
     let running_jev = &running.router.jev;
     let mut effective = running_jev.resolve_models(&env);
     if [j, running_jev].iter().any(|cfg| {
-        cfg.key_env == ENV_ROUTER_MODEL && env(&cfg.key_env).is_some_and(|v| !v.trim().is_empty())
+        (cfg.key_env == ENV_ROUTER_MODEL || cfg.key_env == "SUPERORCHESTRATOR_ROUTER_MODEL")
+            && env(&cfg.key_env).is_some_and(|v| !v.trim().is_empty())
     }) {
         effective.primary = "[REDACTED]".into();
     }
     if effective.fallback.is_some()
         && [j, running_jev].iter().any(|cfg| {
-            cfg.key_env == ENV_ROUTER_FALLBACK_MODEL
+            (cfg.key_env == ENV_ROUTER_FALLBACK_MODEL
+                || cfg.key_env == "SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL")
                 && env(&cfg.key_env).is_some_and(|v| !v.trim().is_empty())
         })
     {
@@ -373,7 +383,13 @@ fn set_with_writer(
                     "key.env: must start with an uppercase letter or underscore and contain only uppercase letters, digits, or underscores",
                 ));
             }
-            if v == ENV_ROUTER_MODEL || v == ENV_ROUTER_FALLBACK_MODEL {
+            if matches!(
+                v.as_str(),
+                ENV_ROUTER_MODEL
+                    | ENV_ROUTER_FALLBACK_MODEL
+                    | "SUPERORCHESTRATOR_ROUTER_MODEL"
+                    | "SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL"
+            ) {
                 return Err(invalid(format!(
                     "key.env: {v} is a model override, not a key variable"
                 )));

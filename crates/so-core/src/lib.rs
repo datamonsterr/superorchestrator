@@ -6,6 +6,7 @@ pub mod buildinfo;
 pub mod child_env;
 pub mod config;
 pub mod duration;
+pub mod env;
 pub mod error;
 pub mod fsutil;
 pub mod paths;

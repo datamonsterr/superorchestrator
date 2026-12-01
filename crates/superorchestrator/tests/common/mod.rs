@@ -18,6 +18,13 @@ pub fn scrub(c: &mut Command) {
         "XDG_RUNTIME_DIR",
         "CLAUDE_CONFIG_DIR",
         "CODEX_HOME",
+        "SO_RUN_ID",
+        "SO_RUN_TOKEN",
+        "SO_MODELS_DEV_URL",
+        "SO_DECIDER",
+        "SO_CONFIG_DIR",
+        "SO_LOG",
+        "SO_SOCKET",
         "SUPERORCHESTRATOR_RUN_ID",
         "SUPERORCHESTRATOR_RUN_TOKEN",
         "SUPERORCHESTRATOR_MODELS_DEV_URL",
@@ -55,6 +62,7 @@ impl Env {
     /// A `superorchestrator` command isolated from the real user environment.
     pub fn cmd(&self) -> Command {
         let mut c = Command::cargo_bin("superorchestrator").unwrap();
+        scrub(&mut c);
         c.arg("--config-dir")
             .arg(&self.cfg)
             .env("HOME", &self.home)
@@ -64,7 +72,6 @@ impl Env {
             .env_remove("SUPERORCHESTRATOR_LOG")
             .env_remove("EDITOR")
             .env_remove("VISUAL");
-        scrub(&mut c);
         c
     }
 
