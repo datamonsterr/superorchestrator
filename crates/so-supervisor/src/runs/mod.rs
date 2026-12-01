@@ -5,6 +5,7 @@
 //! `reconcile` (take over runs after a restart) and `events` (store and fan out events).
 
 mod agent;
+pub(crate) mod ci_summary;
 mod comm;
 mod events;
 mod failover;
