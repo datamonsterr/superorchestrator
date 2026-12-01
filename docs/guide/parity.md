@@ -4,7 +4,7 @@ The [web UI](web-ui.md) and the [terminal UI](tui.md) cover the same ground, and
 
 ## Tab names and order
 
-The web nav is Dashboard, Sessions, Accounts, Levels, Agents, Workflows, Settings. The session timeline opens from Sessions or the Dashboard and is not a nav item. The TUI tabs are Dashboard (`1`), Sessions (`2`), Runs (`3`), Accounts (`4`), Usage (`5`), Levels (`6`), Models (`7`), Settings (`8`) and Setup (`9`).
+The web nav is Dashboard, Sessions, Runs, Accounts, Levels, Agents, Workflows, Settings. The session timeline opens from Sessions or the Dashboard and is not a nav item. The TUI tabs are Dashboard (`1`), Sessions (`2`), Runs (`3`), Accounts (`4`), Usage (`5`), Levels (`6`), Models (`7`), Settings (`8`) and Setup (`9`).
 
 The names line up where the feature is the same. They differ for these reasons:
 
@@ -21,6 +21,7 @@ The names line up where the feature is the same. They differ for these reasons:
 | Usage chart and headroom with reset times | Dashboard and Accounts: headroom bars with reset times (tooltip), cost and tokens per day chart | Usage (`5`): 5-hour and weekly headroom bars per account and pool with "resets in", 14-day usage sparkline | Same data. The web chart shows cost and tokens; the TUI sparkline shows daily usage only. |
 | Cooldowns | Dashboard and Accounts: "cooling down until <time> (in 2h 10m)" badge | Usage (`5`): cooldowns with their end time; Accounts (`4`): `f` flags or clears one | Parity. |
 | Sessions list | Sessions: filter by active, escalated, failed | Sessions (`2`): newest first, with run count and active runs | Gap, follow-up: the TUI has no filters. |
+| Runs tree and list | Runs (`/runs`): live parent-to-child tree grouped by workspace folder, with active-only and folder filters, `RunReport` checkpoints, blockers, progress, check results, PR and timeline links | Runs (`3`): flat list of runs with state, model and age, plus run detail pane | Different layout: the web groups by folder and nests children; the TUI is a flat list with a detail pane and run actions. |
 | Run timeline and detail (events, transcript) | Timeline: Gantt per session, run panel with brief, route decision, events, transcript, result, worktree | Sessions (`2`) and Runs (`3`): run detail with brief, route decision, events, transcript tail, result, diff | Gap, intentional: no Gantt chart in a terminal. |
 | Send message | Run panel: message to a run | Not available | Gap, follow-up. The `send_message` MCP tool and the web UI cover it. |
 | Fork | Not available | Not available | Gap, follow-up on both. Use the `fork_agent` MCP tool. |
