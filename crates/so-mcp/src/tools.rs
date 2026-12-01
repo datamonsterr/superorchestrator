@@ -47,23 +47,14 @@ const PARAM_DOCS: &[(&str, &str, &str)] = &[
         "harness",
         "auto (default), claude, codex, opencode, agy",
     ),
-    ("spawn_agent", "model", "model, or harness/model/effort"),
+    ("spawn_agent", "model", "model or harness/model/effort"),
     ("spawn_agent", "isolation", "default worktree"),
-    ("spawn_agent", "output_schema", "JSON Schema of the result"),
-    (
-        "spawn_agent",
-        "review",
-        "hold at pending_review: accept_run or reject_run",
-    ),
+    ("spawn_agent", "output_schema", "result JSON Schema"),
+    ("spawn_agent", "review", "hold for accept_run/reject_run"),
     (
         "spawn_agent",
         "checks",
-        "ci, pr_threads; cmd:<shell> only at depth 0",
-    ),
-    (
-        "spawn_agent",
-        "check_attempts",
-        "max check retries before blocked",
+        "ci, pr_threads; cmd:<shell> at depth 0",
     ),
     ("spawn_agent", "timeout", "e.g. 30m"),
     (
@@ -377,7 +368,6 @@ mod tests {
         assert_eq!(spawn["properties"]["wait"]["type"], "boolean");
         assert_eq!(spawn["properties"]["checks"]["items"]["type"], "string");
         assert_eq!(spawn["properties"]["check_attempts"]["type"], "integer");
-        assert!(spawn["properties"]["check_attempts"]["description"].is_string());
         let get = Value::Object((*tool("get_run")).clone());
         assert_eq!(get["required"], serde_json::json!(["run"]));
         assert!(get["properties"]["verbose"].is_object());
