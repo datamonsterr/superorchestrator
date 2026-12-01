@@ -465,18 +465,32 @@ async fn pending_review_builds_report_and_gate_sets_blocked_on_check_failures() 
         ReportSource::Clairic
     );
 
-    // 2. Checks keep failing -> pending_review with gate blocked report
+    // 2. Checks keep failing past check_attempts -> pending_review with gate blocked report
     let mut fail_params = serde_json::to_value(env.spawn_params("claude-acc1")).unwrap();
     fail_params["wait"] = json!(true);
     fail_params["review"] = json!(true);
     fail_params["checks"] = json!(["cmd:false"]);
+    fail_params["check_attempts"] = json!(1);
     let fail_res: SpawnResult = c.call(METHOD_SPAWN_AGENT, fail_params).await.unwrap();
     assert_eq!(fail_res.state, RunState::PendingReview);
     let fail_view = get_view(&c, &fail_res.run_id).await;
     let gate_report = fail_view.report.as_ref().unwrap();
     assert_eq!(gate_report.source, ReportSource::Gate);
     assert_eq!(gate_report.status, ReportStatus::Blocked);
-    assert!(!gate_report.blockers.is_empty());
+    assert_eq!(gate_report.blockers.len(), 1);
+    assert!(gate_report.blockers[0].starts_with("cmd:false:"));
+
+    let state_ev = env
+        .store()
+        .list_events_by_run(&fail_res.run_id, 1000)
+        .unwrap()
+        .into_iter()
+        .rfind(|e| e.event_type == EventType::StateChanged && e.data["to"] == "pending_review")
+        .expect("pending_review state_changed event");
+    assert_eq!(
+        state_ev.data["blocked"],
+        serde_json::to_value(gate_report).unwrap()
+    );
 
     h.shutdown().await;
 }

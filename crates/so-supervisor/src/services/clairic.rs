@@ -3,11 +3,14 @@
 //! API credentials (`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`) are loaded from
 //! `[report].key_file`. The API token is never logged, printed, stored, or placed in errors.
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::time::{Duration, Instant};
 
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use so_core::config::{Report as ReportConfig, ReportExtract};
+use so_core::config::{Report as ReportConfig, ReportExtract, endpoint_allowed};
 use so_core::expand_tilde;
 use so_core::report::{
     Checkpoint, CheckpointResult, ReportSource, ReportStatus, RunReport, TestCounts,
@@ -55,23 +58,45 @@ impl Credentials {
     }
 }
 
+const ENV_ACCOUNT_ID: &str = "CLOUDFLARE_ACCOUNT_ID";
+const ENV_API_TOKEN: &str = "CLOUDFLARE_API_TOKEN";
+
+fn non_empty(s: Option<String>) -> Option<String> {
+    s.map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
 /// Loads `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` from `key_file` (expanding `~`).
 /// Returns `None` if the file is missing, unreadable, or lacks either non-empty key.
 pub fn load_credentials(key_file: &str) -> Option<Credentials> {
-    let path = expand_tilde(key_file).ok()?;
-    let text = std::fs::read_to_string(path).ok()?;
-    let mut vars = parse_dotenv(&text);
-    let account_id = vars
-        .remove("CLOUDFLARE_ACCOUNT_ID")
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())?;
-    let api_token = vars
-        .remove("CLOUDFLARE_API_TOKEN")
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())?;
+    resolve_credentials(key_file, |_| None)
+}
+
+/// Resolves `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` from `env` first,
+/// falling back to `key_file` (expanding `~`) for any missing key.
+pub(crate) fn resolve_credentials(
+    key_file: &str,
+    env: impl Fn(&str) -> Option<String>,
+) -> Option<Credentials> {
+    let mut account_id = non_empty(env(ENV_ACCOUNT_ID));
+    let mut api_token = non_empty(env(ENV_API_TOKEN));
+
+    if account_id.is_none() || api_token.is_none() {
+        let dotenv: BTreeMap<String, String> = expand_tilde(key_file)
+            .ok()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map(|text| parse_dotenv(&text))
+            .unwrap_or_default();
+        if account_id.is_none() {
+            account_id = non_empty(dotenv.get(ENV_ACCOUNT_ID).cloned());
+        }
+        if api_token.is_none() {
+            api_token = non_empty(dotenv.get(ENV_API_TOKEN).cloned());
+        }
+    }
+
     Some(Credentials {
-        account_id,
-        api_token,
+        account_id: account_id?,
+        api_token: api_token?,
     })
 }
 
@@ -248,14 +273,14 @@ struct ClairicOk {
     cost_usd: Option<f64>,
 }
 
-struct ClairicErr {
-    message: String,
-    input_tokens: Option<u64>,
-    cost_usd: Option<f64>,
+pub(crate) struct ClairicErr {
+    pub message: String,
+    pub input_tokens: Option<u64>,
+    pub cost_usd: Option<f64>,
 }
 
 impl ClairicErr {
-    fn msg(message: impl Into<String>) -> Self {
+    pub(crate) fn msg(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
             input_tokens: None,
@@ -264,30 +289,130 @@ impl ClairicErr {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn call_clairic(
+/// A single extracted field from a Clairic Workers AI response.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct ClairicField {
+    #[serde(default)]
+    pub value: Value,
+    #[serde(default)]
+    pub valid: bool,
+    #[serde(default)]
+    pub confidence: f64,
+    pub confidences: Option<Vec<f64>>,
+}
+
+impl ClairicField {
+    pub(crate) fn text(&self, min_confidence: f64) -> Option<String> {
+        if !self.valid || self.confidence < min_confidence {
+            return None;
+        }
+        non_empty(self.value.as_str().map(str::to_string))
+    }
+
+    pub(crate) fn list(&self, min_confidence: f64) -> Vec<String> {
+        if !self.valid {
+            return Vec::new();
+        }
+        let Some(arr) = self.value.as_array() else {
+            return Vec::new();
+        };
+        match &self.confidences {
+            Some(confs) => arr
+                .iter()
+                .zip(confs)
+                .filter_map(|(item, &conf)| {
+                    if conf >= min_confidence {
+                        non_empty(item.as_str().map(str::to_string))
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
+            None if self.confidence >= min_confidence => arr
+                .iter()
+                .filter_map(|item| non_empty(item.as_str().map(str::to_string)))
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+}
+
+/// Parsed Clairic response envelope with per-field answers and input-token cost.
+pub(crate) struct ClairicParsed {
+    pub answers: BTreeMap<String, ClairicField>,
+    pub input_tokens: Option<u64>,
+    pub cost_usd: Option<f64>,
+}
+
+pub(crate) fn default_http_client(timeout: Duration) -> Result<reqwest::Client, ClairicErr> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(timeout)
+        .build()
+        .map_err(|e| ClairicErr::msg(format!("client build failed: {}", sanitize_reqwest_err(&e))))
+}
+
+fn model_path(model: &str) -> Cow<'_, str> {
+    let trimmed = model.trim_start_matches('/');
+    if trimmed.starts_with("@cf/") {
+        Cow::Borrowed(trimmed)
+    } else {
+        Cow::Owned(format!("@cf/cloudflare/{trimmed}"))
+    }
+}
+
+async fn read_body_capped(
+    mut resp: reqwest::Response,
+    timeout: Duration,
+) -> Result<Vec<u8>, ClairicErr> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    let mut buf = Vec::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(ClairicErr::msg(format!(
+                "timeout after {}s",
+                timeout.as_secs()
+            )));
+        }
+        let chunk = tokio::time::timeout(remaining, resp.chunk())
+            .await
+            .map_err(|_| ClairicErr::msg(format!("timeout after {}s", timeout.as_secs())))?
+            .map_err(|e| ClairicErr::msg(format!("read failed: {}", sanitize_reqwest_err(&e))))?;
+        let Some(chunk) = chunk else {
+            return Ok(buf);
+        };
+        if buf.len() + chunk.len() > MAX_RESPONSE_BYTES {
+            return Err(ClairicErr::msg("response exceeded 1 MiB limit"));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+}
+
+/// Posts `body` to Cloudflare Workers AI Clairic endpoint and parses per-field answers + usage cost.
+pub(crate) async fn post_clairic(
     http: &reqwest::Client,
     base_url: &str,
     creds: &Credentials,
     model: &str,
     timeout: Duration,
-    min_confidence: f64,
-    text: &str,
-    checkpoints: &[Checkpoint],
-) -> Result<ClairicOk, ClairicErr> {
+    body: &Value,
+) -> Result<ClairicParsed, ClairicErr> {
+    if !endpoint_allowed(base_url) {
+        return Err(ClairicErr::msg("disallowed endpoint"));
+    }
     let url = format!(
         "{}/accounts/{}/ai/run/{}",
         base_url.trim_end_matches('/'),
         creds.account_id,
-        model.trim_start_matches('/'),
+        model_path(model),
     );
-    let body = build_request_body(text, checkpoints);
 
     let resp = http
         .post(&url)
         .bearer_auth(&creds.api_token)
         .timeout(timeout)
-        .json(&body)
+        .json(body)
         .send()
         .await
         .map_err(|e| {
@@ -303,19 +428,74 @@ async fn call_clairic(
         return Err(ClairicErr::msg(format!("HTTP {}", status.as_u16())));
     }
 
-    let bytes = tokio::time::timeout(timeout, resp.bytes())
-        .await
-        .map_err(|_| ClairicErr::msg(format!("timeout after {}s", timeout.as_secs())))?
-        .map_err(|e| ClairicErr::msg(format!("read failed: {}", sanitize_reqwest_err(&e))))?;
+    let bytes = read_body_capped(resp, timeout).await?;
+    parse_clairic_fields(&bytes, model)
+}
 
-    if bytes.len() > MAX_RESPONSE_BYTES {
-        return Err(ClairicErr::msg("response exceeded 1 MiB limit"));
+/// Parses a raw Workers AI Clairic JSON response into per-field answers + token cost.
+pub(crate) fn parse_clairic_fields(bytes: &[u8], model: &str) -> Result<ClairicParsed, ClairicErr> {
+    let parsed: Value =
+        serde_json::from_slice(bytes).map_err(|e| ClairicErr::msg(format!("invalid json: {e}")))?;
+
+    let input_tokens = parsed
+        .pointer("/result/usage/input_tokens")
+        .and_then(Value::as_u64);
+    let cost_usd = input_tokens.map(|t| compute_cost_usd(model, t));
+
+    if parsed.get("success").and_then(Value::as_bool) != Some(true) {
+        let msg = parsed
+            .pointer("/errors/0/message")
+            .and_then(Value::as_str)
+            .unwrap_or("clairic returned success=false");
+        return Err(ClairicErr {
+            message: msg.to_string(),
+            input_tokens,
+            cost_usd,
+        });
     }
 
-    let parsed: Value = serde_json::from_slice(&bytes)
-        .map_err(|e| ClairicErr::msg(format!("invalid json: {e}")))?;
+    let answers_val = parsed
+        .pointer("/result/answers")
+        .ok_or_else(|| ClairicErr {
+            message: "missing result.answers".to_string(),
+            input_tokens,
+            cost_usd,
+        })?;
+    if !answers_val.is_object() {
+        return Err(ClairicErr {
+            message: "missing result.answers".to_string(),
+            input_tokens,
+            cost_usd,
+        });
+    }
+    let answers: BTreeMap<String, ClairicField> = serde_json::from_value(answers_val.clone())
+        .map_err(|e| ClairicErr {
+            message: format!("invalid result.answers: {e}"),
+            input_tokens,
+            cost_usd,
+        })?;
 
-    parse_clairic_response(&parsed, model, min_confidence, checkpoints)
+    Ok(ClairicParsed {
+        answers,
+        input_tokens,
+        cost_usd,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn call_clairic(
+    http: &reqwest::Client,
+    base_url: &str,
+    creds: &Credentials,
+    model: &str,
+    timeout: Duration,
+    min_confidence: f64,
+    text: &str,
+    checkpoints: &[Checkpoint],
+) -> Result<ClairicOk, ClairicErr> {
+    let body = build_request_body(text, checkpoints);
+    let parsed = post_clairic(http, base_url, creds, model, timeout, &body).await?;
+    parse_clairic_report(parsed, min_confidence, checkpoints)
 }
 
 fn sanitize_reqwest_err(e: &reqwest::Error) -> String {
@@ -446,37 +626,16 @@ fn cap_state(text: &str) -> String {
     )
 }
 
-fn parse_clairic_response(
-    parsed: &Value,
-    model: &str,
+fn parse_clairic_report(
+    parsed: ClairicParsed,
     min_confidence: f64,
     checkpoints: &[Checkpoint],
 ) -> Result<ClairicOk, ClairicErr> {
-    let input_tokens = parsed
-        .pointer("/result/usage/input_tokens")
-        .and_then(Value::as_u64);
-    let cost_usd = input_tokens.map(|t| compute_cost_usd(model, t));
-
-    if parsed.get("success").and_then(Value::as_bool) != Some(true) {
-        let msg = parsed
-            .pointer("/errors/0/message")
-            .and_then(Value::as_str)
-            .unwrap_or("clairic returned success=false");
-        return Err(ClairicErr {
-            message: msg.to_string(),
-            input_tokens,
-            cost_usd,
-        });
-    }
-
-    let answers = parsed
-        .pointer("/result/answers")
-        .and_then(Value::as_object)
-        .ok_or_else(|| ClairicErr {
-            message: "missing result.answers".to_string(),
-            input_tokens,
-            cost_usd,
-        })?;
+    let ClairicParsed {
+        answers,
+        input_tokens,
+        cost_usd,
+    } = parsed;
 
     let status_ans = answers.get("status").ok_or_else(|| ClairicErr {
         message: "missing status answer".to_string(),
@@ -484,26 +643,22 @@ fn parse_clairic_response(
         cost_usd,
     })?;
 
-    let confidence = status_ans
-        .get("confidence")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0);
-    if confidence < min_confidence {
+    if status_ans.confidence < min_confidence {
         return Err(ClairicErr {
-            message: format!("low confidence: {confidence:.3} < {min_confidence:.3}"),
+            message: format!(
+                "low confidence: {:.3} < {min_confidence:.3}",
+                status_ans.confidence
+            ),
             input_tokens,
             cost_usd,
         });
     }
 
-    let status_str = status_ans
-        .get("value")
-        .and_then(Value::as_str)
-        .ok_or_else(|| ClairicErr {
-            message: "missing status value".to_string(),
-            input_tokens,
-            cost_usd,
-        })?;
+    let status_str = status_ans.value.as_str().ok_or_else(|| ClairicErr {
+        message: "missing status value".to_string(),
+        input_tokens,
+        cost_usd,
+    })?;
     let status = parse_status(status_str).ok_or_else(|| ClairicErr {
         message: format!("invalid status value: {status_str}"),
         input_tokens,
@@ -535,13 +690,11 @@ fn parse_clairic_response(
         .map(|(i, cp)| {
             let met = answers
                 .get(&format!("cp_{i}_met"))
-                .and_then(|a| a.get("value"))
-                .and_then(Value::as_bool)
+                .and_then(|a| a.value.as_bool())
                 .unwrap_or(false);
             let mut evidence = answers
                 .get(&format!("cp_{i}_evidence"))
-                .and_then(|a| a.get("value"))
-                .and_then(Value::as_str)
+                .and_then(|a| a.value.as_str())
                 .unwrap_or("")
                 .trim()
                 .to_string();
@@ -591,10 +744,9 @@ fn parse_status(s: &str) -> Option<ReportStatus> {
     }
 }
 
-fn string_list(answer: Option<&Value>) -> Vec<String> {
+fn string_list(answer: Option<&ClairicField>) -> Vec<String> {
     answer
-        .and_then(|a| a.get("value"))
-        .and_then(Value::as_array)
+        .and_then(|a| a.value.as_array())
         .map(|arr| {
             arr.iter()
                 .filter_map(|v| v.as_str().map(|s| s.trim().to_string()))
@@ -604,16 +756,15 @@ fn string_list(answer: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn optional_text(answer: Option<&Value>) -> Option<String> {
+fn optional_text(answer: Option<&ClairicField>) -> Option<String> {
     answer
-        .and_then(|a| a.get("value"))
-        .and_then(Value::as_str)
+        .and_then(|a| a.value.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
 
-fn optional_u64(answer: Option<&Value>) -> Option<u64> {
-    let v = answer.and_then(|a| a.get("value"))?;
+fn optional_u64(answer: Option<&ClairicField>) -> Option<u64> {
+    let v = &answer?.value;
     if let Some(n) = v.as_u64() {
         return Some(n);
     }
