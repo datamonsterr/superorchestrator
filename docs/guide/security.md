@@ -1,6 +1,6 @@
 # Security model
 
-Superorchestrator runs coding agents with full permissions on your machine. This page says what it protects, and what it leaves to you.
+SO runs coding agents with full permissions on your machine. This page says what it protects, and what it leaves to you.
 
 ## Credentials
 
@@ -37,15 +37,15 @@ OpenCode password is excluded from other harnesses by default.
 ## Local interfaces
 
 - The supervisor socket has mode 0600 in a directory only you can use. Anyone who can write to it can start runs, so keep it private.
-- The trust boundary is the operating-system UID: a same-UID process can still run `superorchestrator ui` or open a new inspect connection. Within the protocol, `ui_start` requires a sessionless, runless inspect/operator connection. MCP sessions and subagent/run connections are rejected before a login code can be minted. A run-scoped hello still carries its run and session context when it requests `inspect: true`, so that request is rejected too.
-- The web UI binds to loopback by default and requires authentication on every bind, including loopback: other local users can reach loopback TCP. Without `--token` or `ui.token`, the supervisor generates a 256-bit OS-random token in `ui-token` under the config directory (owner-only, mode 0600) and reuses it on restart. `superorchestrator ui` gets a fresh, single-use 60-second login code over the private supervisor socket and opens a URL containing that code, never the persistent token. The browser removes the fragment and exchanges the code for the existing HttpOnly session cookie. Used or expired codes cannot authenticate; `--no-open` avoids exposing the URL through opener argv. Unused, unexpired URLs are sign-in credentials. See the [web UI guide](web-ui.md). The UI checks `Host` and `Origin`, rate limits invalid tokens, bearer credentials and cookies, and sends a content security policy. At capacity the limiter evicts the least recently failed IP instead of resetting all records.
+- The trust boundary is the operating-system UID: a same-UID process can still run `so ui` or open a new inspect connection. Within the protocol, `ui_start` requires a sessionless, runless inspect/operator connection. MCP sessions and subagent/run connections are rejected before a login code can be minted. A run-scoped hello still carries its run and session context when it requests `inspect: true`, so that request is rejected too.
+- The web UI binds to loopback by default and requires authentication on every bind, including loopback: other local users can reach loopback TCP. Without `--token` or `ui.token`, the supervisor generates a 256-bit OS-random token in `ui-token` under the config directory (owner-only, mode 0600) and reuses it on restart. `so ui` gets a fresh, single-use 60-second login code over the private supervisor socket and opens a URL containing that code, never the persistent token. The browser removes the fragment and exchanges the code for the existing HttpOnly session cookie. Used or expired codes cannot authenticate; `--no-open` avoids exposing the URL through opener argv. Unused, unexpired URLs are sign-in credentials. See the [web UI guide](web-ui.md). The UI checks `Host` and `Origin`, rate limits invalid tokens, bearer credentials and cookies, and sends a content security policy. At capacity the limiter evicts the least recently failed IP instead of resetting all records.
 - A wildcard bind such as `0.0.0.0` skips the `Host` check, so restrict network access with a firewall; it listens on the LAN as well as a tailnet interface. The token remains required. See [reaching the UI over a tailnet](web-ui.md#reach-it-over-a-tailnet).
 - The UI CSP permits inline style attributes needed by React and layout libraries, while inline style elements require a fresh per-document nonce or the exact hashes of Sonner's fixed stylesheet and its initially empty style element. External styles come from the same origin; arbitrary inline stylesheets and scripts are blocked.
 - Codex app-server sockets bind to `127.0.0.1` with a per-run token. `opencode serve` uses a per-run password.
 
 ### Run identity and ownership
 
-Every supervised run gets a random per-run RPC token. The supervisor stores only its hash, writes the token to `runs/<id>/rpc-token` (mode 0600) and hands it to the run's `superorchestrator mcp` process, which presents it in `hello`. The token is rotated when the run is resumed. A connection that says it belongs to a run without a matching token is rejected. After `hello`, the connection is bound to its session and run: it can see and act on its own session and the subtree of runs it spawned, and nothing else. A request for a run outside that scope is answered exactly like a request for a run that does not exist, so a caller cannot probe which ids exist. The operator (`inspect`) connection, used by the CLI, the terminal UI and the web UI, is not scoped.
+Every supervised run gets a random per-run RPC token. The supervisor stores only its hash, writes the token to `runs/<id>/rpc-token` (mode 0600) and hands it to the run's `so mcp` process, which presents it in `hello`. The token is rotated when the run is resumed. A connection that says it belongs to a run without a matching token is rejected. After `hello`, the connection is bound to its session and run: it can see and act on its own session and the subtree of runs it spawned, and nothing else. A request for a run outside that scope is answered exactly like a request for a run that does not exist, so a caller cannot probe which ids exist. The operator (`inspect`) connection, used by the CLI, the terminal UI and the web UI, is not scoped.
 
 Same-UID caveat: the boundary is the operating-system UID. A subagent runs as your user, so it can read a sibling run's `runs/<id>/rpc-token` from disk. Run isolation protects against protocol misuse and confused deputies, not against a hostile process with your file access.
 
@@ -70,7 +70,7 @@ Subagents cannot supply inline `script` to `run_workflow`; they can invoke saved
 
 ## Network
 
-Superorchestrator contacts OpenRouter (Jev), models.dev (`models refresh`) and Discord (notifications), only when you set them up. The harnesses talk to their own services. There is no telemetry.
+SO contacts OpenRouter (Jev), models.dev (`models refresh`) and Discord (notifications), only when you set them up. The harnesses talk to their own services. There is no telemetry.
 
 ## Reporting a problem
 

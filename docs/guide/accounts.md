@@ -1,10 +1,10 @@
 # Accounts and wrappers
 
-An account is one named login for one harness, such as `codex-acc2`. Superorchestrator routes, caps and meters work per account. Each account has a credential home, a wrapper command and a settings file.
+An account is one named login for one harness, such as `codex-acc2`. SO routes, caps and meters work per account. Each account has a credential home, a wrapper command and a settings file.
 
 ## The account file
 
-`~/.config/superorchestrator/accounts/<name>.toml`:
+`~/.config/so/accounts/<name>.toml`:
 
 ```toml
 name = "codex-acc2"
@@ -74,7 +74,7 @@ keep the supervisor's environment.
 
 ## Credential homes
 
-The credential home holds the login and the harness state. It lives under `$HOME`, so you can sign in with the harness's own CLI. Superorchestrator links to it and never copies credentials.
+The credential home holds the login and the harness state. It lives under `$HOME`, so you can sign in with the harness's own CLI. SO links to it and never copies credentials.
 
 | Harness | Default home | Selected by |
 |---|---|---|
@@ -93,10 +93,10 @@ An account's `.gemini/config` may be a symlink to a shared directory (for exampl
 
 ```sh
 #!/bin/sh
-exec superorchestrator exec codex-acc2 -- "$@"
+exec so exec codex-acc2 -- "$@"
 ```
 
-The wrapper sets the account's environment, records an interactive session, and starts the real binary. Use it as you would the harness: `codex-acc2 resume <thread>`. If an unrelated file already has that name, it moves to `~/.config/superorchestrator/wrappers.bak/` first. Wrappers we write carry a marker comment. Put `~/.local/bin` on your `PATH`.
+The wrapper sets the account's environment, records an interactive session, and starts the real binary. Use it as you would the harness: `codex-acc2 resume <thread>`. If an unrelated file already has that name, it moves to `~/.config/so/wrappers.bak/` first. Wrappers we write carry a marker comment. Put `~/.local/bin` on your `PATH`.
 
 ## Commands
 
@@ -115,15 +115,15 @@ The wrapper sets the account's environment, records an interactive session, and 
 
 ## Setup
 
-`superorchestrator setup` does the first-run work in one guided pass: it creates the config, lists the installed harnesses, offers the logins it finds (`account import --scan`), asks how many accounts to add for each harness, signs in, runs `install` and prints a `doctor` summary. Run it again any time; it adds nothing unless you ask for more.
+`so setup` does the first-run work in one guided pass: it creates the config, lists the installed harnesses, offers the logins it finds (`account import --scan`), asks how many accounts to add for each harness, signs in, runs `install` and prints a `doctor` summary. Run it again any time; it adds nothing unless you ask for more.
 
 ```
-superorchestrator setup                       # prompts (needs a terminal)
-superorchestrator setup --yes                 # one account for each harness that has none
-superorchestrator setup --yes --codex 3 --opencode 2 --no-login
+so setup                       # prompts (needs a terminal)
+so setup --yes                 # one account for each harness that has none
+so setup --yes --codex 3 --opencode 2 --no-login
 ```
 
-No level lists a Claude model by default, so auto routing does not use Claude accounts unless a level lists one. `setup` adds no Claude account by default (`--claude N` adds them) unless `--orchestrator codex`. To let routing use one as a last resort, run `superorchestrator config edit` and list a Claude ref such as `claude/claude-sonnet-5-5/medium` on a level. Without a terminal and without `--yes`, `setup` prints what it would do and changes nothing.
+No level lists a Claude model by default, so auto routing does not use Claude accounts unless a level lists one. `setup` adds no Claude account by default (`--claude N` adds them) unless `--orchestrator codex`. To let routing use one as a last resort, run `so config edit` and list a Claude ref such as `claude/claude-sonnet-5-5/medium` on a level. Without a terminal and without `--yes`, `setup` prints what it would do and changes nothing.
 
 `--scan` looks for `~/.codex`, `~/.codex-accN`, `~/.agent-farm/profiles/agy_worker_N/.gemini`, `~/.local/share/opencode` and `~/.claude`. `--scan` offers homes you have signed in to: a home counts only when it holds the harness's auth file (checked by existence, never read). Directories that `install` or a harness probe leave behind, such as `~/.claude/backups` or `~/.local/share/opencode/log`, are not offered. Claude may keep its login in the keychain, so `~/.claude` also counts when it has a `projects` directory.
 
@@ -131,8 +131,8 @@ No level lists a Claude model by default, so auto routing does not use Claude ac
 
 | Harness | How to sign in |
 |---|---|
-| codex | `superorchestrator account login <name>`. With a terminal it runs `codex login`. Without one it runs `codex login --device-auth` and prints a URL and a code. |
-| opencode | `superorchestrator account login <name>` runs `opencode auth login` with the account's environment. It needs a terminal. |
+| codex | `so account login <name>`. With a terminal it runs `codex login`. Without one it runs `codex login --device-auth` and prints a URL and a code. |
+| opencode | `so account login <name>` runs `opencode auth login` with the account's environment. It needs a terminal. |
 | claude | Run the wrapper (`<name>`), then type `/login` inside the session. |
 | agy | Run the wrapper (`<name>`), then sign in from inside the agy session. |
 

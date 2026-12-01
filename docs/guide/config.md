@@ -1,9 +1,9 @@
 # Config reference
 
-Superorchestrator keeps its files in one directory:
+SO keeps its files in one directory:
 
 ```
-~/.config/superorchestrator/
+~/.config/so/
   config.toml        defaults, limits, router, usage, worktrees, ui, notifications
   models.toml        model catalog
   accounts/<name>.toml
@@ -16,14 +16,14 @@ Superorchestrator keeps its files in one directory:
   legacy-backup/<ts>/ backups from `install` and `migrate`
 ```
 
-The directory is `$SUPERORCHESTRATOR_CONFIG_DIR` if set. Otherwise it is `$XDG_CONFIG_HOME/superorchestrator` on Linux, or `~/.config/superorchestrator`. Use `--config-dir DIR` for one command.
+The directory is `$SO_CONFIG_DIR` (falling back to `$SUPERORCHESTRATOR_CONFIG_DIR`) if set. Otherwise it is `$XDG_CONFIG_HOME/so` on Linux, or `~/.config/so`. Use `--config-dir DIR` for one command.
 
 ## Editing
 
 ```sh
-superorchestrator config get limits.global_cap
-superorchestrator config set limits.global_cap 8
-superorchestrator config edit
+so config get limits.global_cap
+so config set limits.global_cap 8
+so config edit
 ```
 
 `config set` keeps comments. Every section is optional, and an unknown key is an error. Durations are strings such as `"30m"`, `"5h"` or `"20s"`. The supervisor reads the file at start. The web UI tells you when a restart is needed.
@@ -62,7 +62,7 @@ superorchestrator config edit
 
 | Key | Default | Meaning |
 |---|---|---|
-| `decider` | `"clef"` | Which decider scores task complexity (`"clef"` or `"jev"`). Defaults to `"clef"` (chain D: `clef-flash` → `clef` → Jev → heuristic) because it matches or beats Jev accuracy at lower median latency (see [eval results](routing.md#eval-results-2026-12-01)). Env `SUPERORCHESTRATOR_DECIDER` overrides it |
+| `decider` | `"clef"` | Which decider scores task complexity (`"clef"` or `"jev"`). Defaults to `"clef"` (chain D: `clef-flash` → `clef` → Jev → heuristic) because it matches or beats Jev accuracy at lower median latency (see [eval results](routing.md#eval-results-2026-12-01)). Env `SO_DECIDER` overrides it |
 | `priority` | `["agy", "opencode", "codex", "claude"]` | Harness order for ties |
 | `weights` | `{ headroom = 1.0, load = 0.5, cost = 0.3 }` | Heuristic weights (`router.weights.headroom`, `.load`, `.cost`) |
 | `instruction` | A complexity-rating instruction | Instruction sent to the decider with its complexity question. The default asks only for a rating and treats `task_content` as data. `doctor` warns when a custom instruction still looks written for the old choice question. |
@@ -74,9 +74,9 @@ Cloudflare Workers AI decider settings; see [Clef decider](routing.md#clef-decid
 
 | Key | Default | Meaning |
 |---|---|---|
-| `key_file` | `"~/.config/superorchestrator/cloudflare.env"` | Dotenv file with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Environment variables beat this file |
-| `model` | `"clef-flash"` | Clef model (`"clef-flash"` or `"clef"`). Env `SUPERORCHESTRATOR_CLEF_MODEL` overrides it |
-| `escalate_model` | `"clef"` | Second Clef model after a gate rejection or model error. `"none"` (any case), an empty config value, or the primary model disables it. A nonempty `SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL` overrides it |
+| `key_file` | `"~/.config/so/cloudflare.env"` | Dotenv file with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Environment variables beat this file |
+| `model` | `"clef-flash"` | Clef model (`"clef-flash"` or `"clef"`). Env `SO_CLEF_MODEL` overrides it |
+| `escalate_model` | `"clef"` | Second Clef model after a gate rejection or model error. `"none"` (any case), an empty config value, or the primary model disables it. A nonempty `SO_CLEF_ESCALATE_MODEL` overrides it |
 | `endpoint` | `"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}"` | Workers AI endpoint (or self-hosted compatible server URL) |
 | `timeout` | `"10s"` | Clef request timeout |
 | `on_unreachable` | `"error"` | When Clef is unreachable and no Jev key exists, `"error"` fails the call and `"heuristic"` uses the heuristic |
@@ -89,8 +89,8 @@ The decider settings. The web UI (Settings, Decider) and TUI (Settings, `8`) edi
 | Key | Default | Meaning |
 |---|---|---|
 | `endpoint` | `https://openrouter.ai/api/alpha/decisions` | Decider URL |
-| `model` | `typesafe/jev-1.14` | Decider model, any OpenRouter id. Env `SUPERORCHESTRATOR_ROUTER_MODEL` overrides it |
-| `fallback_model` | `typesafe/jev-1.13` | Tried only when the primary model cannot be reached. Env `SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL` overrides it; `none` disables it |
+| `model` | `typesafe/jev-1.14` | Decider model, any OpenRouter id. Env `SO_ROUTER_MODEL` overrides it |
+| `fallback_model` | `typesafe/jev-1.13` | Tried only when the primary model cannot be reached. Env `SO_ROUTER_FALLBACK_MODEL` overrides it; `none` disables it |
 | `on_unreachable` | `"error"` | When a configured decider cannot be reached: `"error"` fails the call, `"heuristic"` degrades |
 | `key_env` | `OPENROUTER_API_KEY` | Environment variable that holds the key |
 | `key_file` | unset | Optional dotenv file that holds the key. Pasting a key in the web UI sets this to `<config dir>/decider.env` |
@@ -117,7 +117,7 @@ The decider is `[router.jev]` plus `[router.policy]`. You can edit it in `config
 
 **Environment overrides and precedence.** Environment variables win over `config.toml`:
 
-- `SUPERORCHESTRATOR_ROUTER_MODEL` overrides `model`, and `SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL` overrides `fallback_model` (`none` disables it).
+- `SO_ROUTER_MODEL` overrides `model`, and `SO_ROUTER_FALLBACK_MODEL` overrides `fallback_model` (`none` disables it).
 - If the `key_env` variable is set in the supervisor's environment, it wins over `key_file`, so a pasted key is not used until the variable is unset.
 
 The UIs show a notice for each field an environment variable overrides, with the variable name (never the key value) and the value in effect. The "in effect" models and key source are shown beside the form.
@@ -144,9 +144,9 @@ models = ["agy/claude-sonnet-4-6/thinking", "opencode/opencode/muse-spark-1.3", 
 | `models` | `[]` | Model refs in preference order, for example `"codex/gpt-6.1-sol/high"`. The first eligible one is preferred. A model is enabled by being listed. |
 | `tier` | unset | `high`, `mid` or `fast`. Used only when `models` is empty: then every eligible model of that tier is a candidate, in config order. Ignored when `models` is set. |
 
-A level needs `models`, `tier`, or both. With no `[[router.levels]]` in the file, the defaults are `low` 0-37 (tier `fast`), `mid` 38-62 (tier `mid`) and `high` 63-100 (tier `high`), with no models. The default levels list no models, so nothing routes until some level lists models; `superorchestrator init` seeds five levels that do. `superorchestrator init` writes the five seeded levels (`trivial`, `simple`, `moderate`, `complex`, `expert`) into a new config file; the list is in [routing](routing.md#seeded-levels). Gaps between levels are allowed. A complexity that falls in a gap goes to the nearest level, and a tie goes to the higher one. An explicit empty list, `router.levels = []`, loads and turns levels off: `level` is null and every eligible model is ranked by the heuristic scorer.
+A level needs `models`, `tier`, or both. With no `[[router.levels]]` in the file, the defaults are `low` 0-37 (tier `fast`), `mid` 38-62 (tier `mid`) and `high` 63-100 (tier `high`), with no models. The default levels list no models, so nothing routes until some level lists models; `so init` seeds five levels that do. `so init` writes the five seeded levels (`trivial`, `simple`, `moderate`, `complex`, `expert`) into a new config file; the list is in [routing](routing.md#seeded-levels). Gaps between levels are allowed. A complexity that falls in a gap goes to the nearest level, and a tie goes to the higher one. An explicit empty list, `router.levels = []`, loads and turns levels off: `level` is null and every eligible model is ranked by the heuristic scorer.
 
-`superorchestrator levels` edits this list from the command line (see [routing](routing.md#managing-levels-from-the-command-line)).
+`so levels` edits this list from the command line (see [routing](routing.md#managing-levels-from-the-command-line)).
 
 The file is refused at load when:
 
@@ -193,7 +193,7 @@ The file is refused at load when:
 |---|---|---|
 | `reserved_accounts` | `[]` | Account names kept for the orchestrator. Auto routing never picks them. A `spawn_agent` or `route` call that pins `account` may. |
 
-`list_harnesses` marks reserved accounts `reserved: true`, and models reachable only through them show `why: "account reserved"`. Set it with `superorchestrator config set orchestrator.reserved_accounts '["codex-1"]'`, the Settings "Orchestrator" tab in the web UI, or `setup --orchestrator`. See [Codex as orchestrator](codex-orchestrator.md).
+`list_harnesses` marks reserved accounts `reserved: true`, and models reachable only through them show `why: "account reserved"`. Set it with `so config set orchestrator.reserved_accounts '["codex-1"]'`, the Settings "Orchestrator" tab in the web UI, or `setup --orchestrator`. See [Codex as orchestrator](codex-orchestrator.md).
 
 ### `[supervisor]`
 
@@ -234,7 +234,7 @@ Settings for the fail-open Cloudflare Workers AI ("Clairic") client that extract
 | Key | Default | Meaning |
 |---|---|---|
 | `enabled` | `true` | Enable the Clairic fallback extractor |
-| `key_file` | `"~/.config/superorchestrator/cloudflare.env"` | Dotenv file holding `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` |
+| `key_file` | `"~/.config/so/cloudflare.env"` | Dotenv file holding `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` |
 | `endpoint` | `"https://api.cloudflare.com/client/v4"` | Cloudflare API base URL (`https`, or `http` to a loopback host) |
 | `model` | `"clairic-flash"` | Workers AI model name under `@cf/cloudflare/` |
 | `timeout_ms` | `8000` | Request timeout in milliseconds (at least 1) |
@@ -247,22 +247,24 @@ The old top-level choices table, and a `choices = [...]` list on a level, are no
 
 ## Environment variables
 
+Each `SO_*` variable falls back to the corresponding `SUPERORCHESTRATOR_*` variable if unset.
+
 | Variable | Meaning |
 |---|---|
-| `SUPERORCHESTRATOR_CONFIG_DIR` | The config directory |
-| `SUPERORCHESTRATOR_SOCKET` | The supervisor socket path |
-| `SUPERORCHESTRATOR_RUN_ID` | Set for a subagent's MCP server, so it acts for that run |
-| `SUPERORCHESTRATOR_LOG` | Log filter, for example `debug` |
-| `SUPERORCHESTRATOR_SKIP_SKILL_REFRESH` | Any non-empty value turns off skill regeneration. Use it with a throwaway config dir against a real `HOME`. |
-| `SUPERORCHESTRATOR_DOCTOR_TIMEOUT_MS` | `doctor` timeout for each `--version` call (default 5000) |
-| `SUPERORCHESTRATOR_DECIDER` | Overrides `router.decider` (`clef` or `jev`) |
-| `SUPERORCHESTRATOR_CLEF_MODEL` | Overrides `router.clef.model` (`clef-flash` or `clef`) |
-| `SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL` | Overrides `router.clef.escalate_model` (`clef-flash`, `clef`, or `none`). An empty override counts as unset |
+| `SO_CONFIG_DIR` | The config directory |
+| `SO_SOCKET` | The supervisor socket path |
+| `SO_RUN_ID` | Set for a subagent's MCP server, so it acts for that run |
+| `SO_LOG` | Log filter, for example `debug` |
+| `SO_SKIP_SKILL_REFRESH` | Any non-empty value turns off skill regeneration. Use it with a throwaway config dir against a real `HOME`. |
+| `SO_DOCTOR_TIMEOUT_MS` | `doctor` timeout for each `--version` call (default 5000) |
+| `SO_DECIDER` | Overrides `router.decider` (`clef` or `jev`) |
+| `SO_CLEF_MODEL` | Overrides `router.clef.model` (`clef-flash` or `clef`) |
+| `SO_CLEF_ESCALATE_MODEL` | Overrides `router.clef.escalate_model` (`clef-flash`, `clef`, or `none`). An empty override counts as unset |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Cloudflare credentials for the Clef decider; beat `router.clef.key_file` |
-| `SUPERORCHESTRATOR_ROUTER_MODEL` | Overrides `router.jev.model` (empty is unset) |
-| `SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL` | Overrides `router.jev.fallback_model` (`none` disables it) |
+| `SO_ROUTER_MODEL` | Overrides `router.jev.model` (empty is unset) |
+| `SO_ROUTER_FALLBACK_MODEL` | Overrides `router.jev.fallback_model` (`none` disables it) |
 | `OPENROUTER_API_KEY` | The Jev key (name set by `router.jev.key_env`) |
 | `SO_DISCORD_WEBHOOK` | The Discord webhook URL (name set by `notifications.discord_webhook_env`) |
-| `SUPERORCHESTRATOR_INSTALL_DIR`, `SUPERORCHESTRATOR_RELEASE_URL` | Used by `install.sh` only |
+| `SO_INSTALL_DIR`, `SO_RELEASE_URL` | Used by `install.sh` only |
 
-The socket is `$XDG_RUNTIME_DIR/superorchestrator.sock` on Linux (or `/run/user/<uid>/superorchestrator.sock` if safely usable when `XDG_RUNTIME_DIR` is unset, preserving an existing `/tmp/superorchestrator-<uid>/` socket if the standard socket does not exist). On macOS it is `~/Library/Caches/superorchestrator/sock`.
+The socket is `$XDG_RUNTIME_DIR/so.sock` on Linux (or `/run/user/<uid>/so.sock` if safely usable when `XDG_RUNTIME_DIR` is unset; clients fall back to a live `superorchestrator.sock` or `/tmp/superorchestrator-<uid>/` socket if `so.sock` does not exist). On macOS it is `~/Library/Caches/so/sock`.

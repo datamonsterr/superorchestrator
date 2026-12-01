@@ -1,6 +1,6 @@
 # The terminal UI
 
-`superorchestrator` with no command, or `superorchestrator tui`, opens a full-screen terminal UI. It is the quickest way to see what is set up, manage accounts and level routing, watch runs and finish a first-run setup without leaving the terminal. Without a terminal (a pipe, a script, CI) the bare command prints the help instead, and `tui` exits with a usage error.
+`so` with no command, or `so tui`, opens a full-screen terminal UI. It is the quickest way to see what is set up, manage accounts and level routing, watch runs and finish a first-run setup without leaving the terminal. Without a terminal (a pipe, a script, CI) the bare command prints the help instead, and `tui` exits with a usage error.
 
 It needs a terminal of at least 60x16 and works best at 80x24 or larger. It reads the same files and database as the CLI, so everything it shows is also available from `status`, `account list` and `runs list`. It does not need the supervisor to be running for most things.
 
@@ -33,7 +33,7 @@ The tabs follow the web UI where the feature is the same. See the [feature map](
 | `8` | Settings | Decider form and read-only config summary |
 | `9` | Setup | First-run setup steps |
 
-**1 Dashboard.** (Called Overview in earlier versions.) Four counters (accounts, active runs, runs waiting for review, checklist progress), the setup checklist, the latest runs and a Levels block. The Levels block lists each level as `name  min-max  ref, ref` (the model refs in order). It is shown when rows remain after the recent runs, so at 80x24 with runs listed it may be out of view. When no level lists models, the block shows one line: no levels list models (nothing routes until one does). The checklist covers the config, the harnesses found on `PATH`, accounts, sign-ins, whether superorchestrator is registered with Claude Code, and the OpenRouter router key. Each missing item shows the fix beside it.
+**1 Dashboard.** (Called Overview in earlier versions.) Four counters (accounts, active runs, runs waiting for review, checklist progress), the setup checklist, the latest runs and a Levels block. The Levels block lists each level as `name  min-max  ref, ref` (the model refs in order). It is shown when rows remain after the recent runs, so at 80x24 with runs listed it may be out of view. When no level lists models, the block shows one line: no levels list models (nothing routes until one does). The checklist covers the config, the harnesses found on `PATH`, accounts, sign-ins, whether SO is registered with Claude Code, and the OpenRouter router key. Each missing item shows the fix beside it.
 
 **2 Sessions.** Sessions, newest first: id, start time, run count, active runs, and title or working directory. `Enter` opens the session's runs; `Enter` on a run opens the same run detail as the Runs tab (brief, route decision, events, transcript tail, result). `Esc` goes back one level. Sending a message and forking are not available here; see the [feature map](parity.md).
 
@@ -47,7 +47,7 @@ The tabs follow the web UI where the feature is the same. See the [feature map](
 | `A` | Accept without merging. |
 | `r` | Reject it with feedback; the run resumes with your text. |
 
-The list is read from the store. The diff, cancel, join, accept and reject go through the supervisor and never start it: when it is not running they say "supervisor not running — start with any delegation or `superorchestrator daemon`".
+The list is read from the store. The diff, cancel, join, accept and reject go through the supervisor and never start it: when it is not running they say "supervisor not running — start with any delegation or `so daemon`".
 
 **4 Accounts.** The account table: name, harness, signed in, enabled, cap, active runs and headroom.
 

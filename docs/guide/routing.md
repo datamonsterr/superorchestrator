@@ -48,7 +48,7 @@ families = { code_review = ["codex/gpt-6.1-sol/medium"], ui_design = ["agy/gemin
 
 The router scores complexity and classifies the [task family](#openrouter-workspace-classifier) in the same Decisions request. Complexity selects the level. Eligible models preferred for that family lead within the level, followed by the level's usual order. Set preferences for models already available through the level's `models` list or tier. With an absent family answer, an unconfigured family, or unavailable preferred models, the level's usual order applies. Explicit pins still constrain routing.
 
-Use `superorchestrator models list` to check model refs and `superorchestrator route "Review the parser change for regressions" --explain` to verify how a real brief routes.
+Use `so models list` to check model refs and `so route "Review the parser change for regressions" --explain` to verify how a real brief routes.
 
 ### Migrating from the choices table
 
@@ -62,7 +62,7 @@ There is no compatibility mode. To move, write each approved combination as a re
 
 ### Seeded levels
 
-`superorchestrator init` writes five levels into a new `config.toml`, listing the seeded models in this order:
+`so init` writes five levels into a new `config.toml`, listing the seeded models in this order:
 
 | Level | Range | Models |
 |---|---|---|
@@ -74,21 +74,21 @@ There is no compatibility mode. To move, write each approved combination as a re
 
 Codex leads from `moderate` up, so a signed-in Codex account is used once a task needs more than a Flash worker. `gpt-6-luna` is seeded only for `moderate` and below. Claude is not seeded. To allow a Claude model, list it on a level, for example `claude/claude-sonnet-5-5/medium`. Claude still ranks last unless a call names it (see [Claude rank](#claude-rank)).
 
-`init` writes levels only when it creates the file. An existing config is never changed, so edit the levels yourself with `superorchestrator config edit` or on the Levels tab of the web UI.
+`init` writes levels only when it creates the file. An existing config is never changed, so edit the levels yourself with `so config edit` or on the Levels tab of the web UI.
 
 ### Managing levels from the command line
 
-`superorchestrator levels` edits `router.levels` without opening the file. These commands change `config.toml` only, so restart the supervisor to apply:
+`so levels` edits `router.levels` without opening the file. These commands change `config.toml` only, so restart the supervisor to apply:
 
 ```sh
-superorchestrator levels list [--json]
-superorchestrator levels add <name> --min N --max N [--tier high|mid|fast] [--model REF]...
-superorchestrator levels edit <name> [--name NEW] [--min N] [--max N] [--tier T | --no-tier]
-superorchestrator levels remove <name>
-superorchestrator levels reset                  # remove router.levels; the defaults apply again
-superorchestrator levels model add <level> <harness/model[/effort]> [--position N]
-superorchestrator levels model move <level> <harness/model[/effort]> --position N
-superorchestrator levels model remove <level> <harness/model[/effort]>
+so levels list [--json]
+so levels add <name> --min N --max N [--tier high|mid|fast] [--model REF]...
+so levels edit <name> [--name NEW] [--min N] [--max N] [--tier T | --no-tier]
+so levels remove <name>
+so levels reset                  # remove router.levels; the defaults apply again
+so levels model add <level> <harness/model[/effort]> [--position N]
+so levels model move <level> <harness/model[/effort]> --position N
+so levels model remove <level> <harness/model[/effort]>
 ```
 
 `levels list` shows each level's range and its models in preference order: position (1 is the most preferred), model ref, harness, model, effort and state. The state is `on` when the catalog lists the model and an enabled account serves its harness, `off` when the catalog lists it but no enabled account serves its harness, and `unknown` when the catalog does not list it. A level that lists no models shows its tier instead. With no levels in the file it says `(defaults)`.
@@ -99,7 +99,7 @@ superorchestrator levels model remove <level> <harness/model[/effort]>
 
 ### Level insights and suggestions
 
-`superorchestrator levels suggest` summarizes routing history by the levels currently configured and lists deterministic suggestions. Example output (illustrative):
+`so levels suggest` summarizes routing history by the levels currently configured and lists deterministic suggestions. Example output (illustrative):
 
 ```text
 Routing insights: 42 history runs
@@ -124,7 +124,7 @@ Each example line reads `[source] c=NN outcome excerpt`. `c=NN` is the complexit
 The command supports `--json` for structured output. To apply a suggestion, copy its id:
 
 ```sh
-superorchestrator levels suggest --apply shift-boundary:simple:37-32
+so levels suggest --apply shift-boundary:simple:37-32
 ```
 
 The proposed levels are validated and written through the same path as other levels edits. The command prints `applied <id>` and the note to restart the supervisor to apply the change. The web page and TUI provide their own apply actions.
@@ -153,7 +153,7 @@ The web Routing page shows the same report in its Insights panel, and the TUI Le
 
 - `min` and `max` are integers from 0 to 100. The range covers complexity from `min` up to, but not including, `max + 1`, so a complexity of 37.5 is in a level `0-37`. A level with `max = 100` also includes 100.
 - Level names must be non-empty and unique. Ranges must not overlap. Gaps are allowed: a complexity in a gap goes to the nearest level, and a tie goes to the higher one.
-- An explicit `router.levels = []` loads and turns levels off (see below). Without the key, the defaults apply. The default levels list no models, so nothing routes until some level lists models; `superorchestrator init` seeds five levels that do.
+- An explicit `router.levels = []` loads and turns levels off (see below). Without the key, the defaults apply. The default levels list no models, so nothing routes until some level lists models; `so init` seeds five levels that do.
 
 ## How the router decides
 
@@ -220,8 +220,8 @@ Invalid efforts cannot reach routing: a ref with an effort its harness does not 
 ## Previewing a route
 
 ```sh
-superorchestrator route "Rename the foo module to bar" --explain
-superorchestrator route "Port the parser to the new API" --agent worker --model codex/gpt-6.1-sol/high
+so route "Rename the foo module to bar" --explain
+so route "Port the parser to the new API" --agent worker --model codex/gpt-6.1-sol/high
 ```
 
 `route` previews only. It reserves nothing. The task needs no quotes: `route fix a typo in README` routes "fix a typo in README". A task that starts with `eval` or `-` needs `--` first, as in `route -- eval the parser`, because `route eval` is the evaluation command.
@@ -240,19 +240,19 @@ Clef has two models on Workers AI: `clef-flash` ($0.038 per million input tokens
 
 ```toml
 [router]
-decider = "clef"            # or "jev"; env SUPERORCHESTRATOR_DECIDER
+decider = "clef"            # or "jev"; env SO_DECIDER
 
 [router.clef]
-key_file = "~/.config/superorchestrator/cloudflare.env"   # default; dotenv with CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN
-model = "clef-flash"        # default; or "clef"; env SUPERORCHESTRATOR_CLEF_MODEL
-escalate_model = "clef"     # set to "none" to disable; env SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL
+key_file = "~/.config/so/cloudflare.env"   # default; dotenv with CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN
+model = "clef-flash"        # default; or "clef"; env SO_CLEF_MODEL
+escalate_model = "clef"     # set to "none" to disable; env SO_CLEF_ESCALATE_MODEL
 endpoint = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}"
 timeout = "10s"
 on_unreachable = "error"    # or "heuristic"; applies when Clef is unreachable and no Jev key exists
 min_confidence = 0.40       # applies to both Clef models
 ```
 
-`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` set in the environment beat `key_file`. `SUPERORCHESTRATOR_DECIDER` overrides `router.decider`, and `SUPERORCHESTRATOR_CLEF_MODEL` overrides `router.clef.model`.
+`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` set in the environment beat `key_file`. `SO_DECIDER` overrides `router.decider`, and `SO_CLEF_MODEL` overrides `router.clef.model`.
 
 The default chain is `clef-flash` → `clef` → Jev → heuristic. A gate rejection or model error triggers the second Clef call using the same endpoint and credentials. Authentication errors (401/403) skip the second Clef model. The route includes usage from both Clef calls.
 
@@ -271,8 +271,8 @@ decider:    clef-flash (default); escalate clef (default)
 Compare Clef and Jev on the bundled eval set:
 
 ```sh
-superorchestrator route eval --require-live --decider clef
-superorchestrator route eval --require-live --decider jev
+so route eval --require-live --decider clef
+so route eval --require-live --decider jev
 ```
 
 ### Eval results (2026-12-01)
@@ -286,26 +286,26 @@ superorchestrator route eval --require-live --decider jev
 | Chain D, gate 0.40 (default) | 38/40 | 15/16 | 531 / 1447 | 0.107 |
 | Chain D 0.40, no Jev key (last Clef step final) | 36/40 | 15/16 | 359 / 573 | 0.097 |
 
-Notes: accuracy is the share of cases whose complexity lands in the labelled anchor range (`complexity_accuracy`). The 0.40 gate was chosen on the bundled set and checked on the holdout set. With the gate at 0.40 about 28% of bundled cases go past both Clef models to Jev; without a Jev key the `clef` answer is accepted instead (the no-Jev-key row was re-run on 2026-12-02 with that rule). Clef confidence is computed from the shape of the probability distribution and runs lower than Jev's, so Clef has its own gate (`router.clef.min_confidence`). Reproduce: `superorchestrator route eval --require-live --decider clef` and `--decider jev`; add `--cases crates/so-router/evals/holdout.jsonl` for the holdout.
+Notes: accuracy is the share of cases whose complexity lands in the labelled anchor range (`complexity_accuracy`). The 0.40 gate was chosen on the bundled set and checked on the holdout set. With the gate at 0.40 about 28% of bundled cases go past both Clef models to Jev; without a Jev key the `clef` answer is accepted instead (the no-Jev-key row was re-run on 2026-12-02 with that rule). Clef confidence is computed from the shape of the probability distribution and runs lower than Jev's, so Clef has its own gate (`router.clef.min_confidence`). Reproduce: `so route eval --require-live --decider clef` and `--decider jev`; add `--cases crates/so-router/evals/holdout.jsonl` for the holdout.
 
 ### Create a Workers AI token
 
 1. Log in to the Cloudflare dashboard and go to **Workers AI** (or open your account home / **Workers & Pages** overview to find your **Account ID**).
 2. Select **Use REST API**, then **Create a Workers AI API Token**. Review the prefilled details, select **Create API Token**, and copy the token. Copy your **Account ID** from **Get Account ID** in the same modal.
    If you create a custom token instead under **My Profile** → **API Tokens** → **Create Token**, grant **Account** › **Workers AI** › **Read** and **Edit** permissions.
-3. Write `~/.config/superorchestrator/cloudflare.env` with both keys (never commit or share real tokens):
+3. Write `~/.config/so/cloudflare.env` with both keys (never commit or share real tokens):
    ```sh
    CLOUDFLARE_ACCOUNT_ID=your_account_id
    CLOUDFLARE_API_TOKEN=your_api_token
    ```
 4. Restrict the file permissions:
    ```sh
-   chmod 600 ~/.config/superorchestrator/cloudflare.env
+   chmod 600 ~/.config/so/cloudflare.env
    ```
 5. Verify the setup:
    ```sh
-   superorchestrator doctor
-   superorchestrator route --explain fix a typo
+   so doctor
+   so route --explain fix a typo
    ```
 
 ### Find a System One model
@@ -329,7 +329,7 @@ export OPENROUTER_API_KEY=sk-or-...
 Or keep it in a dotenv file and point the config at it:
 
 ```sh
-superorchestrator config set router.jev.key_file '~/.config/jev/.env'
+so config set router.jev.key_file '~/.config/jev/.env'
 ```
 
 The file holds a line such as `OPENROUTER_API_KEY=sk-or-...`. To use another variable name, set `router.jev.key_env`. The environment wins over the file. The supervisor needs the variable in its own environment, so set it before the supervisor starts, or use the file. The web UI shows where the key comes from, never its value.
@@ -344,17 +344,17 @@ Both settings take any OpenRouter model id. Precedence is environment, then `con
 
 ```sh
 # one run of the shell
-export SUPERORCHESTRATOR_ROUTER_MODEL='~typesafe/jev-latest'
-export SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL=none      # no fallback
+export SO_ROUTER_MODEL='~typesafe/jev-latest'
+export SO_ROUTER_FALLBACK_MODEL=none      # no fallback
 # or persistently
-superorchestrator config set router.jev.model '~typesafe/jev-latest'
+so config set router.jev.model '~typesafe/jev-latest'
 ```
 
 `route --explain`, `doctor` and `route eval` show the models in effect and where each came from (`env`, `config` or `default`). The environment is read by the supervisor, so set it before the supervisor starts.
 
 ### OpenRouter workspace classifier
 
-OpenRouter Custom Classifiers add tags to completed generations for usage reporting. An OpenRouter workspace admin can create a classifier under the workspace's **Classifiers** page. For Superorchestrator reporting, start from **Agent complexity** or build a classifier with a single `task_family` dimension. Set the instruction to classify the primary deliverable in the latest task. Use the following categories for the `task_family` dimension. [OpenRouter Custom Classifiers](https://openrouter.ai/docs/guides/features/classifiers)
+OpenRouter Custom Classifiers add tags to completed generations for usage reporting. An OpenRouter workspace admin can create a classifier under the workspace's **Classifiers** page. For SO reporting, start from **Agent complexity** or build a classifier with a single `task_family` dimension. Set the instruction to classify the primary deliverable in the latest task. Use the following categories for the `task_family` dimension. [OpenRouter Custom Classifiers](https://openrouter.ai/docs/guides/features/classifiers)
 
 | Value | Primary deliverable | Example |
 |---|---|---|
@@ -392,7 +392,7 @@ If a key is set but no model can be reached (after the fallback), `route` fails 
 
 When a run fails with a quota, rate-limit or auth error, that account (and pool) is marked exhausted until its reset time. With no reset time, it is marked for `usage.default_cooldown` (5 hours). The run then restarts on the next account of the same model, or on the next eligible model. The run keeps its id. The timeline shows each attempt. Other non-zero exits are not retried.
 
-To test it by hand, flag an account: `superorchestrator account flag codex-acc1 --hours 1`. The router skips it.
+To test it by hand, flag an account: `so account flag codex-acc1 --hours 1`. The router skips it.
 
 ## Effort values
 
@@ -400,12 +400,12 @@ The effort of a ref is checked when the config loads, against the list in [Model
 
 `thinking` is a special value for agy. Some agy models are the thinking variant themselves (`claude-sonnet-4-6` is "Claude Sonnet 4.6 (Thinking)"), so there is no effort to pass. `agy/claude-sonnet-4-6/thinking` tells the router to rank the model with the top effort tier, and the agy driver launches without `--effort`. The agy thinking-variant models (`claude-sonnet-4-6`, `claude-opus-4-6-thinking`) take no `--effort`, so a ref with a real effort on one of them is rejected when the config loads, and `spawn_agent` refuses that pairing with `INVALID_PARAMS` before creating a worktree. Leave the effort out or use `thinking`.
 
-`models.toml` lists known models per harness, with tier, efforts, pool and cost. A default ships in the binary. `superorchestrator models refresh` collects models from the harness CLIs and models.dev, and reports listed models that the catalog does not know and catalog models that no level lists. When an enabled Claude account exists, refresh also adds the documented Claude models `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-fable-5-1`. Catalog models that no level lists are reported as unassigned; they are discoverable, but are not routable until listed on a level. `superorchestrator models list` prints them. The catalog is for discovery and validation. It never edits your config.
+`models.toml` lists known models per harness, with tier, efforts, pool and cost. A default ships in the binary. `so models refresh` collects models from the harness CLIs and models.dev, and reports listed models that the catalog does not know and catalog models that no level lists. When an enabled Claude account exists, refresh also adds the documented Claude models `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-fable-5-1`. Catalog models that no level lists are reported as unassigned; they are discoverable, but are not routable until listed on a level. `so models list` prints them. The catalog is for discovery and validation. It never edits your config.
 
 ## Evaluating the router
 
 ```sh
-superorchestrator route eval --require-live --min-accuracy 0.8
+so route eval --require-live --min-accuracy 0.8
 ```
 
 `route eval` replays labelled cases and reports accuracy, complexity accuracy, eligible-model compliance, fallback count, source counts, p50 and p95 latency, and total cost. Reports never include task text or credentials. English and Vietnamese cases ship in the binary.
