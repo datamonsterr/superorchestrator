@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "description": "Delegate coding work across harnesses and accounts, with every run recorded.",
   "author": { "name": "datamonsterr" },
-  "homepage": "https://github.com/datamonsterr/superorchestrator",
-  "repository": "https://github.com/datamonsterr/superorchestrator",
+  "homepage": "https://github.com/datamonsterr/so",
+  "repository": "https://github.com/datamonsterr/so",
   "license": "MIT",
   "keywords": ["delegation", "subagents", "codex", "opencode", "mcp"],
   "skills": "./skills/",
@@ -17,7 +17,7 @@
         "developerName": "datamonsterr",
         "category": "Developer Tools",
         "capabilities": ["Interactive"],
-        "websiteURL": "https://github.com/datamonsterr/superorchestrator",
+        "websiteURL": "https://github.com/datamonsterr/so",
         "defaultPrompt": ["Delegate a coding task with SO."]
       }
     }

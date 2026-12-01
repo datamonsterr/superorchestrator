@@ -5,7 +5,7 @@ This page takes you from nothing to your first delegation.
 ## 1. Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/datamonsterr/superorchestrator/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/datamonsterr/so/main/install.sh | sh
 so --version
 ```
 
