@@ -7,6 +7,7 @@ pub mod host;
 pub mod manage;
 pub mod scan;
 pub mod signin;
+pub mod tooling;
 pub mod wrapper;
 
 pub use env::{Launch, build_launch, resolve_binary};
