@@ -238,6 +238,7 @@ queued ─► starting ─► running ⇄ waiting
 | `isolation` | `worktree` (default) or `none` |
 | `output_schema` | JSON Schema for the final result |
 | `checkpoints` | Optional list of 1 to 20 `{id, text}` completion criteria. See 7.8. |
+| `prose_result` | `true` keeps the final message in free prose instead of the terse RunReport JSON |
 | `review` | `true` puts the run in `pending_review` |
 | `checks` | Verify steps run before `pending_review`: `"ci"`, `"pr_threads"`, `"cmd:<shell command>"`. Only orchestrators (depth 0, no calling run) may supply `cmd:`; subagents may use only `ci` and `pr_threads`. |
 | `wait` | `true` blocks until the run finishes (an MCP task when the client supports tasks) |
@@ -265,7 +266,7 @@ Every run gets a system addendum, appended in each harness's own way. It covers:
 - that it must never wait for a person
 - to use `ask_parent` for decisions and blockers
 - to call `report_progress(step, status)` at each step
-- to finish with a final result, matching the schema when one is given
+- to finish with a terse, single-object RunReport JSON (no prose or code fence), unless `output_schema` (matching that schema) or `prose_result: true` (free prose) is set
 - that it may call `spawn_agent` only when its depth is below 2
 
 The child's MCP config adds `superorchestrator mcp`, with `SUPERORCHESTRATOR_RUN_ID` and `SUPERORCHESTRATOR_SOCKET` set.
@@ -312,8 +313,7 @@ A run whose process died unexpectedly is resumed once from its native session, i
 `[A-Za-z0-9_.-]`. Each text must contain 1 to 500 characters. Invalid checkpoints
 return `INVALID_REQUEST`. The supervisor records the list in `runs.checkpoints_json`
 and appends a **Definition of done** list to the subagent prompt, with one
-`- <id>: <text>` entry per checkpoint. The existing final-result instructions
-still apply.
+`- <id>: <text>` entry per checkpoint. By default, subagents are instructed to make their final message a single terse RunReport JSON object with no prose or code fence; `output_schema` keeps its schema instructions and `prose_result: true` restores the free-prose final-result instruction.
 
 The supervisor stores the run report in `runs.report_json`. Both columns are
 nullable JSON text. The full run view includes the checkpoints and report.

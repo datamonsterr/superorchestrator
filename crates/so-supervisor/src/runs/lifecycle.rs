@@ -258,6 +258,11 @@ impl RunManager {
             .output_schema
             .as_deref()
             .and_then(|s| serde_json::from_str::<Value>(s).ok());
+        let id = row.id.clone();
+        let prose_result = self
+            .db(move |s| s.get_run_prose_result(&id))
+            .await
+            .map_err(|e| e.message)?;
         let mut spec = LaunchSpec {
             run_id: row.id.clone(),
             run_dir,
@@ -272,6 +277,7 @@ impl RunManager {
                 u8::try_from(row.depth).unwrap_or(MAX_DEPTH),
                 row.parent_run_id.as_deref(),
                 output_schema.as_ref(),
+                prose_result,
             ),
             mcp: self.mcp_spec(&row.id).await?,
             output_schema,

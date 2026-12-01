@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Subagents now finish with a terse, machine-parseable RunReport JSON object by default; pass `prose_result: true` to `spawn_agent` (or workflow `agent()` steps, which default to `true`) for free prose. See ADR-0016.
 - Default `router.decider` is now `clef` (chain D: `clef-flash` -> `clef` -> Jev -> heuristic), and default `router.clef.min_confidence` is `0.40` (was `0.30`). Users with only an OpenRouter key continue to route through Jev when no Cloudflare credentials are configured.
 
 - The TUI "Overview" tab is renamed "Dashboard", and Setup moves from `4` to `9` and Levels from `5` to `6`.
