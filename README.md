@@ -97,15 +97,33 @@ See [Codex as orchestrator](docs/guide/codex-orchestrator.md) for reserved accou
 
 ### OpenCode
 
-`superorchestrator install` registers the MCP server in `~/.config/opencode/opencode.json`. To configure accounts and sign in:
+`setup --orchestrator` only accepts `claude` or `codex`, so OpenCode relies on `superorchestrator install` (run by `setup`) registering the MCP server in `~/.config/opencode/opencode.json`:
 
 ```sh
 superorchestrator setup
+superorchestrator doctor
+opencode
 ```
+
+Ask it to delegate a task:
+
+> Delegate adding a unit test for the date parser in `src/date.rs` to another agent. Run it in a worktree, wait for it, then show me the diff.
 
 ### Antigravity
 
-`superorchestrator install` registers the MCP server in `~/.gemini/config/mcp_config.json`. Run `superorchestrator setup` to add `agy` accounts and sign in. Each account uses its own credential home (`~/.<name>/.gemini`); multiple `agy` accounts are supported on Linux.
+`setup --orchestrator` only accepts `claude` or `codex`, so Antigravity relies on `superorchestrator install` (run by `setup`) registering the MCP server in `~/.gemini/config/mcp_config.json`:
+
+```sh
+superorchestrator setup
+superorchestrator doctor
+agy
+```
+
+Ask it to delegate a task:
+
+> Delegate adding a unit test for the date parser in `src/date.rs` to another agent. Run it in a worktree, wait for it, then show me the diff.
+
+Each account uses one `.gemini` directory per account; multiple `agy` accounts are supported on Linux.
 
 ## Configuration
 
@@ -123,12 +141,12 @@ See the [config reference](docs/guide/config.md) for all keys, defaults, and dir
 
 ## Routing
 
-When a subagent is spawned with `harness: auto` (the default), the router scores task complexity, picks the matching **level** in `config.toml`, and selects an eligible **choice** (`harness/model[/effort]`) and account based on cap and headroom.
+When a subagent is spawned with `harness: auto` (the default), the router scores task complexity, picks the matching **level** in `config.toml`, and selects an eligible **model ref** (`harness/model[/effort]`) and account based on cap and headroom.
 
-Preview a route from the CLI:
+List configured levels and their model refs from the CLI:
 
 ```sh
-superorchestrator route --explain "Add unit tests for the config parser"
+superorchestrator levels list
 ```
 
 Read the [routing guide](docs/guide/routing.md) to configure levels, model refs, task family preferences, the complexity decider, and finding a System One model.
@@ -154,8 +172,8 @@ Each orchestrator session starts a thin stdio `superorchestrator mcp` client tha
 
 ```mermaid
 flowchart LR
-  Orch["Orchestrator harness\n(Claude Code / Codex / OpenCode / agy)"] -->|stdio| MCP["superorchestrator mcp\n(thin client)"]
-  MCP -->|Unix socket| Sup["Supervisor\n(SQLite · Router · Worktrees · Review gate)"]
+  Orch["Orchestrator harness<br/>(Claude Code / Codex / OpenCode / agy)"] -->|stdio| MCP["superorchestrator mcp<br/>(thin client)"]
+  MCP -->|Unix socket| Sup["Supervisor<br/>(SQLite · Router · Worktrees · Review gate)"]
   Sup --> D1["codex driver"] --> A1["Codex accounts"]
   Sup --> D2["agy driver"] --> A2["Antigravity accounts"]
   Sup --> D3["opencode driver"] --> A3["OpenCode accounts"]
