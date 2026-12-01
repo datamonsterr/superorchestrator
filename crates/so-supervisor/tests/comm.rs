@@ -1082,10 +1082,12 @@ async fn review_passes_then_accept() {
 }
 
 #[tokio::test]
-async fn failed_check_is_sent_back_once_then_reported() {
+async fn failed_shell_check_uses_the_configured_attempt_limit() {
     let env = Env::new();
     let steps: Vec<Value> = [expect(PROMPT)]
         .into_iter()
+        .chain(turn())
+        .chain([expect("did not pass")])
         .chain(turn())
         .chain([expect("did not pass")])
         .chain(turn())
@@ -1098,7 +1100,7 @@ async fn failed_check_is_sent_back_once_then_reported() {
     p.checks = vec!["cmd:echo broken >&2; false".into()];
     let id = spawn(&c, p).await;
     let v = wait_state(&c, &id, RunState::PendingReview).await;
-    assert_eq!(count(&v, EventType::CheckResult), 2);
+    assert_eq!(count(&v, EventType::CheckResult), 3);
     assert!(
         v.recent_events
             .iter()
@@ -1110,7 +1112,7 @@ async fn failed_check_is_sent_back_once_then_reported() {
         .filter(|l| l.contains("did not pass"))
         .cloned()
         .collect();
-    assert_eq!(sent.len(), 1, "the failure goes to the child once");
+    assert_eq!(sent.len(), 2);
     assert!(sent[0].contains("broken"));
     let msgs = read_until_result(&c).await;
     let report = msgs
@@ -1119,6 +1121,326 @@ async fn failed_check_is_sent_back_once_then_reported() {
         .find(|m| m.kind == MessageKind::Result)
         .unwrap();
     assert!(report.body.contains("checks failed") && report.body.contains("broken"));
+    cancel(&c, &id).await;
+    h.shutdown().await;
+}
+
+fn write_fake_gh(dir: &Path, body: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let p = dir.join("gh");
+    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    let mut perms = std::fs::metadata(&p).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&p, perms).unwrap();
+    p
+}
+
+#[tokio::test]
+async fn ci_fails_twice_then_passes_continues_with_extracted_error() {
+    let env = Env::new();
+    let log_file = env.home.join("rust-compile.log");
+    std::fs::write(&log_file, include_str!("fixtures/ci/rust-compile.log")).unwrap();
+    let count_file = env.home.join("gh-checks-count");
+    let fail_json = r#"[{"name":"rust","state":"FAILURE","bucket":"fail","link":"https://github.com/org/repo/actions/runs/100/job/200","workflow":"CI"}]"#;
+    let pass_json = r#"[{"name":"rust","state":"SUCCESS","bucket":"pass","link":"https://github.com/org/repo/actions/runs/100/job/200","workflow":"CI"}]"#;
+    let gh = write_fake_gh(
+        &env.home,
+        &format!(
+            r#"case "$1 $2" in
+  "pr view") echo '{{"number":42}}' ;;
+  "pr checks")
+    n=0; [ -f "{cnt}" ] && n=$(cat "{cnt}"); n=$((n + 1)); echo "$n" > "{cnt}"
+    if [ "$n" -le 2 ]; then echo '{fail}'; exit 1; else echo '{pass}'; fi ;;
+  "run view") cat "{log}" ;;
+  *) echo "unexpected gh $*" >&2; exit 2 ;;
+esac"#,
+            cnt = count_file.display(),
+            fail = fail_json,
+            pass = pass_json,
+            log = log_file.display(),
+        ),
+    );
+    let steps: Vec<Value> = [expect(PROMPT)]
+        .into_iter()
+        .chain(turn())
+        .chain([expect("mismatched types")])
+        .chain(turn())
+        .chain([expect("mismatched types")])
+        .chain(turn())
+        .collect();
+    env.simple("claude-a", 2, &script(&steps));
+    let h = env.start().await;
+    h.state().runs.set_gh_program(gh);
+    let c = env.client(&h).await;
+    let mut p = env.params("claude-a");
+    p.isolation = Some(Isolation::Worktree);
+    p.review = true;
+    p.checks = vec!["ci".into()];
+    let id = spawn(&c, p).await;
+    let _ = wait_state(&c, &id, RunState::PendingReview).await;
+    let msgs = read_until_result(&c).await;
+    let v = view(&c, &id).await;
+    let oks: Vec<bool> = v
+        .recent_events
+        .iter()
+        .filter(|e| e.event_type == EventType::CheckResult)
+        .map(|e| e.data["ok"].as_bool().unwrap())
+        .collect();
+    assert_eq!(oks, [false, false, true]);
+    let state_ev = v
+        .recent_events
+        .iter()
+        .rfind(|e| e.event_type == EventType::StateChanged && e.data["to"] == "pending_review")
+        .unwrap();
+    assert!(state_ev.data.get("blocked").is_none());
+    let sent: Vec<String> = env.launches("claude-a")[0]
+        .1
+        .iter()
+        .filter(|l| l.contains("did not pass"))
+        .cloned()
+        .collect();
+    assert_eq!(sent.len(), 2);
+    assert!(sent[0].contains("mismatched types"));
+    let report = msgs
+        .messages
+        .iter()
+        .find(|m| m.kind == MessageKind::Result)
+        .unwrap();
+    assert!(!report.body.contains("Blocked"));
+    cancel(&c, &id).await;
+    h.shutdown().await;
+}
+
+#[tokio::test]
+async fn ci_always_fails_marks_blocked_after_attempts() {
+    let env = Env::new();
+    let log_file = env.home.join("rust-compile.log");
+    std::fs::write(&log_file, include_str!("fixtures/ci/rust-compile.log")).unwrap();
+    let fail_json = r#"[{"name":"rust","state":"FAILURE","bucket":"fail","link":"https://github.com/org/repo/actions/runs/100/job/200","workflow":"CI"}]"#;
+    let gh = write_fake_gh(
+        &env.home,
+        &format!(
+            r#"case "$1 $2" in
+  "pr view") echo '{{"number":42}}' ;;
+  "pr checks") echo '{fail}'; exit 1 ;;
+  "run view") cat "{log}" ;;
+  *) echo "unexpected gh $*" >&2; exit 2 ;;
+esac"#,
+            fail = fail_json,
+            log = log_file.display(),
+        ),
+    );
+    let steps: Vec<Value> = [expect(PROMPT)]
+        .into_iter()
+        .chain(turn())
+        .chain([expect("did not pass")])
+        .chain(turn())
+        .chain([expect("did not pass")])
+        .chain(turn())
+        .collect();
+    env.simple("claude-a", 2, &script(&steps));
+    let h = env.start().await;
+    h.state().runs.set_gh_program(gh);
+    let c = env.client(&h).await;
+    let mut p = env.params("claude-a");
+    p.isolation = Some(Isolation::Worktree);
+    p.review = true;
+    p.checks = vec!["ci".into()];
+    let id = spawn(&c, p).await;
+    let _ = wait_state(&c, &id, RunState::PendingReview).await;
+    let msgs = read_until_result(&c).await;
+    let v = view(&c, &id).await;
+    assert_eq!(count(&v, EventType::CheckResult), 3);
+    let state_ev = v
+        .recent_events
+        .iter()
+        .rfind(|e| e.event_type == EventType::StateChanged && e.data["to"] == "pending_review")
+        .unwrap();
+    assert_eq!(state_ev.data["blocked"]["status"], "blocked");
+    let blocker = state_ev.data["blocked"]["blockers"][0].as_str().unwrap();
+    assert!(blocker.contains("mismatched types"), "{blocker}");
+    let report = msgs
+        .messages
+        .iter()
+        .find(|m| m.kind == MessageKind::Result)
+        .unwrap();
+    assert!(
+        report.body.contains("Blocked after 2 attempt(s)."),
+        "{}",
+        report.body
+    );
+    cancel(&c, &id).await;
+    h.shutdown().await;
+}
+
+#[tokio::test]
+async fn per_spawn_check_attempts_zero_blocks_immediately() {
+    let env = Env::new();
+    let log_file = env.home.join("rust-compile.log");
+    std::fs::write(&log_file, include_str!("fixtures/ci/rust-compile.log")).unwrap();
+    let fail_json = r#"[{"name":"rust","state":"FAILURE","bucket":"fail","link":"https://github.com/org/repo/actions/runs/100/job/200","workflow":"CI"}]"#;
+    let gh = write_fake_gh(
+        &env.home,
+        &format!(
+            r#"case "$1 $2" in
+  "pr view") echo '{{"number":42}}' ;;
+  "pr checks") echo '{fail}'; exit 1 ;;
+  "run view") cat "{log}" ;;
+  *) echo "unexpected gh $*" >&2; exit 2 ;;
+esac"#,
+            fail = fail_json,
+            log = log_file.display(),
+        ),
+    );
+    let steps: Vec<Value> = [expect(PROMPT)].into_iter().chain(turn()).collect();
+    env.simple("claude-a", 2, &script(&steps));
+    let h = env.start().await;
+    h.state().runs.set_gh_program(gh);
+    let c = env.client(&h).await;
+    let mut p = env.params("claude-a");
+    p.isolation = Some(Isolation::Worktree);
+    p.review = true;
+    p.checks = vec!["ci".into()];
+    p.check_attempts = Some(0);
+    let id = spawn(&c, p).await;
+    let _ = wait_state(&c, &id, RunState::PendingReview).await;
+    let msgs = read_until_result(&c).await;
+    let v = view(&c, &id).await;
+    assert_eq!(count(&v, EventType::CheckResult), 1);
+    let sent: Vec<String> = env.launches("claude-a")[0]
+        .1
+        .iter()
+        .filter(|l| l.contains("did not pass"))
+        .cloned()
+        .collect();
+    assert!(sent.is_empty());
+    let state_ev = v
+        .recent_events
+        .iter()
+        .rfind(|e| e.event_type == EventType::StateChanged && e.data["to"] == "pending_review")
+        .unwrap();
+    assert_eq!(state_ev.data["blocked"]["status"], "blocked");
+    let report = msgs
+        .messages
+        .iter()
+        .find(|m| m.kind == MessageKind::Result)
+        .unwrap();
+    assert!(
+        report.body.contains("Blocked after 0 attempt(s)."),
+        "{}",
+        report.body
+    );
+    cancel(&c, &id).await;
+    h.shutdown().await;
+}
+
+#[tokio::test]
+async fn ci_waits_for_pending_checks_then_passes() {
+    let mut env = Env::new();
+    env.config.review.ci_wait_secs = 5;
+    let count_file = env.home.join("gh-checks-count");
+    let pending_json = r#"[{"name":"rust","state":"PENDING","bucket":"pending","link":"https://github.com/org/repo/actions/runs/100/job/200","workflow":"CI"}]"#;
+    let pass_json = r#"[{"name":"rust","state":"SUCCESS","bucket":"pass","link":"https://github.com/org/repo/actions/runs/100/job/200","workflow":"CI"}]"#;
+    let gh = write_fake_gh(
+        &env.home,
+        &format!(
+            r#"case "$1 $2" in
+  "pr view") echo '{{"number":42}}' ;;
+  "pr checks")
+    n=0; [ -f "{cnt}" ] && n=$(cat "{cnt}"); n=$((n + 1)); echo "$n" > "{cnt}"
+    if [ "$n" -eq 1 ]; then echo '[]';
+    elif [ "$n" -eq 2 ]; then echo '{pending}'; exit 1;
+    else echo '{pass}'; fi ;;
+  *) echo "unexpected gh $*" >&2; exit 2 ;;
+esac"#,
+            cnt = count_file.display(),
+            pending = pending_json,
+            pass = pass_json,
+        ),
+    );
+    let steps: Vec<Value> = [expect(PROMPT)].into_iter().chain(turn()).collect();
+    env.simple("claude-a", 2, &script(&steps));
+    let h = env.start().await;
+    h.state().runs.set_gh_program(gh);
+    h.state()
+        .runs
+        .set_ci_poll_interval(Duration::from_millis(20));
+    let c = env.client(&h).await;
+    let mut p = env.params("claude-a");
+    p.isolation = Some(Isolation::Worktree);
+    p.review = true;
+    p.checks = vec!["ci".into()];
+    let id = spawn(&c, p).await;
+    let v = wait_state(&c, &id, RunState::PendingReview).await;
+    let oks: Vec<bool> = v
+        .recent_events
+        .iter()
+        .filter(|e| e.event_type == EventType::CheckResult)
+        .map(|e| e.data["ok"].as_bool().unwrap())
+        .collect();
+    assert_eq!(oks, [true]);
+    assert_eq!(std::fs::read_to_string(&count_file).unwrap().trim(), "3");
+    cancel(&c, &id).await;
+    h.shutdown().await;
+}
+
+#[tokio::test]
+async fn pr_threads_failure_detail_is_short_form() {
+    let env = Env::new();
+    let threads_file = env.home.join("threads.json");
+    std::fs::write(&threads_file, include_str!("fixtures/ci/threads.json")).unwrap();
+    let count_file = env.home.join("gh-threads-count");
+    let ok_json = r#"{"data":{"repository":{"pullRequest":{"reviewDecision":"APPROVED","reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#;
+    let gh = write_fake_gh(
+        &env.home,
+        &format!(
+            r#"case "$1 $2" in
+  "pr view") echo '{{"number":42}}' ;;
+  "api graphql")
+    n=0; [ -f "{cnt}" ] && n=$(cat "{cnt}"); n=$((n + 1)); echo "$n" > "{cnt}"
+    if [ "$n" -eq 1 ]; then cat "{threads}"; else echo '{ok}'; fi ;;
+  *) echo "unexpected gh $*" >&2; exit 2 ;;
+esac"#,
+            cnt = count_file.display(),
+            threads = threads_file.display(),
+            ok = ok_json,
+        ),
+    );
+    let steps: Vec<Value> = [expect(PROMPT)]
+        .into_iter()
+        .chain(turn())
+        .chain([expect("@bob:")])
+        .chain(turn())
+        .collect();
+    env.simple("claude-a", 2, &script(&steps));
+    let h = env.start().await;
+    h.state().runs.set_gh_program(gh);
+    let c = env.client(&h).await;
+    let mut p = env.params("claude-a");
+    p.isolation = Some(Isolation::Worktree);
+    p.review = true;
+    p.checks = vec!["pr_threads".into()];
+    let id = spawn(&c, p).await;
+    let v = wait_state(&c, &id, RunState::PendingReview).await;
+    let oks: Vec<bool> = v
+        .recent_events
+        .iter()
+        .filter(|e| e.event_type == EventType::CheckResult)
+        .map(|e| e.data["ok"].as_bool().unwrap())
+        .collect();
+    assert_eq!(oks, [false, true]);
+    let sent: Vec<String> = env.launches("claude-a")[0]
+        .1
+        .iter()
+        .filter(|l| l.contains("did not pass"))
+        .cloned()
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert!(
+        sent[0].contains("crates/so-supervisor/src/runs/review.rs:274 @bob:"),
+        "{}",
+        sent[0]
+    );
     cancel(&c, &id).await;
     h.shutdown().await;
 }

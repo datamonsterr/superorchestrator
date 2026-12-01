@@ -277,17 +277,17 @@ A run with `review: true`:
    - `ci`: `gh pr checks` green for the linked PR
    - `pr_threads`: no unresolved review threads and no outstanding `CHANGES_REQUESTED`
    - `cmd:`: the command exits 0 in the run cwd
-2. Enters `pending_review` when the checks pass. A failed check is sent back to the child as a message once, then the run is reported to the parent.
+2. Enters `pending_review` when the checks pass. Failed checks are sent back to the child as a continue message up to `check_attempts` times (per-spawn `check_attempts` or `review.check_attempts`, default 2); after the last attempt the run enters `pending_review` marked blocked and is reported to the parent.
 3. Waits for the parent. The parent reviews the work with `get_run(run, diff: true)` (7.5 notes). `accept_run` marks it `succeeded`. `reject_run(feedback)` sends the feedback on the same native session and returns the run to `running`.
 
 Notes on the implementation:
 - `cmd:<shell>` runs with `sh -c` in the run's worktree (or cwd) with a 10 minute limit, in its own process group (killed whole on timeout or cancel), with at most 64 KiB of output kept. The command is chosen by the orchestrator in the `checks` of its `spawn_agent` call; it is never built from task text or run output. It runs with the daemon's privileges, outside the harness sandbox, so treat `checks` like any command you would run yourself.
-- `ci` and `pr_threads` use `gh` against the pull request of the run's branch. `ci` is green when every check is SUCCESS, SKIPPED or NEUTRAL.
+- `ci` and `pr_threads` use `gh` against the pull request of the run's branch. `ci` polls every 30 s while checks are pending or empty (up to `review.ci_wait_secs`), and is green when every check is SUCCESS, SKIPPED or NEUTRAL. On failure it extracts a short summary (rules, then Clairic fallback, then log tail) for up to 3 failed Actions jobs. `pr_threads` reports unresolved threads in short form.
 - At `pending_review` the harness process is stopped and its slot is freed; the native session stays so `reject_run` (or `send_message`, which counts as a rejection) can resume it. A resume claims a slot like a new start; with none free the run goes back to `queued` and resumes when one frees. A worktree run resumes in its worktree. If the directory is gone it is recreated from the run's branch; if the branch went with an untouched worktree, it is recreated at the run's base commit. A run that still cannot be resumed keeps its state and the caller gets the error.
 - `accept_run` removes the run's worktree and branch when the branch is merged into the repository's `HEAD` or contained in a remote branch, and the tree is clean (7.3). Otherwise the worktree stays until `worktrees prune`.
 - `get_run` with `diff: true` adds `diff = {base, branch, stat, patch, truncated}` for a run with a worktree: `base` is the merge base of the run's branch, `patch` is `git diff <base>` of the worktree (committed and uncommitted changes) plus untracked files, cut at 64 KiB (`truncated: true`). It is absent for a run without a worktree, and carries `error` instead (with empty fields) when it cannot be made, so `get_run` itself does not fail. Git runs with `--no-ext-diff --no-textconv` and is stopped at the cap rather than read to the end; at most 100 untracked files are listed (`(+N more files)` after that); binary files show as git's `Binary files ... differ`. The web API's run view omits it.
 - `accept_run(run, merge)` with `merge: true` also lands the work. The run must have a worktree branch; the base checkout (the repository the run was spawned from) must be on the branch it was on at spawn (recorded in `worktree_created.base_branch`; for older runs, any branch that contains the run's base commit) with no changes to tracked files (untracked files are fine). Work the run left uncommitted in its worktree (tracked or untracked, `.gitignore` respected) is first committed there with `git add -A` and the message `<run title> (<short run id>)` (the title is sanitised like the merge commit's), using the repository's git identity or `-c user.name=superorchestrator -c user.email=superorchestrator@localhost` when it has none; the repository's hooks run for it under the same no-prompt environment and 120 second limit as the merge, and a hook failure or timeout fails the call with the hook's output, leaves the run `pending_review` and merges nothing. The result's `note` then starts `committed uncommitted work as <sha>`. The branch is merged with `git merge` (fast-forward when possible, otherwise a merge commit with the message `merge: <run title> (<short run id>)`), then the worktree and branch are removed as above. On a refusal or a conflict (the merge is aborted) the call fails with an `INVALID_REQUEST` error that names the branch and, for a conflict, the files; nothing changes and the run stays `pending_review`. With isolation `none`, or when the run has no branch left, `merge` is a successful no-op with `merged: false` and a `note`. The result is `{ok, merged, branch?, merge_command?, note?}`; when the work is not merged and its branch exists, `branch` and `merge_command` (`git -C <repo> merge <branch>`) say how to land it. Details: the merge is refused while a merge, rebase, cherry-pick or revert is in progress in the base checkout (it is never aborted, because it is the person's); only a merge this call started is aborted, and nothing is ever reset or discarded: after a killed merge the error says what state the checkout is in and gives `git -C <repo> status`, `merge --abort` and `reset --merge` to inspect or undo it (a stale `index.lock` is removed only when it is newer than the merge and no other git process runs, otherwise reported). A `send_message` to a run at the gate takes the same per-run turn as accept and reject. Merges into one repository run one at a time, and `accept_run` and `reject_run` of one run take turns (the second sees the new state). The merge runs in its own task, so a dropped request cannot leave it half done. **Hooks:** the repository's own git hooks run (`pre-merge-commit`, `post-merge`, signing), because the merge happens in the person's repository. The merge has no stdin, `GIT_EDITOR=true`, `GIT_TERMINAL_PROMPT=0` and `GIT_ASKPASS`/`SSH_ASKPASS=true`, and a 120 second limit; on a timeout the process group is killed and the error says `merge timed out (hooks or signing?)`. A hook that refuses the merge gives an error with the hook's output, and the merge is undone. A held `index.lock` gives `another git operation is running in <repo>; try again`. A run whose base checkout was on a detached `HEAD` is never merged: the error gives the command to run by hand. The result's `note` says whether the merge was a fast-forward or a merge commit. Nothing is merged without the flag, and nothing is pushed. The web UI accepts without `merge`.
-- Failed checks are sent to the child once. If they fail again the run still goes to `pending_review`, and the parent gets a `result` message that lists the failed checks.
+- Failed checks are sent to the child up to `check_attempts` times. If they still fail after the last attempt (or `check_attempts = 0`), the run goes to `pending_review` with `blocked: {status, blockers}` in `state_changed`, and the parent gets a `result` message listing the failed checks and a `Blocked after <attempts> attempt(s).` line.
 
 ### 7.6 Stall handling
 
@@ -781,6 +781,20 @@ idle_exit = "10m"
 
 [orchestrator]
 reserved_accounts = []                  # account names kept for the orchestrator (8.3)
+
+[review]
+check_attempts = 2                      # failed check retries before marking blocked (0 = never)
+ci_wait_secs = 1800                     # max seconds to wait while CI checks are pending/empty
+summary_cap = 1500                      # rendered CI failure summary cap in characters
+
+[review.clairic]
+enabled = true
+key_file = "~/.config/superorchestrator/cloudflare.env"   # CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN
+endpoint = "https://api.cloudflare.com/client/v4"
+model = "clairic-flash"
+timeout_ms = 8000
+min_confidence = 0.7
+max_log_bytes = 24000
 
 [notifications]
 discord_webhook_env = "SO_DISCORD_WEBHOOK"

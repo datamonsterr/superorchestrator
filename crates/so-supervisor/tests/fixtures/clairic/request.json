@@ -1,64 +1,19 @@
 {
-  "state": "Implemented the Clairic client in crates/so-supervisor/src/services/clairic.rs and wired it into crates/so-supervisor/src/runs/lifecycle.rs. Ran cargo clippy (0 warnings) and cargo test: 14 passed, 0 failed. Opened PR https://github.com/org/repo/pull/42. Next: review and merge.\n\nDefinition of done checkpoints:\n- lint: Pass clippy with zero warnings\n- tests: Pass all unit tests",
-  "fields": {
-    "status": {
-      "type": "enum",
-      "enum": [
-        "done",
-        "blocked",
-        "partial",
-        "failed",
-        "unknown"
-      ],
-      "instructions": "Run outcome status"
-    },
-    "blockers": {
-      "type": "list",
-      "items": "text",
-      "instructions": "Blockers preventing completion, or empty if none"
-    },
-    "pr_url": {
-      "type": "text",
-      "instructions": "Pull request URL if mentioned"
-    },
-    "tests_passed": {
-      "type": "number",
-      "integer": true,
-      "instructions": "Count of tests passed"
-    },
-    "tests_failed": {
-      "type": "number",
-      "integer": true,
-      "instructions": "Count of tests failed"
-    },
-    "changed_files": {
-      "type": "list",
-      "items": "text",
-      "instructions": "File paths modified or created"
-    },
-    "next": {
-      "type": "text",
-      "instructions": "Recommended next step"
-    },
-    "notes": {
-      "type": "text",
-      "instructions": "Brief summary of what was done or what failed"
-    },
-    "cp_0_met": {
-      "type": "boolean",
-      "instructions": "Whether checkpoint 'lint' (Pass clippy with zero warnings) was met"
-    },
-    "cp_0_evidence": {
-      "type": "text",
-      "instructions": "Evidence for checkpoint 'lint'"
-    },
-    "cp_1_met": {
-      "type": "boolean",
-      "instructions": "Whether checkpoint 'tests' (Pass all unit tests) was met"
-    },
-    "cp_1_evidence": {
-      "type": "text",
-      "instructions": "Evidence for checkpoint 'tests'"
-    }
+ "model": "clairic-flash",
+ "state": "2026-11-30T10:00:01Z test\tRun tests\terror[E0308]: mismatched types\n  --> crates/foo/src/lib.rs:42:9\n...\nfailures:\n    tests::adds_two\ntest result: FAILED. 3 passed; 1 failed\n##[error]Process completed with exit code 101.",
+ "fields": {
+  "first_error": {
+   "type": "text",
+   "instructions": "The first error message line"
+  },
+  "location": {
+   "type": "text",
+   "instructions": "file:line of the first error"
+  },
+  "failing_tests": {
+   "type": "list",
+   "instructions": "Names of failing tests",
+   "items": "text"
   }
+ }
 }

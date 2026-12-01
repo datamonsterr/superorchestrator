@@ -1,0 +1,9 @@
+go-test	UNKNOWN STEP	2026-12-01T10:05:00.0000000Z ##[group]Run go test ./...
+go-test	UNKNOWN STEP	2026-12-01T10:05:00.2000000Z go: downloading github.com/stretchr/testify v1.9.0
+go-test	UNKNOWN STEP	2026-12-01T10:05:01.0000000Z ok  	github.com/example/app/internal/config	0.012s
+go-test	UNKNOWN STEP	2026-12-01T10:05:01.2000000Z === RUN   TestRouterSelect
+go-test	UNKNOWN STEP	2026-12-01T10:05:01.3000000Z     router_test.go:54: expected fallback "lite", got "pro"
+go-test	UNKNOWN STEP	2026-12-01T10:05:01.4000000Z --- FAIL: TestRouterSelect (0.01s)
+go-test	UNKNOWN STEP	2026-12-01T10:05:01.5000000Z FAIL
+go-test	UNKNOWN STEP	2026-12-01T10:05:01.6000000Z FAIL	github.com/example/app/internal/router	0.025s
+go-test	UNKNOWN STEP	2026-12-01T10:05:01.7000000Z ##[error]Process completed with exit code 1.

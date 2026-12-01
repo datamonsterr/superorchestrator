@@ -368,6 +368,34 @@ impl Store {
             .unwrap_or_default())
     }
 
+    /// Stores the per-run check attempt limit override.
+    pub fn set_run_check_attempts(&self, run_id: &str, check_attempts: u32) -> Result<()> {
+        self.conn().execute(
+            "INSERT INTO run_meta (run_id, check_attempts) VALUES (?1, ?2) \
+             ON CONFLICT(run_id) DO UPDATE SET check_attempts = excluded.check_attempts",
+            params![run_id, i64::from(check_attempts)],
+        )?;
+        Ok(())
+    }
+
+    /// The per-run check attempt limit override, if set.
+    pub fn get_run_check_attempts(&self, run_id: &str) -> Result<Option<u32>> {
+        let val: Option<i64> = self
+            .conn()
+            .query_row(
+                "SELECT check_attempts FROM run_meta WHERE run_id = ?1",
+                [run_id],
+                |r| r.get(0),
+            )
+            .map(Some)
+            .or_else(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                e => Err(e),
+            })?
+            .flatten();
+        Ok(val.and_then(|n| u32::try_from(n).ok()))
+    }
+
     /// Stores how a run was routed (the caller's pins as JSON), for failover.
     pub fn set_run_route(&self, run_id: &str, route_json: &str) -> Result<()> {
         self.conn().execute(
@@ -1747,5 +1775,16 @@ pub(crate) mod tests {
         s.start_attempt(&r.id, "other", None, now + chrono::Duration::hours(1))
             .unwrap();
         assert_eq!(s.last_attempt_started("acc").unwrap(), Some(now));
+    }
+
+    #[test]
+    fn check_attempts_roundtrip() {
+        let (s, sid) = setup();
+        let r = run(&sid, None);
+        assert_eq!(s.get_run_check_attempts(&r.id).unwrap(), None);
+        s.set_run_check_attempts(&r.id, 0).unwrap();
+        assert_eq!(s.get_run_check_attempts(&r.id).unwrap(), Some(0));
+        s.set_run_check_attempts(&r.id, 3).unwrap();
+        assert_eq!(s.get_run_check_attempts(&r.id).unwrap(), Some(3));
     }
 }

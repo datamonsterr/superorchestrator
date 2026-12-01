@@ -18,6 +18,8 @@ use so_store::{RunPatch, RunRow};
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
+use super::ci_summary;
+use super::clairic;
 use super::lifecycle::{Outcome, excerpt};
 use super::resume::Resumed;
 use super::worktree;
@@ -190,8 +192,8 @@ async fn check_cmd(name: &str, cmd: &str, cwd: &Path, limit: Duration) -> CheckO
     }
 }
 
-async fn gh(args: &[&str], cwd: &Path) -> Result<Ran, String> {
-    let mut c = Command::new("gh");
+async fn gh(program: &Path, args: &[&str], cwd: &Path) -> Result<Ran, String> {
+    let mut c = Command::new(program);
     c.args(args).current_dir(cwd);
     run_capture(c, GH_TIMEOUT)
         .await
@@ -199,8 +201,8 @@ async fn gh(args: &[&str], cwd: &Path) -> Result<Ran, String> {
 }
 
 /// The pull request number of `branch`.
-async fn pr_number(branch: &str, cwd: &Path) -> Result<u64, String> {
-    let r = gh(&["pr", "view", branch, "--json", "number"], cwd).await?;
+async fn pr_number(program: &Path, branch: &str, cwd: &Path) -> Result<u64, String> {
+    let r = gh(program, &["pr", "view", branch, "--json", "number"], cwd).await?;
     if r.code != Some(0) {
         return Err(format!(
             "no pull request for branch {branch}: {}",
@@ -208,6 +210,21 @@ async fn pr_number(branch: &str, cwd: &Path) -> Result<u64, String> {
         ));
     }
     parse_pr_number(&r.stdout)
+}
+
+/// Extracts the GitHub Actions job id from `.../actions/runs/<run>/job/<job>`.
+pub(crate) fn parse_actions_job_id(link: &str) -> Option<&str> {
+    let path = link.split(['?', '#']).next()?.trim_end_matches('/');
+    let (_, after_runs) = path.split_once("/actions/runs/")?;
+    let (run_id, rest) = after_runs.split_once("/job/")?;
+    if run_id.is_empty() || !run_id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let job_id = rest.split('/').next().unwrap_or("");
+    if job_id.is_empty() || !job_id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(job_id)
 }
 
 pub(crate) fn parse_pr_number(json: &str) -> Result<u64, String> {
@@ -271,36 +288,181 @@ pub(crate) fn threads_verdict(json: &str) -> Result<(), String> {
     }
 }
 
-const THREADS_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewDecision reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}}}}}";
-
-async fn check_ci(branch: Option<&str>, cwd: &Path) -> CheckOutcome {
-    let Some(branch) = branch else {
-        return CheckOutcome::fail("ci", "the run has no branch, so no pull request");
-    };
-    let number = match pr_number(branch, cwd).await {
-        Ok(n) => n,
-        Err(e) => return CheckOutcome::fail("ci", e),
-    };
-    // `gh pr checks` exits non-zero while checks are pending or failing but still prints.
-    match gh(
-        &["pr", "checks", &number.to_string(), "--json", "name,state"],
-        cwd,
-    )
-    .await
-    {
-        Ok(r) => match ci_verdict(&r.stdout) {
-            Ok(()) => CheckOutcome::pass("ci"),
-            Err(e) => CheckOutcome::fail("ci", e),
-        },
-        Err(e) => CheckOutcome::fail("ci", e),
+fn is_check_green(c: &Value) -> bool {
+    match c["bucket"].as_str() {
+        Some("pass" | "skipping") => true,
+        Some(_) => false,
+        None => matches!(c["state"].as_str(), Some("SUCCESS" | "SKIPPED" | "NEUTRAL")),
     }
 }
 
-async fn check_threads(branch: Option<&str>, cwd: &Path) -> CheckOutcome {
+fn is_check_failed(c: &Value) -> bool {
+    match c["bucket"].as_str() {
+        Some("fail" | "cancel") => true,
+        Some(_) => false,
+        None => !matches!(
+            c["state"].as_str(),
+            Some("SUCCESS" | "SKIPPED" | "NEUTRAL" | "PENDING" | "QUEUED" | "IN_PROGRESS")
+        ),
+    }
+}
+
+fn merge_clairic(summary: &mut ci_summary::FailureSummary, ans: clairic::ClairicAnswer) {
+    if summary.first_error.is_none() {
+        summary.first_error = ans.first_error;
+    }
+    if summary.step.is_empty()
+        && let Some(step) = ans.step
+    {
+        summary.step = step;
+    }
+    if summary.locations.is_empty()
+        && let Some(loc) = ans.location
+    {
+        summary.locations.push(loc);
+    }
+    if summary.failing_tests.is_empty() {
+        summary.failing_tests = ans.failing_tests;
+    }
+}
+
+async fn summarize_failed_check(
+    gh_program: &Path,
+    review_cfg: &so_core::config::Review,
+    check: &Value,
+    cwd: &Path,
+) -> String {
+    let name = check["name"].as_str().unwrap_or("?");
+    let state = check["state"].as_str().unwrap_or("?");
+    let link = check["link"].as_str().unwrap_or("");
+    let workflow = check["workflow"].as_str().filter(|s| !s.is_empty());
+
+    if let Some(job_id) = parse_actions_job_id(link)
+        && let Ok(r) = gh(
+            gh_program,
+            &["run", "view", "--job", job_id, "--log-failed"],
+            cwd,
+        )
+        .await
+        && r.code == Some(0)
+        && !r.stdout.trim().is_empty()
+    {
+        let mut summary = ci_summary::extract(&r.stdout, workflow);
+        if !summary.is_confident() {
+            let cleaned = ci_summary::clean_log(&r.stdout);
+            if let Some(ans) = clairic::extract(&review_cfg.clairic, &cleaned).await {
+                merge_clairic(&mut summary, ans);
+            }
+        }
+        if summary.is_confident() {
+            return summary.render(review_cfg.summary_cap);
+        }
+        let log_tail = ci_summary::tail_summary(&r.stdout, review_cfg.summary_cap);
+        if !log_tail.is_empty() {
+            return log_tail;
+        }
+    }
+
+    if link.is_empty() {
+        format!("{name} ({state})")
+    } else {
+        format!("{name} ({state}) {link}")
+    }
+}
+
+async fn check_ci(
+    gh_program: &Path,
+    review_cfg: &so_core::config::Review,
+    poll_interval: Duration,
+    branch: Option<&str>,
+    cwd: &Path,
+) -> CheckOutcome {
+    let Some(branch) = branch else {
+        return CheckOutcome::fail("ci", "the run has no branch, so no pull request");
+    };
+    let number = match pr_number(gh_program, branch, cwd).await {
+        Ok(n) => n,
+        Err(e) => return CheckOutcome::fail("ci", e),
+    };
+    let num_str = number.to_string();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(review_cfg.ci_wait_secs);
+
+    let (raw_json, checks) = loop {
+        // `gh pr checks` exits non-zero while checks are pending or failing but still prints.
+        let r = match gh(
+            gh_program,
+            &[
+                "pr",
+                "checks",
+                &num_str,
+                "--json",
+                "name,state,bucket,link,workflow",
+            ],
+            cwd,
+        )
+        .await
+        {
+            Ok(r) => r,
+            Err(e) => return CheckOutcome::fail("ci", e),
+        };
+        let parsed: Vec<Value> = match serde_json::from_str::<Value>(&r.stdout)
+            .ok()
+            .and_then(|v| v.as_array().cloned())
+        {
+            Some(arr) => arr,
+            None => {
+                let msg = if r.code != Some(0) && !r.stderr.trim().is_empty() {
+                    tail(&r.stderr)
+                } else {
+                    "gh pr checks gave no JSON".into()
+                };
+                return CheckOutcome::fail("ci", msg);
+            }
+        };
+        let waiting = parsed.is_empty()
+            || parsed
+                .iter()
+                .any(|c| c["bucket"].as_str() == Some("pending"));
+        if waiting {
+            let now = tokio::time::Instant::now();
+            if now < deadline {
+                tokio::time::sleep(poll_interval.min(deadline - now)).await;
+                continue;
+            }
+        }
+        break (r.stdout, parsed);
+    };
+
+    if checks.is_empty() {
+        return CheckOutcome::fail("ci", "the pull request has no checks yet");
+    }
+    if checks.iter().all(is_check_green) {
+        return CheckOutcome::pass("ci");
+    }
+
+    let failed: Vec<&Value> = checks.iter().filter(|c| is_check_failed(c)).collect();
+    if failed.is_empty() {
+        return match ci_verdict(&raw_json) {
+            Ok(()) => CheckOutcome::pass("ci"),
+            Err(e) => {
+                CheckOutcome::fail("ci", ci_summary::truncate_chars(&e, review_cfg.summary_cap))
+            }
+        };
+    }
+
+    let mut summaries = Vec::new();
+    for c in failed.into_iter().take(3) {
+        summaries.push(summarize_failed_check(gh_program, review_cfg, c, cwd).await);
+    }
+    let detail = ci_summary::truncate_chars(&summaries.join("; "), review_cfg.summary_cap);
+    CheckOutcome::fail("ci", detail)
+}
+
+async fn check_threads(gh_program: &Path, branch: Option<&str>, cwd: &Path) -> CheckOutcome {
     let Some(branch) = branch else {
         return CheckOutcome::fail("pr_threads", "the run has no branch, so no pull request");
     };
-    let number = match pr_number(branch, cwd).await {
+    let number = match pr_number(gh_program, branch, cwd).await {
         Ok(n) => n,
         Err(e) => return CheckOutcome::fail("pr_threads", e),
     };
@@ -315,12 +477,18 @@ async fn check_threads(branch: Option<&str>, cwd: &Path) -> CheckOutcome {
         "-F",
         &format!("number={number}"),
         "-f",
-        &format!("query={THREADS_QUERY}"),
+        &format!("query={}", ci_summary::THREADS_QUERY_DETAILED),
     ];
-    match gh(&args, cwd).await {
+    match gh(gh_program, &args, cwd).await {
         Ok(r) if r.code == Some(0) => match threads_verdict(&r.stdout) {
             Ok(()) => CheckOutcome::pass("pr_threads"),
-            Err(e) => CheckOutcome::fail("pr_threads", e),
+            Err(verdict) => {
+                let detail = match ci_summary::threads_summary(&r.stdout) {
+                    Ok(s) if !s.is_empty() => s,
+                    _ => verdict,
+                };
+                CheckOutcome::fail("pr_threads", detail)
+            }
         },
         Ok(r) => CheckOutcome::fail("pr_threads", tail(&r.stderr)),
         Err(e) => CheckOutcome::fail("pr_threads", e),
@@ -332,12 +500,15 @@ pub(crate) async fn run_checks(
     checks: &[String],
     cwd: &Path,
     branch: Option<&str>,
+    gh_program: &Path,
+    review_cfg: &so_core::config::Review,
+    poll_interval: Duration,
 ) -> Vec<CheckOutcome> {
     let mut out = Vec::new();
     for c in checks {
         out.push(match c.as_str() {
-            "ci" => check_ci(branch, cwd).await,
-            "pr_threads" => check_threads(branch, cwd).await,
+            "ci" => check_ci(gh_program, review_cfg, poll_interval, branch, cwd).await,
+            "pr_threads" => check_threads(gh_program, branch, cwd).await,
             other => match other.strip_prefix("cmd:") {
                 Some(cmd) => check_cmd(other, cmd, cwd, CHECK_TIMEOUT).await,
                 None => CheckOutcome::fail(other, "unknown check"),
@@ -345,6 +516,16 @@ pub(crate) async fn run_checks(
         });
     }
     out
+}
+
+/// Builds the blocked report payload for `state_changed` events.
+/// Once #87 merges, this becomes `RunReport::blocked(vec![reason], ReportSource::Gate)`
+/// stored via the #87 report setter.
+pub(crate) fn blocked_report(reason: &str) -> Value {
+    json!({
+        "status": "blocked",
+        "blockers": [reason],
+    })
 }
 
 /// What the pump should do after a run's final result.
@@ -368,21 +549,33 @@ impl RunManager {
     ) -> Gate {
         let id = run_id.to_string();
         let loaded = self
-            .db(move |s| Ok((s.get_run(&id)?, s.get_run_checks(&id)?)))
+            .db(move |s| {
+                Ok((
+                    s.get_run(&id)?,
+                    s.get_run_checks(&id)?,
+                    s.get_run_check_attempts(&id)?,
+                ))
+            })
             .await;
-        let Ok((Some(row), checks)) = loaded else {
-            return self.enter_review(run_id, control, result_json, &[]).await;
+        let Ok((Some(row), checks, per_run_attempts)) = loaded else {
+            return self
+                .enter_review(run_id, control, result_json, &[], 0)
+                .await;
         };
+        let attempts = per_run_attempts.unwrap_or_else(|| self.config().review.check_attempts);
         let cwd = row
             .worktree_path
             .as_ref()
             .or(row.cwd.as_ref())
             .map(std::path::PathBuf::from);
+        let gh_program = self.gh_program();
+        let review_cfg = self.config().review.clone();
+        let poll_interval = self.ci_poll_interval();
         let outcomes = match cwd {
             Some(cwd) => {
                 // A cancel stops the checks (dropping them kills their processes).
                 tokio::select! {
-                    o = run_checks(&checks, &cwd, row.branch.as_deref()) => o,
+                    o = run_checks(&checks, &cwd, row.branch.as_deref(), &gh_program, &review_cfg, poll_interval) => o,
                     () = self.cancelled(run_id) => return Gate::Entered,
                 }
             }
@@ -402,11 +595,14 @@ impl RunManager {
         }
         let failed: Vec<CheckOutcome> = outcomes.into_iter().filter(|o| !o.ok).collect();
         if failed.is_empty() {
-            return self.enter_review(run_id, control, result_json, &[]).await;
+            return self
+                .enter_review(run_id, control, result_json, &[], attempts)
+                .await;
         }
-        if failures == 0 {
-            let mut text = String::from(
-                "Your work did not pass its review checks. Fix the problems, then finish again.\n",
+        if failures < attempts {
+            let n = failures + 1;
+            let mut text = format!(
+                "Your work did not pass its review checks (attempt {n} of {attempts}). Fix the problems, commit and push, then finish again.\n"
             );
             for f in &failed {
                 text.push_str(&format!("- {}: {}\n", f.name, f.detail));
@@ -427,7 +623,7 @@ impl RunManager {
                 return Gate::Retry;
             }
         }
-        self.enter_review(run_id, control, result_json, &failed)
+        self.enter_review(run_id, control, result_json, &failed, attempts)
             .await
     }
 
@@ -446,6 +642,7 @@ impl RunManager {
         control: &RunControl,
         result_json: Option<String>,
         failed: &[CheckOutcome],
+        attempts: u32,
     ) -> Gate {
         // Take the process out of service first, while the run is still `running`. With no
         // live handle a message that arrives now stays unread and is handed to the next
@@ -564,24 +761,39 @@ impl RunManager {
             tracing::error!(%run_id, error = %e.message, "could not store the result at the review gate");
         }
         let names: Vec<&str> = failed.iter().map(|f| f.name.as_str()).collect();
-        self.emit(
-            &row.session_id,
-            Some(run_id),
-            EventType::StateChanged,
-            json!({"from": RunState::Running, "to": RunState::PendingReview, "failed_checks": names}),
-        )
-        .await;
+        let reason: Option<String> = if failed.is_empty() {
+            None
+        } else {
+            Some(
+                failed
+                    .iter()
+                    .map(|f| format!("{}: {}", f.name, f.detail))
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
+        };
+        let mut ev = json!({
+            "from": RunState::Running,
+            "to": RunState::PendingReview,
+            "failed_checks": names,
+        });
+        if let Some(r) = &reason {
+            ev["blocked"] = blocked_report(r);
+        }
+        self.emit(&row.session_id, Some(run_id), EventType::StateChanged, ev)
+            .await;
         self.inner.finished.send_modify(|n| *n += 1);
         // A pending review holds no slot: let the queue use it.
         self.request_drain();
-        let body = if failed.is_empty() {
-            format!("Run {run_id} is ready for review.")
-        } else {
+        let body = if reason.is_some() {
             let mut b = format!("Run {run_id} is ready for review, but checks failed:\n");
             for f in failed {
                 b.push_str(&format!("- {}: {}\n", f.name, f.detail));
             }
+            b.push_str(&format!("Blocked after {attempts} attempt(s).\n"));
             b
+        } else {
+            format!("Run {run_id} is ready for review.")
         };
         let _ = self
             .store_message(
@@ -900,6 +1112,41 @@ mod tests {
     fn pr_number_parsing() {
         assert_eq!(parse_pr_number(r#"{"number": 42}"#), Ok(42));
         assert!(parse_pr_number("{}").is_err());
+    }
+
+    #[test]
+    fn actions_job_id_parsing() {
+        assert_eq!(
+            parse_actions_job_id("https://github.com/org/repo/actions/runs/12345/job/67890"),
+            Some("67890")
+        );
+        assert_eq!(
+            parse_actions_job_id(
+                "https://github.com/org/repo/actions/runs/12345/job/67890?check_suite_focus=true#step:5:1"
+            ),
+            Some("67890")
+        );
+        assert_eq!(
+            parse_actions_job_id("https://github.com/org/repo/actions/runs/12345/job/67890/"),
+            Some("67890")
+        );
+        assert_eq!(
+            parse_actions_job_id("https://codecov.io/gh/org/repo/commit/abc"),
+            None
+        );
+        assert_eq!(
+            parse_actions_job_id("https://github.com/org/repo/actions/runs/notnum/job/67890"),
+            None
+        );
+        assert_eq!(parse_actions_job_id(""), None);
+    }
+
+    #[test]
+    fn blocked_report_shape() {
+        assert_eq!(
+            blocked_report("ci: mismatched types"),
+            json!({"status": "blocked", "blockers": ["ci: mismatched types"]})
+        );
     }
 
     #[tokio::test]

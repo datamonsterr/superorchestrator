@@ -144,12 +144,17 @@ ALTER TABLE workflow_runs ADD COLUMN owner_run_id TEXT;
 ";
 
 const V10: &str = "
+-- Per-run check attempt limit override; NULL uses config.review.check_attempts.
+ALTER TABLE run_meta ADD COLUMN check_attempts INTEGER;
+";
+
+const V11: &str = "
 ALTER TABLE runs ADD COLUMN checkpoints_json TEXT;
 ALTER TABLE runs ADD COLUMN report_json TEXT;
 ";
 
 /// Ordered migrations; entry `i` brings the database to version `i + 1`.
-const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10];
+const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11];
 
 /// Latest schema version known to this build.
 pub fn latest_version() -> i64 {
@@ -198,7 +203,7 @@ mod tests {
         drop(conn);
 
         let store = crate::Store::open(&path).unwrap();
-        assert_eq!(store.schema_version().unwrap(), 10);
+        assert_eq!(store.schema_version().unwrap(), 11);
         let row = store.get_run("legacy").unwrap().unwrap();
         assert!(row.checkpoints_json.is_none());
         assert!(row.report_json.is_none());

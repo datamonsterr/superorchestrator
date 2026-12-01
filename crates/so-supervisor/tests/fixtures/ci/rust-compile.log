@@ -1,0 +1,23 @@
+build	UNKNOWN STEP	﻿2026-12-01T10:00:00.1000000Z Current runner version: '2.338.2'
+build	UNKNOWN STEP	2026-12-01T10:00:00.2000000Z ##[group]Run actions/checkout@v4
+build	UNKNOWN STEP	2026-12-01T10:00:01.0000000Z Syncing repository
+build	UNKNOWN STEP	2026-12-01T10:00:02.0000000Z ##[endgroup]
+build	UNKNOWN STEP	2026-12-01T10:00:03.0000000Z ##[group]Run cargo clippy --all-targets -- -D warnings
+build	UNKNOWN STEP	2026-12-01T10:00:03.1000000Z     Updating crates.io index
+build	UNKNOWN STEP	2026-12-01T10:00:04.0000000Z  Downloading crates ...
+build	UNKNOWN STEP	2026-12-01T10:00:04.1000000Z   Downloaded serde v1.0.219
+build	UNKNOWN STEP	2026-12-01T10:00:04.2000000Z   Downloaded tokio v1.54.0
+build	UNKNOWN STEP	2026-12-01T10:00:05.0000000Z    Compiling so-core v0.1.0 (/home/runner/work/superorchestrator/superorchestrator/crates/so-core)
+build	UNKNOWN STEP	2026-12-01T10:00:06.0000000Z    Compiling so-store v0.1.0 (/home/runner/work/superorchestrator/superorchestrator/crates/so-store)
+build	UNKNOWN STEP	2026-12-01T10:00:07.0000000Z    Checking so-supervisor v0.1.0 (/home/runner/work/superorchestrator/superorchestrator/crates/so-supervisor)
+build	UNKNOWN STEP	2026-12-01T10:00:08.0000000Z [1m[31merror[E0308][0m[1m: mismatched types[0m
+build	UNKNOWN STEP	2026-12-01T10:00:08.0000001Z  [1m[34m--> [0mcrates/so-supervisor/src/runs/review.rs:42:9
+build	UNKNOWN STEP	2026-12-01T10:00:08.0000002Z   [1m[34m|[0m
+build	UNKNOWN STEP	2026-12-01T10:00:08.0000003Z [1m[34m42 |[0m         expected `String`, found `Option<String>`
+build	UNKNOWN STEP	2026-12-01T10:00:08.0000004Z   [1m[34m|[0m         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+build	UNKNOWN STEP	2026-12-01T10:00:08.1000000Z [1m[31merror[E0599][0m[1m: no method named `render_short` found for struct `FailureSummary`[0m
+build	UNKNOWN STEP	2026-12-01T10:00:08.1000001Z  [1m[34m--> [0mcrates/so-supervisor/src/runs/pump.rs:118:14
+build	UNKNOWN STEP	2026-12-01T10:00:08.1000002Z   [1m[34m|[0m
+build	UNKNOWN STEP	2026-12-01T10:00:08.2000000Z [1m[31merror[0m[1m: could not compile `so-supervisor` (lib) due to 2 previous errors[0m
+build	UNKNOWN STEP	2026-12-01T10:00:08.3000000Z ##[error]Process completed with exit code 101.
+build	UNKNOWN STEP	2026-12-01T10:00:08.4000000Z Post job cleanup.

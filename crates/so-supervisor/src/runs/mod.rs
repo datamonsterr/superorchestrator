@@ -5,6 +5,8 @@
 //! `reconcile` (take over runs after a restart) and `events` (store and fan out events).
 
 mod agent;
+pub(crate) mod ci_summary;
+pub(crate) mod clairic;
 mod comm;
 mod events;
 mod failover;
@@ -182,6 +184,10 @@ struct Inner {
     question_notify_ms: AtomicU64,
     /// Test hook: override the Clairic API base URL.
     clairic_base_url: Mutex<Option<String>>,
+    /// Test hook: override the `gh` executable used by `ci` / `pr_threads` checks.
+    gh_program: Mutex<Option<PathBuf>>,
+    /// Test hook: poll interval while waiting for pending CI checks.
+    ci_poll_ms: AtomicU64,
 }
 
 impl Drop for Inner {
@@ -252,6 +258,8 @@ impl RunManager {
             launch_delay_ms: AtomicU64::new(0),
             question_notify_ms: AtomicU64::new(600_000),
             clairic_base_url: Mutex::default(),
+            gh_program: Mutex::default(),
+            ci_poll_ms: AtomicU64::new(30_000),
         });
         queue::spawn_drainer(&inner, drain_wake);
         reconcile::spawn_resumer(&inner, resume_rx);
@@ -368,6 +376,29 @@ impl RunManager {
         lock(&self.inner.clairic_base_url)
             .clone()
             .unwrap_or_else(|| crate::services::clairic::DEFAULT_BASE_URL.to_string())
+    }
+
+    /// Test hook: override the `gh` executable used by `ci` / `pr_threads` checks.
+    #[doc(hidden)]
+    pub fn set_gh_program(&self, path: impl Into<PathBuf>) {
+        *lock(&self.inner.gh_program) = Some(path.into());
+    }
+
+    /// Test hook: override the poll interval while waiting for pending CI checks.
+    #[doc(hidden)]
+    pub fn set_ci_poll_interval(&self, d: Duration) {
+        let ms = u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
+        self.inner.ci_poll_ms.store(ms, Ordering::SeqCst);
+    }
+
+    pub(crate) fn gh_program(&self) -> PathBuf {
+        lock(&self.inner.gh_program)
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("gh"))
+    }
+
+    pub(crate) fn ci_poll_interval(&self) -> Duration {
+        Duration::from_millis(self.inner.ci_poll_ms.load(Ordering::SeqCst))
     }
 
     /// Test hook: how long a harness may take to start.

@@ -674,6 +674,90 @@ impl Default for Report {
     }
 }
 
+/// Review gate and CI failure summary settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Review {
+    /// How many times failed checks are sent back to the run before it is marked blocked; 0 = never.
+    pub check_attempts: u32,
+    /// Maximum seconds to wait while CI checks are pending or not yet registered.
+    pub ci_wait_secs: u64,
+    /// Character cap for rendered CI failure summaries.
+    pub summary_cap: usize,
+    pub clairic: Clairic,
+}
+
+impl Default for Review {
+    fn default() -> Self {
+        Self {
+            check_attempts: 2,
+            ci_wait_secs: 1800,
+            summary_cap: 1500,
+            clairic: Clairic::default(),
+        }
+    }
+}
+
+/// Cloudflare Workers AI ("Clairic") client settings for CI log extraction.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Clairic {
+    pub enabled: bool,
+    pub key_file: String,
+    pub endpoint: String,
+    pub model: String,
+    pub timeout_ms: u64,
+    pub min_confidence: f64,
+    pub max_log_bytes: usize,
+}
+
+impl Default for Clairic {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            key_file: "~/.config/superorchestrator/cloudflare.env".into(),
+            endpoint: "https://api.cloudflare.com/client/v4".into(),
+            model: "clairic-flash".into(),
+            timeout_ms: 8000,
+            min_confidence: 0.7,
+            max_log_bytes: 24000,
+        }
+    }
+}
+
+/// Whether an endpoint uses an allowed transport: https, or plain http to a loopback host.
+pub fn endpoint_allowed(endpoint: &str) -> bool {
+    let Some((scheme, rest)) = endpoint.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
+    if host_port.is_empty() || host_port.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let host = if let Some(inner) = host_port.strip_prefix('[') {
+        let Some((h, _)) = inner.split_once(']') else {
+            return false;
+        };
+        h
+    } else {
+        host_port.split_once(':').map_or(host_port, |(h, _)| h)
+    };
+    if host.is_empty() {
+        return false;
+    }
+    match scheme {
+        "https" => true,
+        "http" => {
+            host == "localhost"
+                || host
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| ip.is_loopback())
+        }
+        _ => false,
+    }
+}
+
 /// The whole of `config.toml`. Every section is optional in the file.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -691,6 +775,7 @@ pub struct Config {
     pub defaults: Defaults,
     pub orchestrator: Orchestrator,
     pub report: Report,
+    pub review: Review,
 }
 
 const OLD_CHOICES_HINT: &str = "list models on each [[router.levels]] entry as harness/model/effort, e.g. models = [\"codex/gpt-6.1-sol/high\"] (docs/guide/routing.md)";
@@ -755,6 +840,16 @@ impl Config {
             || !(0.0..=1.0).contains(&self.report.min_confidence)
         {
             return Err("report.min_confidence must be between 0.0 and 1.0".into());
+        }
+        let clairic = &self.review.clairic;
+        if !(0.0..=1.0).contains(&clairic.min_confidence) {
+            return Err("review.clairic.min_confidence must be between 0.0 and 1.0".into());
+        }
+        if clairic.timeout_ms == 0 {
+            return Err("review.clairic.timeout_ms must be at least 1".into());
+        }
+        if !endpoint_allowed(&clairic.endpoint) {
+            return Err("review.clairic.endpoint must use https or http to a loopback host".into());
         }
         self.validate_levels()
     }
@@ -1874,5 +1969,93 @@ mod tests {
         assert!((c.report.min_confidence - 0.75).abs() < f64::EPSILON);
         assert!(c.set("report.min_confidence", "1.5").is_err());
         assert!(c.set("report.extract", "other").is_err());
+    }
+
+    #[test]
+    fn review_defaults_and_get_set() {
+        let mut c = Config::default();
+        assert_eq!(c.review.check_attempts, 2);
+        assert_eq!(c.review.ci_wait_secs, 1800);
+        assert_eq!(c.review.summary_cap, 1500);
+        assert!(c.review.clairic.enabled);
+        assert_eq!(
+            c.review.clairic.key_file,
+            "~/.config/superorchestrator/cloudflare.env"
+        );
+        assert_eq!(
+            c.review.clairic.endpoint,
+            "https://api.cloudflare.com/client/v4"
+        );
+        assert_eq!(c.review.clairic.model, "clairic-flash");
+        assert_eq!(c.review.clairic.timeout_ms, 8000);
+        assert!((c.review.clairic.min_confidence - 0.7).abs() < f64::EPSILON);
+        assert_eq!(c.review.clairic.max_log_bytes, 24000);
+
+        assert_eq!(
+            c.get("review.check_attempts").unwrap().as_deref(),
+            Some("2")
+        );
+        assert_eq!(
+            c.get("review.clairic.model").unwrap().as_deref(),
+            Some("clairic-flash")
+        );
+
+        c.set("review.check_attempts", "0").unwrap();
+        assert_eq!(c.review.check_attempts, 0);
+        c.set("review.ci_wait_secs", "60").unwrap();
+        assert_eq!(c.review.ci_wait_secs, 60);
+        c.set("review.summary_cap", "2000").unwrap();
+        assert_eq!(c.review.summary_cap, 2000);
+        c.set("review.clairic.enabled", "false").unwrap();
+        assert!(!c.review.clairic.enabled);
+        c.set("review.clairic.min_confidence", "0.85").unwrap();
+        assert!((c.review.clairic.min_confidence - 0.85).abs() < f64::EPSILON);
+        c.set("review.clairic.timeout_ms", "5000").unwrap();
+        assert_eq!(c.review.clairic.timeout_ms, 5000);
+        c.set("review.clairic.endpoint", "http://127.0.0.1:8080")
+            .unwrap();
+        assert_eq!(c.review.clairic.endpoint, "http://127.0.0.1:8080");
+        c.set("review.clairic.endpoint", "http://localhost:9000/v4")
+            .unwrap();
+        c.set("review.clairic.endpoint", "http://[::1]:9000/v4")
+            .unwrap();
+    }
+
+    #[test]
+    fn review_validation_rejects_bad_values() {
+        let mut c = Config::default();
+        assert!(c.set("review.clairic.min_confidence", "-0.1").is_err());
+        assert!(c.set("review.clairic.min_confidence", "1.1").is_err());
+        assert!(c.set("review.clairic.timeout_ms", "0").is_err());
+        assert!(
+            c.set("review.clairic.endpoint", "http://example.com/v4")
+                .is_err()
+        );
+        assert!(
+            c.set("review.clairic.endpoint", "ftp://127.0.0.1/v4")
+                .is_err()
+        );
+        assert!(c.set("review.clairic.endpoint", "not-a-url").is_err());
+
+        let (_d, paths) = tmp();
+        std::fs::write(
+            paths.config_toml(),
+            "[review.clairic]\nmin_confidence = 1.5\n",
+        )
+        .unwrap();
+        assert!(Config::load(&paths).is_err());
+
+        std::fs::write(paths.config_toml(), "[review.clairic]\ntimeout_ms = 0\n").unwrap();
+        assert!(Config::load(&paths).is_err());
+
+        std::fs::write(
+            paths.config_toml(),
+            "[review.clairic]\nendpoint = \"http://api.cloudflare.com/client/v4\"\n",
+        )
+        .unwrap();
+        assert!(Config::load(&paths).is_err());
+
+        std::fs::write(paths.config_toml(), "[review]\nunknown = 1\n").unwrap();
+        assert!(Config::load(&paths).is_err());
     }
 }
