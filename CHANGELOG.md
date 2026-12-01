@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Default `router.decider` is now `clef` (chain D: `clef-flash` -> `clef` -> Jev -> heuristic), and default `router.clef.min_confidence` is `0.40` (was `0.30`). Users with only an OpenRouter key continue to route through Jev when no Cloudflare credentials are configured.
+
 - The TUI "Overview" tab is renamed "Dashboard", and Setup moves from `4` to `9` and Levels from `5` to `6`.
 - The web nav label "Routing" is now "Levels" (the URL `/routing` is unchanged). `min_confidence`, `min_margin`, `key_env` and `key_file` are edited in the Decider tab only, and the Routing tab of Settings is gone.
 - The OpenRouter decider defaults to Jev 1.14 with Jev 1.13 as fallback. Both are paid models.

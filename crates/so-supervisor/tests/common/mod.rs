@@ -178,6 +178,11 @@ impl Env {
         git(&repo, &["commit", "-q", "-m", "init"]);
         let sock = dir.path().join("run/s.sock");
         let mut config = Config::default();
+        config.router.clef.key_file = dir
+            .path()
+            .join("no-cloudflare.env")
+            .to_string_lossy()
+            .into_owned();
         // The supervisor strips its children's environment. Under `cargo llvm-cov` the
         // instrumented fake harness would then write `default_*.profraw` into its cwd
         // (the run worktree) and dirty it, so pass the profile path through.

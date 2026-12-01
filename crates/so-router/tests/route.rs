@@ -134,6 +134,11 @@ fn world(endpoint: &str, key: bool) -> World {
             families: std::collections::BTreeMap::new(),
         },
     );
+    config.router.clef.key_file = dir
+        .path()
+        .join("no-cloudflare.env")
+        .to_string_lossy()
+        .into_owned();
     config.router.jev.endpoint = endpoint.into();
     // Tests opt in to the fallback model; the default one would add hits to every script.
     config.router.jev.fallback_model = None;
@@ -220,7 +225,8 @@ fn answer_with_family(score: f64, conf: f64, family: &str, family_conf: f64) -> 
 async fn valid_answer_is_source_jev_and_request_has_the_score_shape() {
     // Anchor index 3.4 is complexity 85: the default high level, whose tier is high.
     let (url, fake) = serve(vec![(200, answer(3.4, 0.9), 0)]).await;
-    let w = world(&url, true);
+    let mut w = world(&url, true);
+    w.config.router.decider = so_core::config::Decider::Jev;
     let out = route_detailed(&w.inputs(), &params("do the thing"))
         .await
         .unwrap();
@@ -371,7 +377,8 @@ async fn response_over_one_megabyte_is_rejected() {
 #[tokio::test]
 async fn no_key_means_heuristic_without_calling_the_decider() {
     let (url, fake) = serve(vec![(200, json!({}), 0)]).await;
-    let w = world(&url, false);
+    let mut w = world(&url, false);
+    w.config.router.decider = so_core::config::Decider::Jev;
     let out = route_detailed(&w.inputs(), &params("rename a variable"))
         .await
         .unwrap();
@@ -1005,7 +1012,8 @@ async fn response_model_id_is_recorded_when_given() {
 #[tokio::test]
 async fn eval_records_decider_model_and_probabilities() {
     let (url, _) = serve(vec![(200, good(), 0)]).await;
-    let w = world(&url, true);
+    let mut w = world(&url, true);
+    w.config.router.decider = so_core::config::Decider::Jev;
     let snap = Snapshot::collect(&w.store, &w.accounts, 15.0, chrono::Utc::now()).unwrap();
     let ctx = RouteCtx {
         config: &w.config,
@@ -1076,7 +1084,8 @@ async fn effort_penalty_reorders_two_choices_of_the_same_tier() {
 #[tokio::test]
 async fn eval_counts_an_unreachable_decider_as_an_error_not_a_fallback() {
     let (url, _) = serve(vec![(503, json!({}), 0)]).await;
-    let w = world(&url, true);
+    let mut w = world(&url, true);
+    w.config.router.decider = so_core::config::Decider::Jev;
     let snap = Snapshot::collect(&w.store, &w.accounts, 15.0, chrono::Utc::now()).unwrap();
     let ctx = RouteCtx {
         config: &w.config,
@@ -2156,7 +2165,7 @@ fn clef_error(code: u16) -> Value {
 
 #[tokio::test]
 async fn clef_flash_passes_its_default_gate_without_escalating() {
-    let (url, fake) = serve(vec![(200, clef_answer("clef-flash", 1.0, 0.30), 0)]).await;
+    let (url, fake) = serve(vec![(200, clef_answer("clef-flash", 1.0, 0.40), 0)]).await;
     let mut w = world(&url, false);
     enable_clef(&mut w, &url);
     let out = route_detailed(&w.inputs(), &params("scope the work"))
@@ -2176,7 +2185,7 @@ async fn clef_flash_passes_its_default_gate_without_escalating() {
 async fn clef_flash_rejection_escalates_and_sums_usage() {
     let (url, fake) = serve(vec![
         (200, clef_answer("clef-flash", 1.0, 0.21), 0),
-        (200, clef_answer("clef", 2.0, 0.31), 0),
+        (200, clef_answer("clef", 2.0, 0.41), 0),
     ])
     .await;
     let mut w = world(&url, false);
@@ -2196,7 +2205,7 @@ async fn clef_flash_rejection_escalates_and_sums_usage() {
     let reason = out.fallback_reason.unwrap();
     assert_eq!(
         reason,
-        "clef-flash confidence 0.21 below 0.30; escalated to clef"
+        "clef-flash confidence 0.21 below 0.40; escalated to clef"
     );
     assert!(out.result.rationale.contains(&reason));
     let seen = fake.seen.lock().unwrap();
@@ -2232,11 +2241,11 @@ async fn both_clef_models_rejected_fall_back_to_jev_or_heuristic() {
         assert_eq!(out.result.usage.input_tokens, if key { 390 } else { 378 });
         let reason = out.fallback_reason.unwrap();
         assert!(
-            reason.contains("clef-flash confidence 0.21 below 0.30"),
+            reason.contains("clef-flash confidence 0.21 below 0.40"),
             "{reason}"
         );
         assert!(
-            reason.contains("clef confidence 0.22 below 0.30"),
+            reason.contains("clef confidence 0.22 below 0.40"),
             "{reason}"
         );
         assert_eq!(fake.hits.load(Ordering::SeqCst), 2);
@@ -2255,7 +2264,7 @@ async fn clef_escalates_model_errors_but_skips_auth_failures() {
     ] {
         let (clef, fake) = serve(vec![
             (status, body, 0),
-            (200, clef_answer("clef", 2.0, 0.31), 0),
+            (200, clef_answer("clef", 2.0, 0.41), 0),
         ])
         .await;
         let (jev, jev_fake) = serve(vec![(200, answer(2.0, 0.9), 0)]).await;
@@ -2553,7 +2562,7 @@ async fn cache_separates_deciders_with_the_same_model_and_endpoint() {
 async fn clef_cache_stores_accepted_escalations_and_separates_model_chains() {
     let (url, fake) = serve(vec![
         (200, clef_answer("clef-flash", 1.0, 0.21), 0),
-        (200, clef_answer("clef", 2.0, 0.31), 0),
+        (200, clef_answer("clef", 2.0, 0.41), 0),
         (200, clef_answer("clef-flash", 1.0, 0.21), 0),
     ])
     .await;
@@ -2576,6 +2585,18 @@ async fn clef_cache_stores_accepted_escalations_and_separates_model_chains() {
         assert!(!rejected.decider_cached);
     }
     assert_eq!(fake.hits.load(Ordering::SeqCst), 4);
+}
+
+#[tokio::test]
+async fn default_decider_without_cloudflare_creds_falls_back_to_jev() {
+    let (jev, jev_fake) = serve(vec![(200, answer(2.0, 0.9), 0)]).await;
+    let w = world(&jev, true);
+    assert_eq!(w.config.router.decider, so_core::config::Decider::Clef);
+    let out = route_detailed(&w.inputs(), &params("scope the work"))
+        .await
+        .unwrap();
+    assert_eq!(out.result.source, RouteSource::Jev);
+    assert_eq!(jev_fake.hits.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

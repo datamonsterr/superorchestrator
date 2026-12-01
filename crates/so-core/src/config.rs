@@ -129,8 +129,8 @@ pub const ENV_CLEF_ESCALATE_MODEL: &str = "SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Decider {
-    Clef,
     #[default]
+    Clef,
     Jev,
 }
 
@@ -229,7 +229,7 @@ impl Default for Clef {
             escalate_model: Some(ClefModel::Clef.as_str().into()),
             timeout: HumanDuration::from_secs(10),
             on_unreachable: OnUnreachable::Error,
-            min_confidence: Some(0.30),
+            min_confidence: Some(0.40),
         }
     }
 }
@@ -2027,7 +2027,7 @@ mod tests {
     fn clef_defaults_and_dotted_keys() {
         let mut cfg = Config::default();
         for (key, value) in [
-            ("router.decider", "jev"),
+            ("router.decider", "clef"),
             ("router.clef.model", "clef-flash"),
             ("router.clef.escalate_model", "clef"),
             ("router.clef.timeout", "10s"),
@@ -2043,10 +2043,10 @@ mod tests {
         ] {
             assert_eq!(cfg.get(key).unwrap().as_deref(), Some(value));
         }
-        assert_eq!(cfg.router.clef.min_confidence, Some(0.30));
-        cfg.set("router.decider", "clef").unwrap();
+        assert_eq!(cfg.router.clef.min_confidence, Some(0.40));
+        cfg.set("router.decider", "jev").unwrap();
         cfg.set("router.clef.min_confidence", "0.35").unwrap();
-        assert_eq!(cfg.get("router.decider").unwrap().as_deref(), Some("clef"));
+        assert_eq!(cfg.get("router.decider").unwrap().as_deref(), Some("jev"));
         assert_eq!(
             cfg.get("router.clef.min_confidence").unwrap().as_deref(),
             Some("0.35")
@@ -2110,10 +2110,10 @@ mod tests {
     #[test]
     fn decider_and_clef_model_environment_overrides_are_validated() {
         let router = Router::default();
-        assert_eq!(router.resolve_decider(|_| None), Ok(Decider::Jev));
+        assert_eq!(router.resolve_decider(|_| None), Ok(Decider::Clef));
         assert_eq!(
-            router.resolve_decider(|name| (name == ENV_DECIDER).then(|| " clef ".into())),
-            Ok(Decider::Clef)
+            router.resolve_decider(|name| (name == ENV_DECIDER).then(|| " jev ".into())),
+            Ok(Decider::Jev)
         );
         assert!(router.resolve_decider(|_| Some("other".into())).is_err());
         assert_eq!(

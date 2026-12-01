@@ -234,7 +234,7 @@ The MCP tool `route` takes the same values as `prompt`, `agent`, `exclude`, `exc
 
 ## Clef decider (Workers AI)
 
-Routing can use Cloudflare's [Clef decision models](https://developers.cloudflare.com/workers-ai/concepts/decision-models/) on Workers AI as the decider to score task complexity ([ADR-0006](../adr/0006-decider-scores-complexity.md)). The default decider is set by `router.decider`<!-- default-decider -->.
+Routing can use Cloudflare's [Clef decision models](https://developers.cloudflare.com/workers-ai/concepts/decision-models/) on Workers AI as the decider to score task complexity ([ADR-0006](../adr/0006-decider-scores-complexity.md)). `router.decider` defaults to `clef` (chain D: `clef-flash` → `clef` → Jev → heuristic), which matches or beats Jev accuracy at lower median latency (see [eval results](#eval-results-2026-12-01)).
 
 Clef has two models on Workers AI: `clef-flash` ($0.038 per million input tokens) and `clef` ($0.24 per million input tokens), with no output-token charge.
 
@@ -249,7 +249,7 @@ escalate_model = "clef"     # set to "none" to disable; env SUPERORCHESTRATOR_CL
 endpoint = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}"
 timeout = "10s"
 on_unreachable = "error"    # or "heuristic"; applies when Clef is unreachable and no Jev key exists
-min_confidence = 0.30       # applies to both Clef models
+min_confidence = 0.40       # applies to both Clef models
 ```
 
 `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` set in the environment beat `key_file`. `SUPERORCHESTRATOR_DECIDER` overrides `router.decider`, and `SUPERORCHESTRATOR_CLEF_MODEL` overrides `router.clef.model`.
@@ -274,6 +274,19 @@ Compare Clef and Jev on the bundled eval set:
 superorchestrator route eval --require-live --decider clef
 superorchestrator route eval --require-live --decider jev
 ```
+
+### Eval results (2026-12-01)
+
+| Decider | Bundled (40) | Holdout (16) | p50 / p95 ms (bundled) | $ per 1k routes (bundled) |
+|---|---|---|---|---|
+| clef-flash alone | 32/40 | – | 171 / 371 | 0.018 |
+| clef (27B) alone | 35/40 | – | 264 / 512 | 0.116 |
+| Jev (typesafe/jev-1.14) | 37/40 | 15/16 | 716 / 756 | 0.027 |
+| Chain D, gate 0.30 | 36/40 | 14/16 | 350 / 1270 | 0.079 |
+| Chain D, gate 0.40 (default) | 38/40 | 15/16 | 531 / 1447 | 0.107 |
+| Chain D 0.40, no Jev key | 33/40 | 13/16 | 426 / 871 | 0.100 |
+
+Notes: accuracy is the share of cases whose complexity lands in the labelled anchor range (`complexity_accuracy`). The 0.40 gate was chosen on the bundled set and checked on the holdout set. With the gate at 0.40 about 28% of bundled cases go past both Clef models to Jev; without a Jev key those go to the heuristic. Clef confidence is computed from the shape of the probability distribution and runs lower than Jev's, so Clef has its own gate (`router.clef.min_confidence`). Reproduce: `superorchestrator route eval --require-live --decider clef` and `--decider jev`; add `--cases crates/so-router/evals/holdout.jsonl` for the holdout.
 
 ### Create a Workers AI token
 

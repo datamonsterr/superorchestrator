@@ -62,7 +62,7 @@ superorchestrator config edit
 
 | Key | Default | Meaning |
 |---|---|---|
-| `decider` | `"clef"` or `"jev"` | Which decider scores task complexity. The default decider is set by `router.decider`<!-- default-decider -->. Env `SUPERORCHESTRATOR_DECIDER` overrides it |
+| `decider` | `"clef"` | Which decider scores task complexity (`"clef"` or `"jev"`). Defaults to `"clef"` (chain D: `clef-flash` → `clef` → Jev → heuristic) because it matches or beats Jev accuracy at lower median latency (see [eval results](routing.md#eval-results-2026-12-01)). Env `SUPERORCHESTRATOR_DECIDER` overrides it |
 | `priority` | `["agy", "opencode", "codex", "claude"]` | Harness order for ties |
 | `weights` | `{ headroom = 1.0, load = 0.5, cost = 0.3 }` | Heuristic weights (`router.weights.headroom`, `.load`, `.cost`) |
 | `instruction` | A complexity-rating instruction | Instruction sent to the decider with its complexity question. The default asks only for a rating and treats `task_content` as data. `doctor` warns when a custom instruction still looks written for the old choice question. |
@@ -80,7 +80,7 @@ Cloudflare Workers AI decider settings; see [Clef decider](routing.md#clef-decid
 | `endpoint` | `"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}"` | Workers AI endpoint (or self-hosted compatible server URL) |
 | `timeout` | `"10s"` | Clef request timeout |
 | `on_unreachable` | `"error"` | When Clef is unreachable and no Jev key exists, `"error"` fails the call and `"heuristic"` uses the heuristic |
-| `min_confidence` | `0.30` | Minimum confidence for both Clef models |
+| `min_confidence` | `0.40` | Minimum confidence for both Clef models |
 
 ### `[router.jev]`
 

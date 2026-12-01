@@ -12,15 +12,29 @@ use so_accounts::HostEnv;
 use so_core::{AccountFile, Config, Harness, Platform};
 use so_supervisor::{Supervisor, SupervisorOptions, default_handlers};
 
-fn setup() -> Env {
-    let e = Env::new();
-    std::fs::set_permissions(e.tmp.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-    e.init();
-    // A key variable that is never set, so nothing reaches the network.
+fn disable_decider_network(e: &Env) {
+    // A key variable and missing key file that are never set, so nothing reaches the network.
+    let no_clef_key = e.tmp.path().join("no-cloudflare.env");
     e.cmd()
         .args(["config", "set", "router.jev.key_env", "SO_CLI_TEST_NO_KEY"])
         .assert()
         .success();
+    e.cmd()
+        .args([
+            "config",
+            "set",
+            "router.clef.key_file",
+            no_clef_key.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+}
+
+fn setup() -> Env {
+    let e = Env::new();
+    std::fs::set_permissions(e.tmp.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    e.init();
+    disable_decider_network(&e);
     for (name, h, bin) in [
         ("agy-a", Harness::Agy, "agy"),
         ("oc-a", Harness::Opencode, "opencode"),
@@ -368,7 +382,15 @@ fn route_eval_require_live_fails_when_only_one_model_skips_the_decider() {
     let out = e
         .cmd()
         .env("SO_CLI_TEST_NO_KEY", "sk-test-secret")
-        .args(["route", "eval", "--require-live", "--json", "--cases"])
+        .args([
+            "route",
+            "eval",
+            "--decider",
+            "jev",
+            "--require-live",
+            "--json",
+            "--cases",
+        ])
         .arg(&cases)
         .output()
         .unwrap();
@@ -420,10 +442,7 @@ async fn route_after_adding_codex(drop_codex_refs: bool, args: &[&str]) -> std::
     let e = Env::new();
     std::fs::set_permissions(e.tmp.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     e.init();
-    e.cmd()
-        .args(["config", "set", "router.jev.key_env", "SO_CLI_TEST_NO_KEY"])
-        .assert()
-        .success();
+    disable_decider_network(&e);
     if drop_codex_refs {
         let path = e.cfg.join("config.toml");
         let text = std::fs::read_to_string(&path).unwrap();
