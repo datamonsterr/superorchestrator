@@ -153,8 +153,13 @@ ALTER TABLE runs ADD COLUMN checkpoints_json TEXT;
 ALTER TABLE runs ADD COLUMN report_json TEXT;
 ";
 
+const V12: &str = "
+-- Per-run opt-out of terse RunReport JSON final instructions (1 = prose, 0/NULL = terse).
+ALTER TABLE run_meta ADD COLUMN prose_result INTEGER;
+";
+
 /// Ordered migrations; entry `i` brings the database to version `i + 1`.
-const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11];
+const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12];
 
 /// Latest schema version known to this build.
 pub fn latest_version() -> i64 {
@@ -203,7 +208,8 @@ mod tests {
         drop(conn);
 
         let store = crate::Store::open(&path).unwrap();
-        assert_eq!(store.schema_version().unwrap(), 11);
+        assert_eq!(store.schema_version().unwrap(), super::latest_version());
+        assert!(!store.get_run_prose_result("legacy").unwrap());
         let row = store.get_run("legacy").unwrap().unwrap();
         assert!(row.checkpoints_json.is_none());
         assert!(row.report_json.is_none());

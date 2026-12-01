@@ -543,3 +543,65 @@ async fn live_clairic_contract() {
         res.event_data["ms"]
     );
 }
+
+#[tokio::test]
+async fn prose_result_controls_system_addendum() {
+    let mut env = Env::new();
+    env.config.report.extract = ReportExtract::Off;
+    let reply = script(&[
+        json!({"expect_stdin_contains": common::PROMPT}),
+        json!({"stdout": init_msg()}),
+        json!({"stdout": result_msg(json!({"result": "all good"}))}),
+    ]);
+    env.account("claude-acc1", 2, &reply);
+    let h = env.start().await;
+    let c = env.client(&h).await;
+
+    let default_res = common::spawn(&c, env.spawn_params("claude-acc1")).await;
+    let w1 = common::wait_for(&c, &default_res.run_id).await;
+    assert_eq!(w1.finished, vec![default_res.run_id]);
+
+    let mut prose_params = env.spawn_params("claude-acc1");
+    prose_params.prose_result = true;
+    let prose_res = common::spawn(&c, prose_params).await;
+    let w2 = common::wait_for(&c, &prose_res.run_id).await;
+    assert_eq!(w2.finished, vec![prose_res.run_id]);
+
+    let log_text = std::fs::read_to_string(env.launch_log("claude-acc1")).unwrap();
+    let argvs: Vec<Vec<String>> = log_text
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter_map(|v| serde_json::from_value(v.get("argv")?.clone()).ok())
+        .collect();
+    assert_eq!(argvs.len(), 2, "expected 2 launches, got: {log_text}");
+
+    let addendum = |argv: &[String]| -> String {
+        let idx = argv
+            .iter()
+            .position(|a| a == "--append-system-prompt-file")
+            .expect("--append-system-prompt-file flag");
+        std::fs::read_to_string(&argv[idx + 1]).unwrap()
+    };
+
+    let first = addendum(&argvs[0]);
+    assert!(
+        first.contains("parsed by a program, not read by a person"),
+        "default launch should have terse addendum: {first}"
+    );
+    assert!(
+        !first.contains("Finish with a final result."),
+        "default launch should not have prose line: {first}"
+    );
+
+    let second = addendum(&argvs[1]);
+    assert!(
+        second.contains("- Finish with a final result."),
+        "prose_result=true launch should have prose line: {second}"
+    );
+    assert!(
+        !second.contains("parsed by a program"),
+        "prose_result=true launch should not have terse addendum: {second}"
+    );
+
+    h.shutdown().await;
+}

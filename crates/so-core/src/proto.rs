@@ -372,6 +372,9 @@ pub struct SpawnParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Vec<BTreeMap<String, Value>>>")]
     pub checkpoints: Option<Vec<Checkpoint>>,
+    /// Final message in free prose instead of the RunReport JSON.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub prose_result: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub review: bool,
     /// `"ci"`, `"pr_threads"` or `"cmd:<shell command>"`. Only depth-0 callers may use `cmd:`.

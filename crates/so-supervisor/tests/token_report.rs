@@ -205,9 +205,10 @@ async fn canonical_flow_report() {
     // docs/plans/2026-10-23-token-tuning.md).
     // The optional spawn_agent checkpoints property adds 90 serialized bytes.
     // The optional wait_agent verbose property adds 28 serialized bytes.
+    // The optional spawn_agent prose_result property adds 80 serialized bytes.
     let list = r.rows[0].mcp;
     assert!(
-        list <= 9712 * 60 / 100 + 90 + 28,
+        list <= 9712 * 60 / 100 + 90 + 28 + 80,
         "tools/list is {list} bytes"
     );
     assert!(mcp <= 11997 * 60 / 100, "responses total {mcp} bytes");

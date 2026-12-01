@@ -331,6 +331,7 @@ const BODY: &str = r#"## Controls
 | `spawn_agent` | `agent` selects instructions/defaults; `cwd` selects the checkout. Subagent callers must stay inside their run worktree/cwd. |
 | `review: true`, `checks: ["ci", "pr_threads"]` | Hold at the review gate after checks. `"cmd:<shell>"` checks require depth 0. Commit changes and leave a clean tree for merging. |
 | `output_schema` | JSON Schema for the final result; supply output_schema only when a caller consumes structured fields. |
+| `prose_result: true` | Free-prose final result instead of the default terse RunReport JSON. |
 | `wait: true` | Block until finish or review gate; `false` returns a run id for `wait_agent`. |
 | `wait_agent` | Batch active IDs (`runs: [ids]`), quiet mode `include_progress: false`, 30-min max (`timeout_ms: 1800000`). Returns on finish, question, escalation, review gate; call `get_run` only for missing detail or review. |
 | `send_message(run, text)` | Steer an active run or resume a finished run. `read_messages` reads unread messages. |

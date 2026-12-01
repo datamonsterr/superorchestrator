@@ -476,10 +476,14 @@ impl RunManager {
         let mgr = self.clone();
         let checks = p.checks.clone();
         let check_attempts = p.check_attempts;
+        let prose_result = p.prose_result;
         let route = v.route;
-        tokio::spawn(async move { mgr.enqueue(row, checks, check_attempts, None, route).await })
-            .await
-            .map_err(internal)??;
+        tokio::spawn(async move {
+            mgr.enqueue(row, checks, check_attempts, prose_result, None, route)
+                .await
+        })
+        .await
+        .map_err(internal)??;
         Ok((run_id, warnings))
     }
 
@@ -490,6 +494,7 @@ impl RunManager {
         row: RunRow,
         checks: Vec<String>,
         check_attempts: Option<u32>,
+        prose_result: bool,
         fork_from: Option<String>,
         route: Option<RoutePlan>,
     ) -> R<()> {
@@ -514,6 +519,9 @@ impl RunManager {
                 }
                 if let Some(attempts) = check_attempts {
                     s.set_run_check_attempts(&rid, attempts)?;
+                }
+                if prose_result {
+                    s.set_run_prose_result(&rid, true)?;
                 }
                 if let Some(p) = &pins {
                     s.set_run_route(&rid, p)?;
