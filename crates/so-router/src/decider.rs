@@ -119,6 +119,8 @@ pub struct DeciderDecision {
     pub usage: RouteUsage,
     /// The model that answered: the response's model id, else the requested one.
     pub model: String,
+    /// Why an earlier model in this decider's chain was passed over.
+    pub fallback_reason: Option<String>,
 }
 
 /// Why the decider did not decide. `reason` carries no secrets.
@@ -143,6 +145,12 @@ impl DeciderFailure {
             ..Self::default()
         }
     }
+}
+
+pub(crate) fn add_usage(total: &mut RouteUsage, earlier: &RouteUsage) {
+    total.input_tokens = total.input_tokens.saturating_add(earlier.input_tokens);
+    total.output_tokens = total.output_tokens.saturating_add(earlier.output_tokens);
+    total.cost += earlier.cost;
 }
 
 fn unit(v: &Value) -> Option<f64> {
@@ -314,9 +322,9 @@ pub(crate) enum Attempt {
 /// Why a failure is permanent.
 #[derive(Clone, Copy)]
 pub(crate) enum Perm {
-    /// The model cannot be used (HTTP 400/404 for a missing model, or a request that never
-    /// completed): the fallback model may try.
+    /// The endpoint reported a model error (HTTP 400/404 or a corresponding provider code).
     Model,
+    Transport,
     /// The key was refused (HTTP 401/403): another model would be refused too.
     Auth,
     /// Anything else, such as an unreadable or oversized response.
@@ -376,10 +384,13 @@ pub(crate) fn classify_failure(
 
 /// Why one model gave no usable answer.
 pub(crate) enum Failed {
-    /// The model could not be reached or refused the request: the fallback may try.
+    /// The endpoint reported a model error.
+    Model(DeciderFailure),
+    /// The request failed or the deadline elapsed.
     Unusable(DeciderFailure),
-    /// An answer arrived but validation or the gate rejected it, or the key was refused, or
-    /// the failure is permanent and not about the model: the fallback is not asked.
+    /// A valid answer arrived but the gate rejected it.
+    Gated(DeciderFailure),
+    /// The answer failed validation, the key was refused, or another permanent error occurred.
     Final(DeciderFailure),
 }
 
@@ -444,7 +455,10 @@ impl DeciderClient<'_> {
                         BACKOFF,
                     );
                 }
-                return Attempt::Permanent(format!("{name} request failed ({cause})"), Perm::Model);
+                return Attempt::Permanent(
+                    format!("{name} request failed ({cause})"),
+                    Perm::Transport,
+                );
             }
         };
         let status = resp.status();
@@ -523,8 +537,9 @@ impl DeciderClient<'_> {
                             validated,
                             usage,
                             model: answered,
+                            fallback_reason: None,
                         }),
-                        Err(e) => Err(Failed::Final(DeciderFailure {
+                        Err(e) => Err(Failed::Gated(DeciderFailure {
                             reason: format!("{name} decision rejected: {e}"),
                             confidence: Some(validated.confidence),
                             probabilities: validated.probabilities,
@@ -537,7 +552,8 @@ impl DeciderClient<'_> {
                 Attempt::Permanent(r, why) => {
                     let mut f = DeciderFailure::new(r);
                     return Err(match why {
-                        Perm::Model => Failed::Unusable(f),
+                        Perm::Model => Failed::Model(f),
+                        Perm::Transport => Failed::Unusable(f),
                         Perm::Auth => {
                             f.unreachable = true;
                             Failed::Final(f)

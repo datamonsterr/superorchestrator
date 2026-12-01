@@ -120,6 +120,8 @@ export type Choice = string;
 export interface Clef {
   /** Workers AI URL, with account ID and model placeholders. */
   endpoint?: string;
+  /** Tried after a gate rejection or a model error. `none` or empty disables escalation. */
+  escalate_model?: string | null;
   /** Dotenv file holding the Cloudflare account ID and API token. */
   key_file?: string;
   min_confidence?: number | null;
@@ -356,6 +358,7 @@ export interface Jev {
 
 /** The decider models in effect, with where each came from (env > config > default). */
 export interface JevModels {
+  backend?: Decider;
   /** `None` when there is no fallback. */
   fallback?: string | null;
   fallback_source: ModelSource;

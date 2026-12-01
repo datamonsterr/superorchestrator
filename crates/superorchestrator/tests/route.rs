@@ -326,6 +326,9 @@ async fn route_eval_override_counts_only_clef_scores_as_live() {
         assert_eq!(out.status.success(), live, "{error}");
         let report: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(report["decider"], "clef");
+        assert_eq!(report["decider_models"]["primary"], "clef-flash");
+        assert_eq!(report["decider_models"]["fallback"], "clef");
+        assert_eq!(report["decider_models"]["fallback_source"], "default");
         assert_eq!(report["sources"][source], 1);
         if live {
             assert!(report["total_cost"].as_f64().unwrap() > 0.0);

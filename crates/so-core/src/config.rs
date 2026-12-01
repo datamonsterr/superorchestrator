@@ -124,6 +124,7 @@ pub enum OnUnreachable {
 
 pub const ENV_DECIDER: &str = "SUPERORCHESTRATOR_DECIDER";
 pub const ENV_CLEF_MODEL: &str = "SUPERORCHESTRATOR_CLEF_MODEL";
+pub const ENV_CLEF_ESCALATE_MODEL: &str = "SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -134,6 +135,10 @@ pub enum Decider {
 }
 
 impl Decider {
+    fn is_jev(&self) -> bool {
+        *self == Self::Jev
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Clef => "clef",
@@ -208,6 +213,8 @@ pub struct Clef {
     /// Workers AI URL, with account ID and model placeholders.
     pub endpoint: String,
     pub model: ClefModel,
+    /// Tried after a gate rejection or a model error. `none` or empty disables escalation.
+    pub escalate_model: Option<String>,
     pub timeout: HumanDuration,
     pub on_unreachable: OnUnreachable,
     pub min_confidence: Option<f64>,
@@ -219,14 +226,25 @@ impl Default for Clef {
             key_file: "~/.config/superorchestrator/cloudflare.env".into(),
             endpoint: "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}".into(),
             model: ClefModel::default(),
+            escalate_model: Some(ClefModel::Clef.as_str().into()),
             timeout: HumanDuration::from_secs(10),
             on_unreachable: OnUnreachable::Error,
-            min_confidence: None,
+            min_confidence: Some(0.30),
         }
     }
 }
 
 impl Clef {
+    fn parse_escalate_model(
+        value: Option<&str>,
+    ) -> std::result::Result<Option<ClefModel>, &'static str> {
+        value
+            .map(str::trim)
+            .filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("none"))
+            .map(str::parse)
+            .transpose()
+    }
+
     pub fn resolve_model(
         &self,
         env: impl Fn(&str) -> Option<String>,
@@ -239,6 +257,39 @@ impl Clef {
             None if self.model == ClefModel::default() => Ok((self.model, ModelSource::Default)),
             None => Ok((self.model, ModelSource::Config)),
         }
+    }
+
+    /// An empty environment override counts as unset, as for the Jev fallback model.
+    pub fn resolve_models(
+        &self,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> std::result::Result<JevModels, &'static str> {
+        let (primary, primary_source) = self.resolve_model(&env)?;
+        let override_value = env(ENV_CLEF_ESCALATE_MODEL).filter(|v| !v.trim().is_empty());
+        let (fallback, fallback_source) = if let Some(value) = override_value.as_deref() {
+            let model = Self::parse_escalate_model(Some(value)).map_err(
+                |_| "SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL must be clef, clef-flash or none",
+            )?;
+            (model, ModelSource::Env)
+        } else {
+            let model = Self::parse_escalate_model(self.escalate_model.as_deref())
+                .map_err(|_| "router.clef.escalate_model must be clef, clef-flash or none")?;
+            let source = if model == Some(ClefModel::Clef) {
+                ModelSource::Default
+            } else {
+                ModelSource::Config
+            };
+            (model, source)
+        };
+        Ok(JevModels {
+            backend: Decider::Clef,
+            primary: primary.as_str().into(),
+            primary_source,
+            fallback: fallback
+                .filter(|&model| model != primary)
+                .map(|model| model.as_str().into()),
+            fallback_source,
+        })
     }
 }
 
@@ -269,6 +320,8 @@ impl std::fmt::Display for ModelSource {
 /// The decider models in effect, with where each came from (env > config > default).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct JevModels {
+    #[serde(default, skip_serializing_if = "Decider::is_jev")]
+    pub backend: Decider,
     pub primary: String,
     pub primary_source: ModelSource,
     /// `None` when there is no fallback.
@@ -283,7 +336,11 @@ impl JevModels {
             Some(m) => format!("{m} ({})", self.fallback_source),
             None => format!("none ({})", self.fallback_source),
         };
-        format!("{} ({}); fallback {fb}", self.primary, self.primary_source)
+        let action = match self.backend {
+            Decider::Clef => "escalate",
+            Decider::Jev => "fallback",
+        };
+        format!("{} ({}); {action} {fb}", self.primary, self.primary_source)
     }
 }
 
@@ -315,6 +372,7 @@ impl Jev {
             .map(|m| m.trim().to_string())
             .filter(|m| !m.is_empty() && !m.eq_ignore_ascii_case("none") && *m != primary);
         JevModels {
+            backend: Decider::Jev,
             primary,
             primary_source,
             fallback,
@@ -799,10 +857,9 @@ pub struct Config {
 const OLD_CHOICES_HINT: &str = "list models on each [[router.levels]] entry as harness/model/effort, e.g. models = [\"codex/gpt-6.1-sol/high\"] (docs/guide/routing.md)";
 
 /// Optional keys are absent from the default value tree, so they are listed here.
-const OPTION_KEYS: [&str; 6] = [
+const OPTION_KEYS: [&str; 5] = [
     "ui.token",
     "router.jev.key_file",
-    "router.clef.min_confidence",
     "defaults.harness",
     "defaults.model",
     "defaults.effort",
@@ -854,6 +911,9 @@ impl Config {
         }
         if self.limits.max_children == 0 {
             return Err("limits.max_children must be at least 1".into());
+        }
+        if Clef::parse_escalate_model(self.router.clef.escalate_model.as_deref()).is_err() {
+            return Err("router.clef.escalate_model must be clef, clef-flash or none".into());
         }
         if self
             .router
@@ -1969,6 +2029,7 @@ mod tests {
         for (key, value) in [
             ("router.decider", "jev"),
             ("router.clef.model", "clef-flash"),
+            ("router.clef.escalate_model", "clef"),
             ("router.clef.timeout", "10s"),
             ("router.clef.on_unreachable", "error"),
             (
@@ -1982,7 +2043,7 @@ mod tests {
         ] {
             assert_eq!(cfg.get(key).unwrap().as_deref(), Some(value));
         }
-        assert_eq!(cfg.get("router.clef.min_confidence").unwrap(), None);
+        assert_eq!(cfg.router.clef.min_confidence, Some(0.30));
         cfg.set("router.decider", "clef").unwrap();
         cfg.set("router.clef.min_confidence", "0.35").unwrap();
         assert_eq!(cfg.get("router.decider").unwrap().as_deref(), Some("clef"));
@@ -2002,6 +2063,48 @@ mod tests {
             let text = format!("[router.clef]\n{field}\n");
             assert!(Config::parse(&text, path).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn clef_escalation_model_can_be_set_disabled_and_reset() {
+        let (_d, paths) = tmp();
+        let key = "router.clef.escalate_model";
+        for value in ["clef-flash", " NoNe ", "", "clef"] {
+            let config = Config::set_in_file(&paths, key, value).unwrap();
+            assert_eq!(config.get(key).unwrap().as_deref(), Some(value));
+            assert_eq!(Config::load(&paths).unwrap(), config);
+        }
+        assert!(Config::set_in_file(&paths, key, "clef-ultra").is_err());
+        assert!(Config::parse("[router.clef]\nescalate_model = 1", &paths.config_toml()).is_err());
+        let config = Config::unset_in_file(&paths, key).unwrap();
+        assert_eq!(config.get(key).unwrap().as_deref(), Some("clef"));
+    }
+
+    #[test]
+    fn clef_escalation_environment_uses_jev_precedence() {
+        let mut clef = Clef::default();
+        let defaults = clef.resolve_models(|_| None).unwrap();
+        assert_eq!(
+            defaults.describe(),
+            "clef-flash (default); escalate clef (default)"
+        );
+        let empty_override = clef
+            .resolve_models(|name| (name == ENV_CLEF_ESCALATE_MODEL).then(|| "  ".into()))
+            .unwrap();
+        assert_eq!(empty_override, defaults);
+        clef.escalate_model = Some("none".into());
+        let enabled = clef
+            .resolve_models(|name| (name == ENV_CLEF_ESCALATE_MODEL).then(|| " clef ".into()))
+            .unwrap();
+        assert_eq!(enabled.fallback.as_deref(), Some("clef"));
+        assert_eq!(enabled.fallback_source, ModelSource::Env);
+        let equal_to_primary = clef
+            .resolve_models(|name| match name {
+                ENV_CLEF_MODEL | ENV_CLEF_ESCALATE_MODEL => Some("clef".into()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(equal_to_primary.fallback, None);
     }
 
     #[test]

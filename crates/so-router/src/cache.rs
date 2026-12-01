@@ -135,6 +135,7 @@ mod tests {
             },
             usage: RouteUsage::default(),
             model: "m".into(),
+            fallback_reason: None,
         }
     }
 
@@ -182,6 +183,7 @@ mod tests {
 
     fn models(p: &str, f: Option<&str>) -> JevModels {
         JevModels {
+            backend: Decider::Jev,
             primary: p.into(),
             primary_source: ModelSource::Default,
             fallback: f.map(String::from),

@@ -16,7 +16,9 @@ use so_store::Store;
 use crate::cache::{DecisionCache, decision_key};
 use crate::catalog::Catalog;
 use crate::clef;
-use crate::decider::{DeciderDecision, DeciderFailure, DeciderRequest, EnvFn, process_env};
+use crate::decider::{
+    DeciderDecision, DeciderFailure, DeciderRequest, EnvFn, add_usage, process_env,
+};
 use crate::eligible::{Candidate, Snapshot, apply_claude_rank, candidate, eligible};
 use crate::error::{Result, RouterError};
 use crate::heuristic::{
@@ -411,9 +413,9 @@ pub async fn route_with_decider(
 
     let env = ctx.env;
     let (clef_failure, clef_models) = if backend == Decider::Clef {
-        let (model, source) = router
+        let models = router
             .clef
-            .resolve_model(env)
+            .resolve_models(env)
             .map_err(|e| RouterError::Invalid(e.into()))?;
         // Dotenv files are read on the blocking pool.
         let config = router.clef.clone();
@@ -428,8 +430,7 @@ pub async fn route_with_decider(
             if let Some(confidence) = config.min_confidence {
                 policy.min_confidence = confidence;
             }
-            let endpoint = credentials.endpoint(config, model);
-            let models = clef::model_details(model, source);
+            let endpoint = credentials.endpoint(config, "{model}");
             match rate_decider(
                 ctx.cache,
                 Decider::Clef,
@@ -437,19 +438,14 @@ pub async fn route_with_decider(
                 &models,
                 &policy,
                 &request,
-                clef::decide(
-                    ctx.http,
-                    config,
-                    &endpoint,
-                    model,
-                    &policy,
-                    &credentials,
-                    &request,
-                ),
+                clef::decide(ctx.http, config, &models, &policy, &credentials, &request),
             )
             .await
             {
-                Ok(rated) => return Ok(done(rated, None)),
+                Ok(rated) => {
+                    let reason = rated.note.clone();
+                    return Ok(done(rated, reason));
+                }
                 Err(failure) => (Some(failure), Some(models)),
             }
         } else {
@@ -457,7 +453,7 @@ pub async fn route_with_decider(
                 Some(DeciderFailure::new(
                     "Clef Cloudflare credentials unavailable.",
                 )),
-                None,
+                Some(models),
             )
         }
     } else {
@@ -524,12 +520,6 @@ pub async fn route_with_decider(
     Ok(done(rated, Some(reason)))
 }
 
-fn add_usage(total: &mut RouteUsage, earlier: &RouteUsage) {
-    total.input_tokens = total.input_tokens.saturating_add(earlier.input_tokens);
-    total.output_tokens = total.output_tokens.saturating_add(earlier.output_tokens);
-    total.cost += earlier.cost;
-}
-
 async fn rate_decider(
     cache: Option<&DecisionCache>,
     backend: Decider,
@@ -559,7 +549,7 @@ fn decider_rated(d: DeciderDecision, models: JevModels, backend: Decider, cached
             Decider::Clef => RouteSource::Clef,
             Decider::Jev => RouteSource::Jev,
         },
-        note: None,
+        note: d.fallback_reason,
         confidence: Some(d.validated.confidence),
         probabilities: d.validated.probabilities,
         task_family: d.validated.task_family,
