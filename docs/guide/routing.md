@@ -284,9 +284,9 @@ superorchestrator route eval --require-live --decider jev
 | Jev (typesafe/jev-1.14) | 37/40 | 15/16 | 716 / 756 | 0.027 |
 | Chain D, gate 0.30 | 36/40 | 14/16 | 350 / 1270 | 0.079 |
 | Chain D, gate 0.40 (default) | 38/40 | 15/16 | 531 / 1447 | 0.107 |
-| Chain D 0.40, no Jev key | 33/40 | 13/16 | 426 / 871 | 0.100 |
+| Chain D 0.40, no Jev key (last Clef step final) | 36/40 | 15/16 | 359 / 573 | 0.097 |
 
-Notes: accuracy is the share of cases whose complexity lands in the labelled anchor range (`complexity_accuracy`). The 0.40 gate was chosen on the bundled set and checked on the holdout set. With the gate at 0.40 about 28% of bundled cases go past both Clef models to Jev; without a Jev key those go to the heuristic. Clef confidence is computed from the shape of the probability distribution and runs lower than Jev's, so Clef has its own gate (`router.clef.min_confidence`). Reproduce: `superorchestrator route eval --require-live --decider clef` and `--decider jev`; add `--cases crates/so-router/evals/holdout.jsonl` for the holdout.
+Notes: accuracy is the share of cases whose complexity lands in the labelled anchor range (`complexity_accuracy`). The 0.40 gate was chosen on the bundled set and checked on the holdout set. With the gate at 0.40 about 28% of bundled cases go past both Clef models to Jev; without a Jev key the `clef` answer is accepted instead (the no-Jev-key row was re-run on 2026-12-02 with that rule). Clef confidence is computed from the shape of the probability distribution and runs lower than Jev's, so Clef has its own gate (`router.clef.min_confidence`). Reproduce: `superorchestrator route eval --require-live --decider clef` and `--decider jev`; add `--cases crates/so-router/evals/holdout.jsonl` for the holdout.
 
 ### Create a Workers AI token
 
@@ -338,7 +338,7 @@ Other keys: `router.jev.endpoint` and `router.jev.timeout` (default `20s`, for t
 
 ### The decider model
 
-The default decider is `typesafe/jev-1.14`, a paid OpenRouter Decisions model. The fallback, `router.jev.fallback_model` (default `typesafe/jev-1.13`), is tried automatically when the primary model cannot be reached: a transport error, a timeout, HTTP 429 or 5xx, or HTTP 400/404 for a missing model. A 429, 5xx or refused connection is retried once first; a timeout is not retried, because it uses up the time left for that model. A rejected answer is never sent to the fallback, and neither is a refused key. Other 4xx responses, invalid bodies and a disallowed endpoint go to the heuristic.
+Jev's default model is `typesafe/jev-1.14`, a paid OpenRouter Decisions model. The fallback, `router.jev.fallback_model` (default `typesafe/jev-1.13`), is tried automatically when the primary model cannot be reached: a transport error, a timeout, HTTP 429 or 5xx, or HTTP 400/404 for a missing model. A 429, 5xx or refused connection is retried once first; a timeout is not retried, because it uses up the time left for that model. A rejected answer is never sent to the fallback, and neither is a refused key. Other 4xx responses, invalid bodies and a disallowed endpoint go to the heuristic.
 
 Both settings take any OpenRouter model id. Precedence is environment, then `config.toml`, then the default; an empty value counts as unset.
 
