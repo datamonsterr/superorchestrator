@@ -20,10 +20,10 @@ pub const DEFAULT_BASE_URL: &str = "https://api.cloudflare.com/client/v4";
 /// Maximum response body size accepted from Clairic (1 MiB).
 const MAX_RESPONSE_BYTES: usize = 1_000_000;
 
-/// Maximum characters sent in `state` to stay well within Clairic's 65,536-token window.
-const MAX_STATE_CHARS: usize = 24_000;
-const STATE_HEAD_CHARS: usize = 16_000;
-const STATE_TAIL_CHARS: usize = 8_000;
+/// Maximum characters sent in `state` before capping to head + tail.
+const MAX_STATE_CHARS: usize = 6_000;
+const STATE_HEAD_CHARS: usize = 1_500;
+const STATE_TAIL_CHARS: usize = 4_500;
 
 // Pricing per 1M input tokens (Clairic bills input tokens only; output tokens are not billed).
 // Source: https://developers.cloudflare.com/ai/models/@cf/cloudflare/clairic/
@@ -426,22 +426,22 @@ pub fn build_request_body(text: &str, checkpoints: &[Checkpoint]) -> Value {
 }
 
 fn cap_state(text: &str) -> String {
-    let mut chars = text.char_indices();
-    if chars.nth(MAX_STATE_CHARS).is_none() {
+    let total_chars = text.chars().count();
+    if total_chars <= MAX_STATE_CHARS {
         return text.to_string();
     }
     let head_end = text
         .char_indices()
         .nth(STATE_HEAD_CHARS)
         .map_or(text.len(), |(idx, _)| idx);
-    let total_chars = text.chars().count();
     let tail_start = text
         .char_indices()
         .nth(total_chars.saturating_sub(STATE_TAIL_CHARS))
         .map_or(0, |(idx, _)| idx);
     format!(
-        "{}\n…[truncated]…\n{}",
+        "{}\n[... {} characters omitted ...]\n{}",
         &text[..head_end],
+        total_chars - MAX_STATE_CHARS,
         &text[tail_start..]
     )
 }
@@ -637,4 +637,60 @@ fn truncate(text: &mut String, limit: usize) {
 
 fn elapsed_ms(start: Instant) -> u64 {
     u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cap_state_under_limit_is_unchanged() {
+        let s = "a".repeat(5_999);
+        assert_eq!(cap_state(&s), s);
+        assert_eq!(cap_state(""), "");
+    }
+
+    #[test]
+    fn cap_state_at_limit_is_unchanged() {
+        let s = "ệ".repeat(6_000);
+        assert_eq!(s.chars().count(), 6_000);
+        assert_eq!(cap_state(&s), s);
+    }
+
+    #[test]
+    fn cap_state_just_over_limit_omits_one_char() {
+        let s: String = (0..=6_000)
+            .map(|i| if i % 2 == 0 { 'ạ' } else { 'b' })
+            .collect();
+        assert_eq!(s.chars().count(), 6_001);
+        let out = cap_state(&s);
+        let chars: Vec<char> = s.chars().collect();
+        let head: String = chars[..1_500].iter().collect();
+        let tail: String = chars[6_001 - 4_500..].iter().collect();
+        assert_eq!(
+            out,
+            format!("{head}\n[... 1 characters omitted ...]\n{tail}")
+        );
+    }
+
+    #[test]
+    fn cap_state_over_limit_multibyte_respects_char_boundaries() {
+        let s = format!(
+            "{}{}{}",
+            "Xin chào ".repeat(500), // 4500 chars, multi-byte
+            "ở",
+            "Việt Nam!".repeat(300) // 2700 chars, multi-byte
+        );
+        let total = s.chars().count();
+        assert_eq!(total, 7_201);
+        let out = cap_state(&s);
+        let chars: Vec<char> = s.chars().collect();
+        let head: String = chars[..1_500].iter().collect();
+        let tail: String = chars[total - 4_500..].iter().collect();
+        let omitted = total - 6_000;
+        let expected = format!("{head}\n[... {omitted} characters omitted ...]\n{tail}");
+        assert_eq!(out, expected);
+        // Marker is a single line between head and tail
+        assert_eq!(out.lines().count(), 3);
+    }
 }

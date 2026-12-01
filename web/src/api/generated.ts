@@ -124,6 +124,7 @@ export interface Config {
   limits?: Limits;
   notifications?: Notifications;
   orchestrator?: Orchestrator;
+  report?: Report;
   router?: Router;
   runs?: Runs;
   supervisor?: Supervisor;
@@ -243,7 +244,7 @@ export interface Event {
 }
 
 /** Every event type of SPEC 12. */
-export type EventType = "run_queued" | "run_started" | "state_changed" | "run_finished" | "attempt_started" | "failover" | "route_decision" | "tool_call_started" | "tool_call_finished" | "assistant_message" | "progress" | "message_sent" | "question_asked" | "question_answered" | "usage" | "user_joined" | "user_left" | "join_command_issued" | "stall_detected" | "nudge_sent" | "escalated" | "worktree_created" | "worktree_removed" | "check_result" | "review_accepted" | "review_rejected";
+export type EventType = "run_queued" | "run_started" | "state_changed" | "run_finished" | "attempt_started" | "failover" | "route_decision" | "tool_call_started" | "tool_call_finished" | "assistant_message" | "progress" | "message_sent" | "question_asked" | "question_answered" | "usage" | "user_joined" | "user_left" | "join_command_issued" | "stall_detected" | "nudge_sent" | "escalated" | "worktree_created" | "worktree_removed" | "check_result" | "review_accepted" | "review_rejected" | "report_extracted";
 
 export interface FlagRequest {
   clear?: boolean;
@@ -525,6 +526,18 @@ export interface PruneResult {
 export interface RejectBody {
   feedback: string;
 }
+
+/** `[report]` configuration for run report extraction (SPEC 7.8). */
+export interface Report {
+  extract?: ReportExtract;
+  key_file?: string;
+  min_confidence?: number;
+  model?: string;
+  timeout?: HumanDuration;
+}
+
+/** Extraction mode for structured run reports (SPEC 7.8). */
+export type ReportExtract = "clairic" | "off";
 
 export interface RouteAlternative {
   account?: string | null;

@@ -340,7 +340,9 @@ the report in this order.
 1. `child` uses a valid report from the subagent's structured final result or
    final text. Text JSON accepts the same Markdown code fences as `output_schema`.
 2. `clairic` extracts fields from the final message and checkpoints using
-   Cloudflare Workers AI (`@cf/cloudflare/clairic`).
+   Cloudflare Workers AI (`@cf/cloudflare/clairic`). Input text over 6000
+   characters keeps its first 1500 and last 4500 characters, with an omission
+   marker between.
 3. `none` records `status: unknown` when extraction is disabled or fails open
    because of missing credentials, an error, a timeout or low confidence.
    The raw final result stays in `result_json`.

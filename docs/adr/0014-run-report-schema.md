@@ -37,7 +37,9 @@ entry to `pending_review`, reports use these sources in order.
    final text using the JSON parser for `output_schema`. Subagents can report
    `done`, `blocked`, `partial` or `failed`.
 2. `clairic` extracts the report from the final message and checkpoints using
-   `@cf/cloudflare/clairic` on Cloudflare Workers AI.
+   `@cf/cloudflare/clairic` on Cloudflare Workers AI. Input text over 6000
+   characters keeps its first 1500 and last 4500 characters, with an omission
+   marker between.
 3. `none` pairs with `status: unknown` when extraction is off, credentials are
    missing, or extraction returns an error, times out or falls below the
    confidence threshold. The supervisor keeps the raw result in `result_json`.
@@ -73,17 +75,19 @@ Measured on 2026-12-01 against the 10 most recent runs in `~/.config/superorches
 - Command: `https_proxy="" HTTPS_PROXY="" http_proxy="" HTTP_PROXY="" cargo run -p so-supervisor --example report_tokens` (proxy env cleared because `reqwest` is built without the `socks` feature)
 - Tokenizer: `chars/4` (`tiktoken` unavailable locally)
 
+- Before the input cap (24,000-character limit): Total `get_run` 11242 → 3510 (68.8% saved), `wait_agent` 9009 → 1276 (85.8% saved), `clairic_in` 282935, `cost_usd` $0.067904.
+
 | run | status | source | get_run before | get_run after | wait_agent before | wait_agent after | clairic_in | cost_usd |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 01a23261 | done | clairic | 603 | 391 | 416 | 204 | 14974 | $0.003594 |
+| 01a23260 | done | clairic | 917 | 387 | 686 | 156 | 30526 | $0.007326 |
+| 01a23251 | done | clairic | 738 | 391 | 437 | 90 | 14608 | $0.003506 |
 | 01a23251 | done | clairic | 1154 | 312 | 949 | 107 | 30598 | $0.007344 |
 | 01a23250 | done | clairic | 1638 | 320 | 1428 | 110 | 45166 | $0.010840 |
-| 01a23242 | done | clairic | 2053 | 391 | 1827 | 164 | 56972 | $0.013673 |
-| 01a23242 | done | clairic | 1976 | 331 | 1744 | 99 | 53468 | $0.012832 |
+| 01a23242 | done | clairic | 2053 | 339 | 1827 | 113 | 47843 | $0.011482 |
+| 01a23242 | done | clairic | 1976 | 320 | 1744 | 88 | 48044 | $0.011531 |
 | 01a23242 | done | clairic | 317 | 236 | 199 | 118 | 7966 | $0.001912 |
 | 01a23230 | done | clairic | 1176 | 335 | 961 | 120 | 29029 | $0.006967 |
 | 01a23230 | done | clairic | 960 | 308 | 758 | 106 | 22198 | $0.005328 |
-| 01a2322f | done | clairic | 881 | 500 | 520 | 139 | 15321 | $0.003677 |
-| 01a2322f | done | clairic | 484 | 386 | 207 | 109 | 7243 | $0.001738 |
-| **Total** | | | **11242** | **3510 (68.8% saved)** | **9009** | **1276 (85.8% saved)** | **282935** | **$0.067904** |
-| **Median** | | | **1057** | **333** | **854** | **114** | **25614** | **$0.006147** |
+| **Total** | | | **11532** | **3339 (71.0% saved)** | **9405** | **1212 (87.1% saved)** | **290952** | **$0.069828** |
+| **Median** | | | **1057** | **328** | **854** | **112** | **29778** | **$0.007147** |
