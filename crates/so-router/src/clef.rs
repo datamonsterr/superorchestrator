@@ -98,16 +98,16 @@ pub(crate) async fn decide(
     }
 }
 
-/// Workers AI's REST response wraps the decision payload. Use only numeric error codes
-/// in diagnostics because provider messages can contain user or request data.
+/// Workers AI wraps the decision payload. Compatible endpoints may return it directly.
+/// Use only numeric error codes in diagnostics because provider messages can contain request data.
 pub(crate) fn unwrap_response(mut data: Value, wait: Duration) -> Attempt {
-    match data.get("success").and_then(Value::as_bool) {
-        Some(true) => {
+    match data.get("success") {
+        Some(Value::Bool(true)) => {
             if let Some(result) = data.get_mut("result").filter(|value| value.is_object()) {
                 return Attempt::Done(result.take());
             }
         }
-        Some(false) => {
+        Some(Value::Bool(false)) => {
             let code = data
                 .get("errors")
                 .and_then(Value::as_array)
@@ -129,7 +129,12 @@ pub(crate) fn unwrap_response(mut data: Value, wait: Duration) -> Attempt {
                 ),
             };
         }
-        None => {}
+        None if data.get("result").is_none()
+            && data.get("answers").is_some_and(Value::is_object) =>
+        {
+            return Attempt::Done(data);
+        }
+        _ => {}
     }
     Attempt::Permanent("Clef returned an invalid response".into(), Perm::Other)
 }
@@ -218,5 +223,18 @@ mod tests {
                 Attempt::Permanent(_, Perm::Other)
             ));
         }
+    }
+
+    #[test]
+    fn compatible_clef_endpoints_can_return_an_unwrapped_decision() {
+        let body = json!({
+            "model": "clef-flash",
+            "answers": {"complexity": {"type": "score", "score": 1.0}},
+            "usage": {"input_tokens": 189, "output_tokens": 0}
+        });
+        assert!(matches!(
+            unwrap_response(body.clone(), Duration::ZERO),
+            Attempt::Done(value) if value == body
+        ));
     }
 }
