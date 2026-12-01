@@ -43,6 +43,14 @@ pub enum AccountsError {
     UnsafePurge { path: PathBuf, reason: String },
     #[error("invalid JSON in {path}: {reason}")]
     InvalidJson { path: PathBuf, reason: String },
+    #[error("command `{program}` failed: {reason}")]
+    CommandFailed { program: String, reason: String },
+    #[error("context tool `{tool}` failed for account `{account}`: {reason}")]
+    ContextTool {
+        account: String,
+        tool: String,
+        reason: String,
+    },
 }
 
 impl AccountsError {
