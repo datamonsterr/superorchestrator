@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
-import { applyToCache, hasGap, invalidationsFor, useEventStream } from './stream'
+import { applyToCache, hasGap, invalidationsFor, throttleMsFor, useEventStream } from './stream'
 import type { Event, EventType, Page, RunViewPublic, SseMessage } from './types'
 
 const ev = (type: EventType, run_id: string | null = 'r1', id = 'e1'): Event => ({
@@ -17,20 +17,21 @@ const msg = (type: EventType, run_id: string | null = 'r1'): SseMessage => ({ ev
 
 describe('invalidationsFor', () => {
   it.each([
-    ['state_changed', [['run', 'r1', 'view'], ['sessions'], ['status']]],
-    ['run_started', [['run', 'r1', 'view'], ['sessions'], ['status']]],
-    ['run_finished', [['run', 'r1', 'view'], ['sessions'], ['status']]],
-    ['run_queued', [['run', 'r1', 'view'], ['sessions'], ['status']]],
-    ['usage', [['run', 'r1', 'view'], ['usage', 'daily']]],
+    ['state_changed', [['run', 'r1', 'view'], ['sessions'], ['status'], ['runs', 'tree']]],
+    ['run_started', [['run', 'r1', 'view'], ['sessions'], ['status'], ['runs', 'tree']]],
+    ['run_finished', [['run', 'r1', 'view'], ['sessions'], ['status'], ['runs', 'tree']]],
+    ['run_queued', [['run', 'r1', 'view'], ['sessions'], ['status'], ['runs', 'tree']]],
+    ['usage', [['run', 'r1', 'view'], ['usage', 'daily'], ['runs', 'tree']]],
     ['route_decision', [['run', 'r1', 'route'], ['routing', 'records']]],
-    ['message_sent', [['run', 'r1', 'messages']]],
-    ['question_asked', [['run', 'r1', 'messages']]],
-    ['question_answered', [['run', 'r1', 'messages']]],
+    ['message_sent', [['run', 'r1', 'messages'], ['runs', 'tree']]],
+    ['question_asked', [['run', 'r1', 'messages'], ['runs', 'tree']]],
+    ['question_answered', [['run', 'r1', 'messages'], ['runs', 'tree']]],
     ['worktree_created', [['run', 'r1', 'view']]],
     ['worktree_removed', [['run', 'r1', 'view']]],
     ['assistant_message', [['run', 'r1', 'transcript']]],
     ['tool_call_finished', [['run', 'r1', 'transcript']]],
-    ['progress', [['run', 'r1', 'transcript']]],
+    ['progress', [['run', 'r1', 'transcript'], ['runs', 'tree']]],
+    ['check_result', [['runs', 'tree']]],
     ['escalated', []],
     ['stall_detected', []],
     ['tool_call_started', []],
@@ -39,7 +40,7 @@ describe('invalidationsFor', () => {
   })
 
   it('skips run-scoped keys when the event has no run', () => {
-    expect(invalidationsFor(msg('state_changed', null))).toEqual([['dashboard'], ['sessions'], ['status']])
+    expect(invalidationsFor(msg('state_changed', null))).toEqual([['dashboard'], ['sessions'], ['status'], ['runs', 'tree']])
   })
 
   it('maps headroom, account, session, workflow, run, resync, hello', () => {
@@ -73,6 +74,21 @@ describe('applyToCache', () => {
     expect(qc.getQueryData<Page<Event>>(['session', 's1', 'events', null])?.items).toHaveLength(2)
     applyToCache(qc, { event: 'run', data: { run_id: 'r1', state: 'running' } as never })
     expect(qc.getQueryData<RunViewPublic>(['run', 'r1', 'view'])).toMatchObject({ state: 'running', recent_events: [] })
+  })
+
+  it('patches runs tree cache on run event and throttles runs tree invalidation', () => {
+    const qc = new QueryClient()
+    qc.setQueryData(['runs', 'tree', 200], {
+      items: [{ run_id: 'r1', state: 'queued', recent_events: [], level: 'simple' }],
+      next_cursor: null,
+    })
+    applyToCache(qc, { event: 'run', data: { run_id: 'r1', state: 'running' } as never })
+    expect(qc.getQueryData<Page<RunViewPublic>>(['runs', 'tree', 200])?.items[0]).toMatchObject({
+      run_id: 'r1',
+      state: 'running',
+      recent_events: [],
+    })
+    expect(throttleMsFor(['runs', 'tree'])).toBe(2000)
   })
 })
 

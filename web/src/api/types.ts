@@ -39,6 +39,8 @@ type Always<T, K extends keyof T> = Omit<T, K> & Required<Pick<T, K>>
 export type AccountView = Always<GenAccountView, 'headroom'>
 export type UsageTotals = Required<GenUsage>
 export type RunViewPublic = Omit<Always<GenRun, 'recent_events' | 'depth'>, 'usage'> & { usage: UsageTotals }
+/** `RunViewPublic` extended with optional `level` from `GET /api/v1/runs` before `generated.ts` is regenerated. */
+export type TreeRun = RunViewPublic & { level?: string | null }
 export type SessionDetail = Omit<GenSessionDetail, 'runs'> & { runs: RunViewPublic[] }
 /** A Level with `models` always present: refs (`harness/model[/effort]`) in preference order. */
 export type Level = Omit<GenLevel, 'models'> & { models: string[] }

@@ -17,6 +17,7 @@ describe('base handlers cover every endpoint in design 2.1', () => {
     ['listSessions', () => endpoints.listSessions()],
     ['getSession', () => endpoints.getSession('sess-1')],
     ['listSessionEvents', () => endpoints.listSessionEvents('sess-1')],
+    ['listRuns', () => endpoints.listRuns()],
     ['getRun', () => endpoints.getRun('run-1')],
     ['listRunEvents', () => endpoints.listRunEvents('run-1')],
     ['getTranscript', () => endpoints.getTranscript('run-1')],

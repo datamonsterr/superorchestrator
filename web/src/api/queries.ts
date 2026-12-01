@@ -76,6 +76,14 @@ export function useSessionEvents(id: string, after?: string | null) {
     enabled: !!id,
   })
 }
+export function useRunsTree(limit = 200) {
+  const refetchInterval = usePollingInterval()
+  return useQuery({
+    queryKey: qk.runsTree(limit),
+    queryFn: ({ signal }) => endpoints.listRuns(limit, { signal }),
+    refetchInterval,
+  })
+}
 export function useRun(id: string) {
   const refetchInterval = usePollingInterval()
   return useQuery({ queryKey: qk.run(id), queryFn: ({ signal }) => endpoints.getRun(id, { signal }), enabled: !!id, refetchInterval })
