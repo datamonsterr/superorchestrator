@@ -12,15 +12,29 @@ use so_accounts::HostEnv;
 use so_core::{AccountFile, Config, Harness, Platform};
 use so_supervisor::{Supervisor, SupervisorOptions, default_handlers};
 
-fn setup() -> Env {
-    let e = Env::new();
-    std::fs::set_permissions(e.tmp.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-    e.init();
-    // A key variable that is never set, so nothing reaches the network.
+fn disable_decider_network(e: &Env) {
+    // A key variable and missing key file that are never set, so nothing reaches the network.
+    let no_clef_key = e.tmp.path().join("no-cloudflare.env");
     e.cmd()
         .args(["config", "set", "router.jev.key_env", "SO_CLI_TEST_NO_KEY"])
         .assert()
         .success();
+    e.cmd()
+        .args([
+            "config",
+            "set",
+            "router.clef.key_file",
+            no_clef_key.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+}
+
+fn setup() -> Env {
+    let e = Env::new();
+    std::fs::set_permissions(e.tmp.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    e.init();
+    disable_decider_network(&e);
     for (name, h, bin) in [
         ("agy-a", Harness::Agy, "agy"),
         ("oc-a", Harness::Opencode, "opencode"),
@@ -252,6 +266,111 @@ fn route_eval_require_live_fails_without_a_key() {
 }
 
 #[test]
+fn route_eval_override_requires_credentials_for_clef() {
+    let e = setup();
+    let mut config = Config::load(&e.paths()).unwrap();
+    config.router.jev.endpoint = "http://127.0.0.1:1/decisions".into();
+    config.router.clef.endpoint = config.router.jev.endpoint.clone();
+    config.save(&e.paths()).unwrap();
+    let out = e
+        .cmd()
+        .env("SO_CLI_TEST_NO_KEY", "sk-local-test")
+        .env_remove("CLOUDFLARE_ACCOUNT_ID")
+        .env_remove("CLOUDFLARE_API_TOKEN")
+        .args(["route", "eval", "--decider", "clef", "--require-live"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        error.contains("--require-live") && error.contains("Cloudflare"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn route_eval_override_counts_only_clef_scores_as_live() {
+    let e = setup();
+    let cases = e.tmp.path().join("clef.jsonl");
+    std::fs::write(
+        &cases,
+        r#"{"id":"one","task":"fix a typo","expected_choices":["agy/gemini-3.8-flash-low/low"]}"#,
+    )
+    .unwrap();
+    let answer = serde_json::json!({
+        "answers": {"complexity": {"type": "score", "score": 1, "confidence": 0.9,
+            "probabilities": {"0": 0, "1": 1, "2": 0, "3": 0, "4": 0}}},
+        "usage": {"input_tokens": 100, "output_tokens": 0}
+    });
+    let mut config = Config::load(&e.paths()).unwrap();
+    config.router.jev.endpoint = eval_decider_server(answer.clone()).await;
+    for (cloudflare, source, live) in [
+        (
+            serde_json::json!({"success": true, "result": answer}),
+            "clef",
+            true,
+        ),
+        (
+            serde_json::json!({"success": false, "errors": [{"code": 401}]}),
+            "jev",
+            false,
+        ),
+    ] {
+        config.router.clef.endpoint = eval_decider_server(cloudflare).await;
+        config.save(&e.paths()).unwrap();
+        let mut cmd = e.cmd();
+        cmd.env("SUPERORCHESTRATOR_DECIDER", "jev")
+            .env("CLOUDFLARE_ACCOUNT_ID", "test-account")
+            .env("CLOUDFLARE_API_TOKEN", "test-token")
+            .env("SO_CLI_TEST_NO_KEY", "jev-token")
+            .args([
+                "route",
+                "eval",
+                "--decider",
+                "clef",
+                "--require-live",
+                "--json",
+                "--cases",
+            ])
+            .arg(&cases);
+        let out = tokio::task::spawn_blocking(move || cmd.output().unwrap())
+            .await
+            .unwrap();
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), live, "{error}");
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["decider"], "clef");
+        assert_eq!(report["decider_models"]["primary"], "clef-flash");
+        assert_eq!(report["decider_models"]["fallback"], "clef");
+        assert_eq!(report["decider_models"]["fallback_source"], "default");
+        assert_eq!(report["sources"][source], 1);
+        if live {
+            assert!(report["total_cost"].as_f64().unwrap() > 0.0);
+        } else {
+            assert!(error.contains("without a live Clef score"), "{error}");
+        }
+    }
+}
+
+async fn eval_decider_server(body: Value) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut request = [0; 8192];
+        let _ = stream.read(&mut request).await.unwrap();
+        let body = body.to_string();
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(response.as_bytes()).await.unwrap();
+    });
+    format!("http://{addr}/decisions")
+}
+
+#[test]
 fn route_eval_require_live_fails_when_only_one_model_skips_the_decider() {
     let e = setup();
     let cases = e.tmp.path().join("single.jsonl");
@@ -263,7 +382,15 @@ fn route_eval_require_live_fails_when_only_one_model_skips_the_decider() {
     let out = e
         .cmd()
         .env("SO_CLI_TEST_NO_KEY", "sk-test-secret")
-        .args(["route", "eval", "--require-live", "--json", "--cases"])
+        .args([
+            "route",
+            "eval",
+            "--decider",
+            "jev",
+            "--require-live",
+            "--json",
+            "--cases",
+        ])
         .arg(&cases)
         .output()
         .unwrap();
@@ -285,7 +412,7 @@ fn route_eval_bundled_cases_report() {
         .unwrap();
     // Conductor cases may be unroutable here; the report is still produced.
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(v["case_count"], 15);
+    assert_eq!(v["case_count"], 40);
 }
 
 #[test]
@@ -315,10 +442,7 @@ async fn route_after_adding_codex(drop_codex_refs: bool, args: &[&str]) -> std::
     let e = Env::new();
     std::fs::set_permissions(e.tmp.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     e.init();
-    e.cmd()
-        .args(["config", "set", "router.jev.key_env", "SO_CLI_TEST_NO_KEY"])
-        .assert()
-        .success();
+    disable_decider_network(&e);
     if drop_codex_refs {
         let path = e.cfg.join("config.toml");
         let text = std::fs::read_to_string(&path).unwrap();

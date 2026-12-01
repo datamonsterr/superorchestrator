@@ -158,7 +158,7 @@ The web Routing page shows the same report in its Insights panel, and the TUI Le
 ## How the router decides
 
 1. **Eligible models.** A listed model is eligible when its harness has an enabled account that is signed in, not flagged, not in cooldown, has headroom for the model's pool and is below its cap. There is no role filter. A call can exclude models with `exclude` (a list of refs), and accounts with `exclude_accounts`. Claude ranks last (see below).
-2. **Complexity and family.** If a Jev key is set (below) and more than one model is eligible, the decider rates the task against five fixed anchors, from trivial to highly complex, and classifies its primary task family. The router maps the score to a complexity of 0 to 100. Without a key, or when the complexity answer is rejected, the router estimates the complexity from the task's keywords and length. The estimate is 20, 55 or 85.
+2. **Complexity and family.** If a decider key is set (Clef or Jev, see below) and more than one model is eligible, the decider rates the task against five fixed anchors, from trivial to highly complex, and classifies its primary task family. The router maps the score to a complexity of 0 to 100. Without a key, or when the complexity answer is rejected, the router estimates the complexity from the task's keywords and length. The estimate is 20, 55 or 85.
 3. **Level.** The router finds the level that contains that number (see [Level ranges](#level-ranges)). Outside every level, it takes the nearest one.
 4. **Candidates.** The candidates of a level are its eligible listed models, in list order. With an empty `models` list, they are the eligible models of the level's `tier`, in config order. If the level has no candidate, the other levels are tried, nearest first.
 5. **Pick.** Within the level, the first eligible model in the [task family's list](#task-family-preferences) wins when one is available. Otherwise the first eligible model in the level's usual order wins. The rationale explains the selection.
@@ -232,6 +232,90 @@ superorchestrator route "Port the parser to the new API" --agent worker --model 
 
 The MCP tool `route` takes the same values as `prompt`, `agent`, `exclude`, `exclude_accounts`, `harness`, `account`, `model` and `effort`.
 
+## Clef decider (Workers AI)
+
+Routing can use Cloudflare's [Clef decision models](https://developers.cloudflare.com/workers-ai/concepts/decision-models/) on Workers AI as the decider to score task complexity ([ADR-0006](../adr/0006-decider-scores-complexity.md)). `router.decider` defaults to `clef` (chain D: `clef-flash` → `clef` → Jev → heuristic), which matches or beats Jev accuracy at lower median latency (see [eval results](#eval-results-2026-12-01)).
+
+Clef has two models on Workers AI: `clef-flash` ($0.038 per million input tokens) and `clef` ($0.24 per million input tokens), with no output-token charge.
+
+```toml
+[router]
+decider = "clef"            # or "jev"; env SUPERORCHESTRATOR_DECIDER
+
+[router.clef]
+key_file = "~/.config/superorchestrator/cloudflare.env"   # default; dotenv with CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN
+model = "clef-flash"        # default; or "clef"; env SUPERORCHESTRATOR_CLEF_MODEL
+escalate_model = "clef"     # set to "none" to disable; env SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL
+endpoint = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}"
+timeout = "10s"
+on_unreachable = "error"    # or "heuristic"; applies when Clef is unreachable and no Jev key exists
+min_confidence = 0.40       # applies to both Clef models
+```
+
+`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` set in the environment beat `key_file`. `SUPERORCHESTRATOR_DECIDER` overrides `router.decider`, and `SUPERORCHESTRATOR_CLEF_MODEL` overrides `router.clef.model`.
+
+The default chain is `clef-flash` → `clef` → Jev → heuristic. A gate rejection or model error triggers the second Clef call using the same endpoint and credentials. Authentication errors (401/403) skip the second Clef model. The route includes usage from both Clef calls.
+
+Jev runs when an OpenRouter key resolves. When no OpenRouter key resolves, the last Clef step (`clef`, or the primary model if escalation is disabled) is final and accepted even below `min_confidence`; the heuristic is used only if Clef is unreachable or returns an invalid answer. When Clef is unreachable and no Jev key resolves, `router.clef.on_unreachable` controls whether `route` returns an error (`"error"`) or uses the heuristic (`"heuristic"`).
+
+`route --explain` shows `source: clef` when Clef answers:
+
+```text
+route: agy/gemini-3.8-flash-low/low on agy-acc1
+source: clef
+complexity: 8.0 (clef)
+level: trivial
+decider:    clef-flash (default); escalate clef (default)
+```
+
+Compare Clef and Jev on the bundled eval set:
+
+```sh
+superorchestrator route eval --require-live --decider clef
+superorchestrator route eval --require-live --decider jev
+```
+
+### Eval results (2026-12-01)
+
+| Decider | Bundled (40) | Holdout (16) | p50 / p95 ms (bundled) | $ per 1k routes (bundled) |
+|---|---|---|---|---|
+| clef-flash alone | 32/40 | – | 171 / 371 | 0.018 |
+| clef (27B) alone | 35/40 | – | 264 / 512 | 0.116 |
+| Jev (typesafe/jev-1.14) | 37/40 | 15/16 | 716 / 756 | 0.027 |
+| Chain D, gate 0.30 | 36/40 | 14/16 | 350 / 1270 | 0.079 |
+| Chain D, gate 0.40 (default) | 38/40 | 15/16 | 531 / 1447 | 0.107 |
+| Chain D 0.40, no Jev key (last Clef step final) | 36/40 | 15/16 | 359 / 573 | 0.097 |
+
+Notes: accuracy is the share of cases whose complexity lands in the labelled anchor range (`complexity_accuracy`). The 0.40 gate was chosen on the bundled set and checked on the holdout set. With the gate at 0.40 about 28% of bundled cases go past both Clef models to Jev; without a Jev key the `clef` answer is accepted instead (the no-Jev-key row was re-run on 2026-12-02 with that rule). Clef confidence is computed from the shape of the probability distribution and runs lower than Jev's, so Clef has its own gate (`router.clef.min_confidence`). Reproduce: `superorchestrator route eval --require-live --decider clef` and `--decider jev`; add `--cases crates/so-router/evals/holdout.jsonl` for the holdout.
+
+### Create a Workers AI token
+
+1. Log in to the Cloudflare dashboard and go to **Workers AI** (or open your account home / **Workers & Pages** overview to find your **Account ID**).
+2. Select **Use REST API**, then **Create a Workers AI API Token**. Review the prefilled details, select **Create API Token**, and copy the token. Copy your **Account ID** from **Get Account ID** in the same modal.
+   If you create a custom token instead under **My Profile** → **API Tokens** → **Create Token**, grant **Account** › **Workers AI** › **Read** and **Edit** permissions.
+3. Write `~/.config/superorchestrator/cloudflare.env` with both keys (never commit or share real tokens):
+   ```sh
+   CLOUDFLARE_ACCOUNT_ID=your_account_id
+   CLOUDFLARE_API_TOKEN=your_api_token
+   ```
+4. Restrict the file permissions:
+   ```sh
+   chmod 600 ~/.config/superorchestrator/cloudflare.env
+   ```
+5. Verify the setup:
+   ```sh
+   superorchestrator doctor
+   superorchestrator route --explain fix a typo
+   ```
+
+### Find a System One model
+
+- [Clef](https://developers.cloudflare.com/workers-ai/models/clef/) and [Clef-flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/) on Cloudflare Workers AI, and on Hugging Face ([`Cloudflare/clef`](https://huggingface.co/Cloudflare/clef), [`Cloudflare/clef-flash`](https://huggingface.co/Cloudflare/clef-flash)).
+- [Jev](https://openrouter.ai/typesafe/jev-1.14) on OpenRouter.
+- [Workers AI Decision Models](https://developers.cloudflare.com/workers-ai/concepts/decision-models/) concept page.
+- [awesome-system-one](https://github.com/andyrewlee/awesome-system-one) — curated list of System One (decision) models, runtimes and tools.
+- Self-hosting open weights with Ollama, llama.cpp or vLLM: set `router.clef.endpoint` to your local server URL; the server must speak the same request/response shape.
+
 ## Jev key setup
 
 Jev is a routing model on OpenRouter. It is optional. Without a key the heuristic routes.
@@ -254,7 +338,7 @@ Other keys: `router.jev.endpoint` and `router.jev.timeout` (default `20s`, for t
 
 ### The decider model
 
-The default decider is `typesafe/jev-1.14`, a paid OpenRouter Decisions model. The fallback, `router.jev.fallback_model` (default `typesafe/jev-1.13`), is tried automatically when the primary model cannot be reached: a transport error, a timeout, HTTP 429 or 5xx, or HTTP 400/404 for a missing model. A 429, 5xx or refused connection is retried once first; a timeout is not retried, because it uses up the time left for that model. A rejected answer is never sent to the fallback, and neither is a refused key. Other 4xx responses, invalid bodies and a disallowed endpoint go to the heuristic.
+Jev's default model is `typesafe/jev-1.14`, a paid OpenRouter Decisions model. The fallback, `router.jev.fallback_model` (default `typesafe/jev-1.13`), is tried automatically when the primary model cannot be reached: a transport error, a timeout, HTTP 429 or 5xx, or HTTP 400/404 for a missing model. A 429, 5xx or refused connection is retried once first; a timeout is not retried, because it uses up the time left for that model. A rejected answer is never sent to the fallback, and neither is a refused key. Other 4xx responses, invalid bodies and a disallowed endpoint go to the heuristic.
 
 Both settings take any OpenRouter model id. Precedence is environment, then `config.toml`, then the default; an empty value counts as unset.
 

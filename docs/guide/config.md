@@ -62,10 +62,25 @@ superorchestrator config edit
 
 | Key | Default | Meaning |
 |---|---|---|
+| `decider` | `"clef"` | Which decider scores task complexity (`"clef"` or `"jev"`). Defaults to `"clef"` (chain D: `clef-flash` → `clef` → Jev → heuristic) because it matches or beats Jev accuracy at lower median latency (see [eval results](routing.md#eval-results-2026-12-01)). Env `SUPERORCHESTRATOR_DECIDER` overrides it |
 | `priority` | `["agy", "opencode", "codex", "claude"]` | Harness order for ties |
 | `weights` | `{ headroom = 1.0, load = 0.5, cost = 0.3 }` | Heuristic weights (`router.weights.headroom`, `.load`, `.cost`) |
 | `instruction` | A complexity-rating instruction | Instruction sent to the decider with its complexity question. The default asks only for a rating and treats `task_content` as data. `doctor` warns when a custom instruction still looks written for the old choice question. |
 | `levels` | `low` 0-37, `mid` 38-62, `high` 63-100 | Complexity levels, set with `[[router.levels]]` below |
+
+### `[router.clef]`
+
+Cloudflare Workers AI decider settings; see [Clef decider](routing.md#clef-decider-workers-ai).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `key_file` | `"~/.config/superorchestrator/cloudflare.env"` | Dotenv file with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Environment variables beat this file |
+| `model` | `"clef-flash"` | Clef model (`"clef-flash"` or `"clef"`). Env `SUPERORCHESTRATOR_CLEF_MODEL` overrides it |
+| `escalate_model` | `"clef"` | Second Clef model after a gate rejection or model error. `"none"` (any case), an empty config value, or the primary model disables it. A nonempty `SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL` overrides it |
+| `endpoint` | `"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}"` | Workers AI endpoint (or self-hosted compatible server URL) |
+| `timeout` | `"10s"` | Clef request timeout |
+| `on_unreachable` | `"error"` | When Clef is unreachable and no Jev key exists, `"error"` fails the call and `"heuristic"` uses the heuristic |
+| `min_confidence` | `0.40` | Minimum confidence for both Clef models |
 
 ### `[router.jev]`
 
@@ -240,6 +255,10 @@ The old top-level choices table, and a `choices = [...]` list on a level, are no
 | `SUPERORCHESTRATOR_LOG` | Log filter, for example `debug` |
 | `SUPERORCHESTRATOR_SKIP_SKILL_REFRESH` | Any non-empty value turns off skill regeneration. Use it with a throwaway config dir against a real `HOME`. |
 | `SUPERORCHESTRATOR_DOCTOR_TIMEOUT_MS` | `doctor` timeout for each `--version` call (default 5000) |
+| `SUPERORCHESTRATOR_DECIDER` | Overrides `router.decider` (`clef` or `jev`) |
+| `SUPERORCHESTRATOR_CLEF_MODEL` | Overrides `router.clef.model` (`clef-flash` or `clef`) |
+| `SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL` | Overrides `router.clef.escalate_model` (`clef-flash`, `clef`, or `none`). An empty override counts as unset |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Cloudflare credentials for the Clef decider; beat `router.clef.key_file` |
 | `SUPERORCHESTRATOR_ROUTER_MODEL` | Overrides `router.jev.model` (empty is unset) |
 | `SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL` | Overrides `router.jev.fallback_model` (`none` disables it) |
 | `OPENROUTER_API_KEY` | The Jev key (name set by `router.jev.key_env`) |

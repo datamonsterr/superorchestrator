@@ -21,6 +21,9 @@ pub fn scrub(c: &mut Command) {
         "SUPERORCHESTRATOR_RUN_ID",
         "SUPERORCHESTRATOR_RUN_TOKEN",
         "SUPERORCHESTRATOR_MODELS_DEV_URL",
+        "SUPERORCHESTRATOR_DECIDER",
+        "CLOUDFLARE_ACCOUNT_ID",
+        "CLOUDFLARE_API_TOKEN",
     ] {
         c.env_remove(k);
     }

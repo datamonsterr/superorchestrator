@@ -33,6 +33,11 @@ async fn route_previews_and_records_a_route_decision_event() {
         level("low", 0, 37, &["agy/gemini-3.8-flash-low"]),
         level("high", 38, 100, &["codex/gpt-6.1-sol"]),
     ];
+    config.router.clef.key_file = dir
+        .path()
+        .join("no-cloudflare.env")
+        .to_string_lossy()
+        .into_owned();
     config.router.jev.key_env = "SO_ROUTE_TEST_NO_SUCH_KEY".into();
     let opts = SupervisorOptions::new(paths.clone(), config, dir.path().join("run/s.sock"))
         .with_idle_exit(Duration::from_secs(600))

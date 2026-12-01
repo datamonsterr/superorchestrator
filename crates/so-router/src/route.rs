@@ -1,4 +1,4 @@
-//! `route` (SPEC 8.3): eligible choices, complexity (Jev decider or heuristic), level, choice,
+//! `route` (SPEC 8.3): eligible choices, complexity, level, choice,
 //! account selection.
 //! It previews only: nothing is reserved and nothing is started.
 
@@ -8,21 +8,24 @@ use std::str::FromStr;
 use chrono::{DateTime, Utc};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use so_core::config::{JevModels, OnUnreachable, TaskFamily};
+use so_core::config::{Decider, JevModels, OnUnreachable, Policy, TaskFamily};
 use so_core::proto::{RouteAlternative, RouteParams, RouteResult, RouteSource, RouteUsage};
 use so_core::{AccountFile, Choice, Config, Harness};
 use so_store::Store;
 
 use crate::cache::{DecisionCache, decision_key};
 use crate::catalog::Catalog;
+use crate::clef;
+use crate::decider::{
+    DeciderDecision, DeciderFailure, DeciderRequest, EnvFn, add_usage, process_env,
+};
 use crate::eligible::{Candidate, Snapshot, apply_claude_rank, candidate, eligible};
 use crate::error::{Result, RouterError};
 use crate::heuristic::{
     Complexity, ScoreInputs, effort_gap, estimate_complexity_score, harness_priority, score,
 };
-use crate::jev::{EnvFn, JevDecision, JevFailure, JevRequest, decide, process_env, resolve_key};
-use crate::levels;
 use crate::select::{headroom_of, rank_accounts, select_account, winner_with_reason};
+use crate::{jev, levels};
 
 pub const MAX_PROMPT_CHARS: usize = 200_000;
 const ALTERNATIVES: usize = 3;
@@ -275,6 +278,22 @@ fn alternative(cand: &Candidate<'_>, score: Option<f64>) -> RouteAlternative {
 }
 
 pub async fn route_with(ctx: &RouteCtx<'_>, params: &RouteParams) -> Result<RouteOutcome> {
+    route_with_decider(ctx, params, DeciderMode::Configured).await
+}
+
+#[derive(Clone, Copy, Default)]
+pub enum DeciderMode {
+    #[default]
+    Configured,
+    Selected(Decider),
+    Disabled,
+}
+
+pub async fn route_with_decider(
+    ctx: &RouteCtx<'_>,
+    params: &RouteParams,
+    mode: DeciderMode,
+) -> Result<RouteOutcome> {
     if params.prompt.trim().is_empty() || params.prompt.chars().count() > MAX_PROMPT_CHARS {
         return Err(RouterError::Invalid(format!(
             "prompt must be 1 to {MAX_PROMPT_CHARS} characters"
@@ -338,7 +357,7 @@ pub async fn route_with(ctx: &RouteCtx<'_>, params: &RouteParams) -> Result<Rout
         }));
     }
     let fingerprint = config_fingerprint(ctx.config);
-    let heuristic_rated = |note: Option<String>, fail: Option<&JevFailure>| Rated {
+    let heuristic_rated = |note: Option<String>, fail: Option<&DeciderFailure>| Rated {
         complexity: estimate_complexity_score(&params.prompt),
         source: RouteSource::Heuristic,
         note,
@@ -371,74 +390,176 @@ pub async fn route_with(ctx: &RouteCtx<'_>, params: &RouteParams) -> Result<Rout
         };
         return Ok(done(rated, None));
     }
-    // Reads a dotenv file, so it stays off the async threads.
-    let (jev_cfg, env) = (ctx.config.router.jev.clone(), ctx.env);
-    let key = tokio::task::spawn_blocking(move || resolve_key(&jev_cfg, env))
+    let router = &ctx.config.router;
+    let backend = match mode {
+        DeciderMode::Configured => router
+            .resolve_decider(ctx.env)
+            .map_err(|e| RouterError::Invalid(e.into()))?,
+        DeciderMode::Selected(backend) => backend,
+        DeciderMode::Disabled => {
+            let reason = "Decider skipped after an outage.".to_string();
+            return Ok(done(
+                heuristic_rated(Some(reason.clone()), None),
+                Some(reason),
+            ));
+        }
+    };
+    let request = DeciderRequest {
+        task: &params.prompt,
+        routing_instruction: &router.instruction,
+        agent: &agent,
+        ask_task_family: router.asks_task_family(),
+    };
+
+    let env = ctx.env;
+    let jev_config = router.jev.clone();
+    let key = tokio::task::spawn_blocking(move || jev::resolve_key(&jev_config, env))
         .await
         .ok()
         .flatten();
-    let Some(key) = key else {
-        let reason = "Jev API key unavailable.".to_string();
-        return Ok(done(
-            heuristic_rated(Some(reason.clone()), None),
-            Some(reason),
-        ));
-    };
-    let request = JevRequest {
-        task: &params.prompt,
-        routing_instruction: &ctx.config.router.instruction,
-        agent: &agent,
-        ask_task_family: ctx.config.router.asks_task_family(),
-    };
-    let models = ctx.config.router.jev.resolve_models(ctx.env);
-    let cache_key = ctx.cache.map(|_| {
-        decision_key(
-            &ctx.config.router.jev,
-            &models,
-            &ctx.config.router.policy,
-            &request,
-        )
-    });
-    if let (Some(cache), Some(k)) = (ctx.cache, &cache_key)
-        && let Some(d) = cache.get(k)
-    {
-        return Ok(done(jev_rated(d, models, true), None));
-    }
-    match decide(
-        ctx.http,
-        &ctx.config.router.jev,
-        &models,
-        &ctx.config.router.policy,
-        &key,
-        &request,
-    )
-    .await
-    {
-        Ok(d) => {
-            if let (Some(cache), Some(k)) = (ctx.cache, cache_key) {
-                cache.put(k, d.clone());
+    let (clef_failure, clef_models) = if backend == Decider::Clef {
+        let models = router
+            .clef
+            .resolve_models(env)
+            .map_err(|e| RouterError::Invalid(e.into()))?;
+        // Dotenv files are read on the blocking pool.
+        let config = router.clef.clone();
+        let credentials =
+            tokio::task::spawn_blocking(move || clef::resolve_credentials(&config, env))
+                .await
+                .ok()
+                .flatten();
+        if let Some(credentials) = credentials {
+            let config = &router.clef;
+            let mut policy = router.policy.clone();
+            if let Some(confidence) = config.min_confidence {
+                policy.min_confidence = confidence;
             }
-            Ok(done(jev_rated(d, models, false), None))
+            let endpoint = credentials.endpoint(config, "{model}");
+            match rate_decider(
+                ctx.cache,
+                Decider::Clef,
+                &endpoint,
+                &models,
+                &policy,
+                &request,
+                clef::decide(
+                    ctx.http,
+                    config,
+                    &models,
+                    &policy,
+                    &credentials,
+                    &request,
+                    key.is_none(),
+                ),
+            )
+            .await
+            {
+                Ok(rated) => {
+                    let reason = rated.note.clone();
+                    return Ok(done(rated, reason));
+                }
+                Err(failure) => (Some(failure), Some(models)),
+            }
+        } else {
+            (
+                Some(DeciderFailure::new(
+                    "Clef Cloudflare credentials unavailable.",
+                )),
+                Some(models),
+            )
         }
-        Err(f) if f.unreachable && ctx.config.router.jev.on_unreachable == OnUnreachable::Error => {
-            Err(RouterError::DeciderUnreachable(f.reason))
+    } else {
+        (None, None)
+    };
+
+    let (failure, models, on_unreachable) = if let Some(key) = key {
+        let config = &router.jev;
+        let models = config.resolve_models(env);
+        let policy = &router.policy;
+        match rate_decider(
+            ctx.cache,
+            Decider::Jev,
+            &config.endpoint,
+            &models,
+            policy,
+            &request,
+            jev::decide(ctx.http, config, &models, policy, &key, &request),
+        )
+        .await
+        {
+            Ok(mut rated) => {
+                let reason = clef_failure.map(|earlier| {
+                    add_usage(&mut rated.usage, &earlier.usage);
+                    earlier.reason
+                });
+                rated.note.clone_from(&reason);
+                return Ok(done(rated, reason));
+            }
+            Err(mut failure) => {
+                if let Some(earlier) = clef_failure {
+                    add_usage(&mut failure.usage, &earlier.usage);
+                    failure.reason = format!(
+                        "{}. Jev fallback: {}",
+                        earlier.reason.trim_end_matches('.'),
+                        failure.reason,
+                    );
+                }
+                (failure, Some(models), config.on_unreachable)
+            }
         }
-        Err(f) => {
-            let reason = f.reason.clone();
-            let rated = Rated {
-                decider_models: Some(models),
-                ..heuristic_rated(Some(reason.clone()), Some(&f))
-            };
-            Ok(done(rated, Some(reason)))
-        }
+    } else if let Some(failure) = clef_failure {
+        (failure, clef_models, router.clef.on_unreachable)
+    } else {
+        (
+            DeciderFailure::new("Jev API key unavailable."),
+            None,
+            router.jev.on_unreachable,
+        )
+    };
+    if failure.unreachable && on_unreachable == OnUnreachable::Error {
+        return Err(RouterError::DeciderUnreachable(failure.reason));
     }
+    let reason = failure.reason.clone();
+    let rated = Rated {
+        decider_models: models,
+        ..heuristic_rated(Some(reason.clone()), Some(&failure))
+    };
+    Ok(done(rated, Some(reason)))
 }
 
-fn jev_rated(d: JevDecision, models: JevModels, cached: bool) -> Rated {
+async fn rate_decider(
+    cache: Option<&DecisionCache>,
+    backend: Decider,
+    endpoint: &str,
+    models: &JevModels,
+    policy: &Policy,
+    request: &DeciderRequest<'_>,
+    decide: impl Future<Output = std::result::Result<DeciderDecision, DeciderFailure>>,
+) -> std::result::Result<Rated, DeciderFailure> {
+    let cache_key = cache.map(|_| decision_key(backend, endpoint, models, policy, request));
+    if let (Some(cache), Some(key)) = (cache, &cache_key)
+        && let Some(decision) = cache.get(key)
+    {
+        return Ok(decider_rated(decision, models.clone(), backend, true));
+    }
+    let decision = decide.await?;
+    if let (Some(cache), Some(key)) = (cache, cache_key)
+        && !decision.below_gate
+    {
+        cache.put(key, decision.clone());
+    }
+    Ok(decider_rated(decision, models.clone(), backend, false))
+}
+
+fn decider_rated(d: DeciderDecision, models: JevModels, backend: Decider, cached: bool) -> Rated {
     Rated {
         complexity: d.validated.complexity,
-        source: RouteSource::Jev,
-        note: None,
+        source: match backend {
+            Decider::Clef => RouteSource::Clef,
+            Decider::Jev => RouteSource::Jev,
+        },
+        note: d.fallback_reason,
         confidence: Some(d.validated.confidence),
         probabilities: d.validated.probabilities,
         task_family: d.validated.task_family,
@@ -459,7 +580,7 @@ fn jev_rated(d: JevDecision, models: JevModels, cached: bool) -> Rated {
 struct Rated {
     complexity: f64,
     source: RouteSource,
-    /// Why the heuristic stood in for the decider.
+    /// Why routing used another decider or the heuristic.
     note: Option<String>,
     confidence: Option<f64>,
     probabilities: BTreeMap<String, f64>,
@@ -546,13 +667,21 @@ fn finish(
     let c = rated.complexity;
     let id = cand.choice.id();
     let rationale = match (rated.source, &rated.note, rated.confidence) {
-        (RouteSource::Jev, _, conf) => {
+        (source @ (RouteSource::Jev | RouteSource::Clef), note, conf) => {
+            let name = if source == RouteSource::Clef {
+                "Clef"
+            } else {
+                "Jev"
+            };
             let family_info = rated
                 .task_family
                 .map_or(String::new(), |f| format!(", task family `{}`", f.as_str()));
             let cached = if rated.cached { "cached, " } else { "" };
+            let fallback = note.as_deref().map_or_else(String::new, |reason| {
+                format!(" {}.", reason.trim_end_matches('.'))
+            });
             format!(
-                "Jev rated complexity {c:.1} ({cached}confidence {:.2}{family_info}); {level}; `{id}` chosen: {}; {account_note}.",
+                "{name} rated complexity {c:.1} ({cached}confidence {:.2}{family_info}); {level}; `{id}` chosen: {}; {account_note}.{fallback}",
                 conf.unwrap_or(0.0),
                 sel.why
             )
