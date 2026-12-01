@@ -45,6 +45,28 @@ fn account_add_writes_files_and_prints_login_command() {
 }
 
 #[test]
+fn account_tools_check_reports_status_and_exits_nonzero_when_not_ready() {
+    let e = Env::new();
+    e.init();
+    e.script("codex", "exit 0");
+    e.cmd()
+        .args(["account", "add", "codex", "--name", "codex-acc2"])
+        .assert()
+        .success();
+
+    // Without tokimi_dir or otherskill on PATH, check mode reports not found and exits non-zero.
+    let out = e
+        .cmd()
+        .args(["account", "tools", "codex-acc2"])
+        .assert()
+        .failure();
+    let s = stdout(&out);
+    assert!(s.contains("codex-acc2:"), "{s}");
+    assert!(s.contains("tokimi:"), "{s}");
+    assert!(s.contains("otherskill:"), "{s}");
+}
+
+#[test]
 fn account_add_hints_account_login_for_codex_and_wrapper_for_claude() {
     let e = Env::new();
     e.init();

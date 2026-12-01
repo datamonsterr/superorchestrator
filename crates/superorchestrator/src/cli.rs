@@ -211,6 +211,8 @@ pub enum AccountCmd {
     Disable { name: String },
     /// Put an account (pool) in manual cooldown, or clear it
     Flag(AccountFlag),
+    /// Check or apply context tools (tokimi and OtherSkill) for an account
+    Tools(AccountTools),
 }
 
 #[derive(Args, Debug)]
@@ -268,6 +270,14 @@ pub struct AccountFlag {
     /// Remove the cooldown
     #[arg(long)]
     pub clear: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct AccountTools {
+    pub name: String,
+    /// Write tokimi and OtherSkill configuration into the account home
+    #[arg(long)]
+    pub apply: bool,
 }
 
 #[derive(Subcommand, Debug)]

@@ -98,6 +98,7 @@ pub fn run_checks(paths: &Paths, host: &HostEnv) -> DoctorReport {
     let supervisor_up = check_socket(&mut c);
     check_ui_port(&mut c, cfg.as_ref(), supervisor_up);
     check_accounts(&mut c, host, &accounts);
+    check_context_tools(&mut c, host, cfg.as_ref(), &accounts);
     let report = DoctorReport {
         ok: false,
         checks: c.0,
@@ -496,6 +497,42 @@ fn check_accounts(c: &mut Checks, host: &HostEnv, accounts: &[AccountFile]) {
     }
 }
 
+fn check_context_tools(
+    c: &mut Checks,
+    host: &HostEnv,
+    cfg: Option<&Config>,
+    accounts: &[AccountFile],
+) {
+    use so_accounts::tooling::{ToolState, check_account};
+    use so_core::config::{ContextTools, ContextToolsMode};
+
+    let ct = cfg.map_or_else(ContextTools::default, |c| c.context_tools.clone());
+    if ct.mode == ContextToolsMode::Off {
+        c.ok("context tools", "off");
+        return;
+    }
+
+    for a in accounts {
+        let name = format!("context tools {}", a.name);
+        let status = check_account(a, host, &ct);
+        let ready = matches!(status.tokimi, ToolState::Ok | ToolState::Unmanaged)
+            && matches!(status.otherskill, ToolState::Ok | ToolState::Unmanaged);
+        if ready {
+            c.ok(&name, status.to_string());
+        } else {
+            let detail = format!(
+                "{status} (fix: superorchestrator account tools {} --apply)",
+                a.name
+            );
+            match ct.mode {
+                ContextToolsMode::Auto => c.warn(&name, detail),
+                ContextToolsMode::Require => c.fail(&name, detail),
+                ContextToolsMode::Off => {}
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -614,5 +651,81 @@ mod tests {
         let accounts = [account(&["GITHUB_TOKEN"])];
         check_pass_env(&mut c, None, &accounts, &|n| n == "GITHUB_TOKEN");
         assert!(c.0.is_empty());
+    }
+
+    #[test]
+    fn context_tools_per_account_status_by_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = HostEnv {
+            home: dir.path().to_path_buf(),
+            path_var: Some(String::new()),
+            platform: Platform::Linux,
+        };
+        let acc_home = dir.path().join(".codex-acc2");
+        std::fs::create_dir_all(&acc_home).unwrap();
+        let acc = AccountFile::new(
+            "codex-acc2",
+            Harness::Codex,
+            &acc_home.to_string_lossy(),
+            "codex",
+        )
+        .unwrap();
+
+        // Off -> single ok line "context tools" = "off"
+        let mut off_cfg = Config::default();
+        off_cfg.context_tools.mode = so_core::config::ContextToolsMode::Off;
+        let mut c = Checks::default();
+        check_context_tools(&mut c, &host, Some(&off_cfg), std::slice::from_ref(&acc));
+        assert_eq!(c.0.len(), 1);
+        assert_eq!(c.0[0].name, "context tools");
+        assert_eq!(c.0[0].status, Status::Ok);
+        assert_eq!(c.0[0].detail, "off");
+
+        // Auto with NotFound -> Warn with fix hint
+        let mut auto_cfg = Config::default();
+        auto_cfg.context_tools.mode = so_core::config::ContextToolsMode::Auto;
+        let mut c = Checks::default();
+        check_context_tools(&mut c, &host, Some(&auto_cfg), std::slice::from_ref(&acc));
+        assert_eq!(c.0.len(), 1);
+        assert_eq!(c.0[0].name, "context tools codex-acc2");
+        assert_eq!(c.0[0].status, Status::Warn);
+        assert!(
+            c.0[0]
+                .detail
+                .contains("(fix: superorchestrator account tools codex-acc2 --apply)"),
+            "{}",
+            c.0[0].detail
+        );
+
+        // Require with NotFound -> Fail with fix hint
+        let mut req_cfg = Config::default();
+        req_cfg.context_tools.mode = so_core::config::ContextToolsMode::Require;
+        let mut c = Checks::default();
+        check_context_tools(&mut c, &host, Some(&req_cfg), std::slice::from_ref(&acc));
+        assert_eq!(c.0.len(), 1);
+        assert_eq!(c.0[0].name, "context tools codex-acc2");
+        assert_eq!(c.0[0].status, Status::Fail);
+        assert!(
+            c.0[0]
+                .detail
+                .contains("(fix: superorchestrator account tools codex-acc2 --apply)"),
+            "{}",
+            c.0[0].detail
+        );
+
+        // Owner default home -> Unmanaged -> Ok
+        let default_acc = AccountFile::new(
+            "codex-default",
+            Harness::Codex,
+            &dir.path().join(".codex").to_string_lossy(),
+            "codex",
+        )
+        .unwrap();
+        let mut c = Checks::default();
+        check_context_tools(&mut c, &host, Some(&req_cfg), &[default_acc]);
+        assert_eq!(c.0.len(), 1);
+        assert_eq!(c.0[0].name, "context tools codex-default");
+        assert_eq!(c.0[0].status, Status::Ok);
+        assert!(c.0[0].detail.contains("unmanaged"), "{}", c.0[0].detail);
     }
 }
