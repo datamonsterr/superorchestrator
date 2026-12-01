@@ -1,6 +1,6 @@
 import { AlertTriangle, Check, ExternalLink, X } from 'lucide-react'
 import { Link } from 'react-router'
-import type { TreeRun } from '@/api/types'
+import type { RunViewPublic } from '@/api/types'
 import { blockers, checkResults, latestProgress, parseRunReport } from './model'
 
 const EXCERPT_LIMIT = 240
@@ -13,7 +13,7 @@ function shortResultExcerpt(result: unknown): string | null {
 }
 
 /** Expanded detail panel for a single run: report checkpoints, blockers, progress, checks, and links. */
-export function RunDetailsPanel({ run }: { run: TreeRun }) {
+export function RunDetailsPanel({ run }: { run: RunViewPublic }) {
   const report = parseRunReport(run.result)
   const checkpoints = report?.checkpoints ?? []
   const metCount = checkpoints.filter((c) => c.met).length
@@ -64,7 +64,7 @@ export function RunDetailsPanel({ run }: { run: TreeRun }) {
       <div className="grid gap-4 lg:grid-cols-2">
         {report && checkpoints.length > 0 && (
           <div>
-            <div className="mb-1.5 flex items-baseline justify-between gap-2">
+            <div className="mb-1.5 flex items-baseline gap-2">
               <h3 className="text-xs font-medium text-muted-foreground">Checkpoints</h3>
               <span className="text-xs font-medium tabular-nums text-foreground">
                 {metCount}/{checkpoints.length} met

@@ -58,7 +58,7 @@ export function RunTreeRow({ node, collapsedIds, expandedIds, onToggleCollapse, 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className="truncate font-medium text-foreground"
+                className="truncate text-sm font-medium text-foreground"
                 title={run.name ? `${run.name} (${run.run_id})` : run.run_id}
               >
                 {displayName}

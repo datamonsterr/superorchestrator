@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { Route, Routes } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { configureAxe } from 'vitest-axe'
-import type { TreeRun } from '@/api/types'
+import type { RunViewPublic } from '@/api/types'
 import { renderWithProviders } from '@/test/render'
 import { server } from '@/test/server'
 import { RunsTreePage } from './RunsTreePage'
@@ -14,7 +14,7 @@ const axe = configureAxe({ rules: { 'color-contrast': { enabled: false } } })
 const NOW = Date.now()
 const iso = (offsetSec: number) => new Date(NOW + offsetSec * 1000).toISOString()
 
-function makeRun(overrides: Partial<TreeRun> & { run_id: string }): TreeRun {
+function makeRun(overrides: Partial<RunViewPublic> & { run_id: string }): RunViewPublic {
   return {
     session_id: 'sess-1',
     state: 'succeeded',
@@ -33,7 +33,7 @@ function makeRun(overrides: Partial<TreeRun> & { run_id: string }): TreeRun {
   }
 }
 
-function mockRuns(items: TreeRun[]) {
+function mockRuns(items: RunViewPublic[]) {
   server.use(http.get('/api/v1/runs', () => HttpResponse.json({ items, next_cursor: null })))
 }
 

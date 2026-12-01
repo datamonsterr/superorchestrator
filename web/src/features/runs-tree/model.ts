@@ -1,6 +1,6 @@
 import '@/lib/zod-setup'
 import { z } from 'zod'
-import type { RunState, TreeRun } from '@/api/types'
+import type { RunState, RunViewPublic } from '@/api/types'
 import { formatRelative } from '@/lib/format'
 
 const NO_FOLDER_LABEL = '(no folder)'
@@ -24,7 +24,7 @@ const STATE_SEVERITY: Record<RunState, number> = {
 const BLOCKED_STATES: ReadonlySet<RunState> = new Set<RunState>(['escalated', 'stalled', 'waiting'])
 
 export interface RunTreeNode {
-  run: TreeRun
+  run: RunViewPublic
   depth: number
   children: RunTreeNode[]
   subtreeCost: number
@@ -141,11 +141,11 @@ function parseMs(iso: string | null | undefined): number {
   return Number.isFinite(ms) ? ms : 0
 }
 
-function compareAsc(a: TreeRun, b: TreeRun): number {
+function compareAsc(a: RunViewPublic, b: RunViewPublic): number {
   return parseMs(a.created_at) - parseMs(b.created_at) || a.run_id.localeCompare(b.run_id)
 }
 
-function compareDesc(a: TreeRun, b: TreeRun): number {
+function compareDesc(a: RunViewPublic, b: RunViewPublic): number {
   return parseMs(b.created_at) - parseMs(a.created_at) || a.run_id.localeCompare(b.run_id)
 }
 
@@ -153,10 +153,10 @@ function worstOf(a: RunState, b: RunState): RunState {
   return STATE_SEVERITY[a] >= STATE_SEVERITY[b] ? a : b
 }
 
-function buildForest(runs: TreeRun[], now: number): RunTreeNode[] {
+function buildForest(runs: RunViewPublic[], now: number): RunTreeNode[] {
   const byId = new Map(runs.map((r) => [r.run_id, r]))
-  const childrenByParent = new Map<string, TreeRun[]>()
-  const naturalRoots: TreeRun[] = []
+  const childrenByParent = new Map<string, RunViewPublic[]>()
+  const naturalRoots: RunViewPublic[] = []
 
   for (const r of runs) {
     const pid = r.parent_run
@@ -171,7 +171,7 @@ function buildForest(runs: TreeRun[], now: number): RunTreeNode[] {
 
   const visited = new Set<string>()
 
-  const buildNode = (run: TreeRun, depth: number): RunTreeNode => {
+  const buildNode = (run: RunViewPublic, depth: number): RunTreeNode => {
     visited.add(run.run_id)
     const rawChildren = (childrenByParent.get(run.run_id) ?? []).slice().sort(compareAsc)
     const children: RunTreeNode[] = []
@@ -203,7 +203,7 @@ function buildForest(runs: TreeRun[], now: number): RunTreeNode[] {
   return roots
 }
 
-function runActivityMs(run: TreeRun): number {
+function runActivityMs(run: RunViewPublic): number {
   let max = Math.max(parseMs(run.created_at), parseMs(run.finished_at))
   for (const ev of run.recent_events ?? []) {
     max = Math.max(max, parseMs(ev.ts))
@@ -230,7 +230,7 @@ function collectSubtreeStats(node: RunTreeNode): { runs: number; tokens: number;
  * Builds a cycle-safe forest across all runs, then groups root ancestors by `cwd` into folders
  * so descendants with a different `cwd` stay under their root's folder and count in its totals.
  */
-export function buildFolders(runs: TreeRun[], now: number): RunFolder[] {
+export function buildFolders(runs: RunViewPublic[], now: number): RunFolder[] {
   const allRoots = buildForest(runs, now)
   const grouped = new Map<string, { cwd: string | null; roots: RunTreeNode[] }>()
 
@@ -296,7 +296,7 @@ function formatProgressEventData(data: unknown): string | null {
 }
 
 /** Returns the `n` newest deduped progress texts from messages (`progress`/`result`) and `progress` events. */
-export function latestProgress(run: TreeRun, n = 3): string[] {
+export function latestProgress(run: RunViewPublic, n = 3): string[] {
   const entries: { text: string; ts: number }[] = []
 
   for (const m of run.messages ?? []) {
@@ -325,7 +325,7 @@ export function latestProgress(run: TreeRun, n = 3): string[] {
 }
 
 /** Extracts the latest `check_result` per check name from `recent_events`. */
-export function checkResults(run: TreeRun): CheckResultItem[] {
+export function checkResults(run: RunViewPublic): CheckResultItem[] {
   const events = (run.recent_events ?? [])
     .filter((ev) => ev.type === 'check_result')
     .slice()
@@ -353,7 +353,7 @@ export function checkResults(run: TreeRun): CheckResultItem[] {
 }
 
 /** Collects report blockers, blocked run states, and unanswered question messages. */
-export function blockers(run: TreeRun): string[] {
+export function blockers(run: RunViewPublic): string[] {
   const out: string[] = []
   const seen = new Set<string>()
   const push = (text: string) => {

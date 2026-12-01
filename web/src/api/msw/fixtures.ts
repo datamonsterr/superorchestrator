@@ -23,7 +23,6 @@ import type {
   SessionSummary,
   StatusView,
   TranscriptLine,
-  TreeRun,
   WorkflowRunDetail,
   WorkflowRunView,
   WorkflowSummary,
@@ -205,7 +204,7 @@ export const runs: RunViewPublic[] = [
 ]
 
 /** Richer run tree for `GET /api/v1/runs` (3 folders, 3-level nesting, RunReport, plain result, checks, escalation). */
-export const treeRuns: TreeRun[] = [
+export const treeRuns: RunViewPublic[] = [
   {
     ...runs[0],
     level: 'complex',

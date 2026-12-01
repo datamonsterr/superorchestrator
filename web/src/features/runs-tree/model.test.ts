@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { TreeRun } from '@/api/types'
+import type { RunViewPublic } from '@/api/types'
 import {
   ageLabel,
   blockers,
@@ -12,7 +12,7 @@ import {
 const NOW = Date.UTC(2026, 5, 1, 12, 0, 0)
 const iso = (offsetSec: number) => new Date(NOW + offsetSec * 1000).toISOString()
 
-function makeRun(overrides: Partial<TreeRun> & { run_id: string }): TreeRun {
+function makeRun(overrides: Partial<RunViewPublic> & { run_id: string }): RunViewPublic {
   return {
     session_id: 'sess-1',
     state: 'succeeded',
@@ -29,7 +29,7 @@ function makeRun(overrides: Partial<TreeRun> & { run_id: string }): TreeRun {
 
 describe('buildFolders', () => {
   it('groups runs by cwd, maps null to "(no folder)", and uses last 2 path segments as label', () => {
-    const runs: TreeRun[] = [
+    const runs: RunViewPublic[] = [
       makeRun({ run_id: 'r1', cwd: '/home/agent/dev/alpha', created_at: iso(-300) }),
       makeRun({ run_id: 'r2', cwd: '/home/agent/dev/alpha/', created_at: iso(-200) }),
       makeRun({ run_id: 'r3', cwd: null, created_at: iso(-100) }),
@@ -50,7 +50,7 @@ describe('buildFolders', () => {
   })
 
   it('nests runs 3 deep, sorts children by created_at asc and roots newest first', () => {
-    const runs: TreeRun[] = [
+    const runs: RunViewPublic[] = [
       makeRun({ run_id: 'root-old', created_at: iso(-1000) }),
       makeRun({ run_id: 'child-b', parent_run: 'root-old', created_at: iso(-800) }),
       makeRun({ run_id: 'child-a', parent_run: 'root-old', created_at: iso(-900) }),
@@ -70,7 +70,7 @@ describe('buildFolders', () => {
   })
 
   it('keeps children with different cwd under their parent folder and counts them in folder totals', () => {
-    const runs: TreeRun[] = [
+    const runs: RunViewPublic[] = [
       makeRun({
         run_id: 'root',
         cwd: '/work/main',
@@ -106,7 +106,7 @@ describe('buildFolders', () => {
   })
 
   it('places a child whose parent is missing from the list as a root in its own cwd folder', () => {
-    const runs: TreeRun[] = [
+    const runs: RunViewPublic[] = [
       makeRun({ run_id: 'missing-parent-child', cwd: '/work/main', parent_run: 'does-not-exist', created_at: iso(-300) }),
     ]
 
@@ -117,7 +117,7 @@ describe('buildFolders', () => {
   })
 
   it('guards against self-parent and multi-node cycles without losing runs', () => {
-    const runs: TreeRun[] = [
+    const runs: RunViewPublic[] = [
       makeRun({ run_id: 'self', parent_run: 'self', created_at: iso(-500) }),
       makeRun({ run_id: 'cyc-a', parent_run: 'cyc-b', created_at: iso(-400) }),
       makeRun({ run_id: 'cyc-b', parent_run: 'cyc-a', created_at: iso(-300) }),
@@ -136,7 +136,7 @@ describe('buildFolders', () => {
   })
 
   it('rolls up subtree cost, active count, worst state, and folder totals, sorting active folders first', () => {
-    const runs: TreeRun[] = [
+    const runs: RunViewPublic[] = [
       makeRun({
         run_id: 'inactive-recent',
         cwd: '/work/inactive',

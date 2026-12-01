@@ -39,7 +39,6 @@ import type {
   SignInStatus,
   StatusView,
   TranscriptPage,
-  TreeRun,
   WorkflowRunDetail,
   WorkflowRunView,
   WorkflowSummary,
@@ -66,7 +65,7 @@ export const endpoints = {
   getSession: (id: string, o?: Opt) => request<SessionDetail>(`/sessions/${enc(id)}`, o),
   listSessionEvents: (id: string, q: { after?: string | null; limit?: number } = {}, o?: Opt) =>
     request<Page<Event>>(`/sessions/${enc(id)}/events`, { query: q, ...o }),
-  listRuns: (limit = 200, o?: Opt) => request<Page<TreeRun>>('/runs', { query: { limit }, ...o }),
+  listRuns: (limit = 200, o?: Opt) => request<Page<RunViewPublic>>('/runs', { query: { limit }, ...o }),
   getRun: (id: string, o?: Opt) => request<RunViewPublic>(`/runs/${enc(id)}`, o),
   listRunEvents: (
     id: string,

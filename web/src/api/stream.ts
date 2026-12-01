@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { API_BASE } from './client'
 import { qk } from './keys'
-import type { Event, Page, RunViewPublic, SessionSummary, SseMessage, TreeRun } from './types'
+import type { Event, Page, RunViewPublic, SessionSummary, SseMessage } from './types'
 
 /** Max refetch rate per key (design 2.3): dashboard 1 per 2 s, daily usage 1 per 10 s, a run's transcript 1 per 2 s. */
 export function throttleMsFor(key: QueryKey): number | null {
@@ -105,14 +105,14 @@ export function applyToCache(qc: QueryClient, msg: SseMessage) {
   if (msg.event === 'run') {
     const patch = msg.data
     qc.setQueryData<RunViewPublic>(qk.run(patch.run_id), (old) => (old ? { ...old, ...patch } : old))
-    const treeQueries = qc.getQueriesData<Page<TreeRun>>({ queryKey: qk.runsTreeRoot() })
+    const treeQueries = qc.getQueriesData<Page<RunViewPublic>>({ queryKey: qk.runsTreeRoot() })
     for (const [key, data] of treeQueries) {
       if (!data) continue
       const idx = data.items.findIndex((r) => r.run_id === patch.run_id)
       if (idx === -1) continue
       const next = data.items.slice()
       next[idx] = { ...next[idx], ...patch }
-      qc.setQueryData<Page<TreeRun>>(key, { ...data, items: next })
+      qc.setQueryData<Page<RunViewPublic>>(key, { ...data, items: next })
     }
   }
   if (msg.event === 'session') {
