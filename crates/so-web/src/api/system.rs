@@ -15,7 +15,7 @@ use so_supervisor::harnesses_view;
 use so_supervisor::services::decider::KeySource;
 use so_supervisor::services::worktrees as wt;
 
-use super::{redact_event, run_view_public};
+use super::{redact_event, runs_view_public};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ApiJson, ApiQuery, OptionalJson};
 use crate::page::{clamp_limit, decode_cursor, encode_cursor};
@@ -85,10 +85,7 @@ pub async fn dashboard(State(st): State<AppState>) -> ApiResult<Json<DashboardVi
     let status = status_view(&st).await?;
     let accounts = accounts_of(&st).await?;
     let rows = st.db(|s| s.list_active_runs(1000)).await?;
-    let mut live_runs = Vec::with_capacity(rows.len());
-    for row in rows {
-        live_runs.push(run_view_public(&st.sup, row).await?);
-    }
+    let live_runs = runs_view_public(&st.sup, rows).await?;
     let q = EventQuery {
         event_type: Some(EventType::Escalated),
         newest_first: true,

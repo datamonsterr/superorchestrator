@@ -36,29 +36,38 @@ pub fn redact_run(v: &mut RunViewPublic) {
     }
 }
 
-/// Extracts the routing `level` from a stored `route_json` string.
-pub fn level_from_route(route_json: &str) -> Option<String> {
-    let value: serde_json::Value = serde_json::from_str(route_json).ok()?;
-    let decision = if value.get("complexity").is_some() {
-        &value
-    } else {
-        value.get("result").unwrap_or(&value)
-    };
-    decision
-        .get("level")
-        .and_then(|v| v.as_str())
-        .map(str::to_owned)
-}
-
-/// Builds a redacted [`RunViewPublic`] with its stored route `level` populated.
-pub async fn run_view_public(sup: &SupervisorState, row: RunRow) -> ApiResult<RunViewPublic> {
-    let run_id = row.id.clone();
+async fn build_run_view_public(
+    sup: &SupervisorState,
+    row: RunRow,
+    level: Option<String>,
+) -> ApiResult<RunViewPublic> {
     let mut v = RunViewPublic::from(sup.runs.run_view(row).await?);
-    if let Some(route_json) = sup.db(move |s| s.get_run_route(&run_id)).await? {
-        v.level = level_from_route(&route_json);
-    }
+    v.level = level;
     redact_run(&mut v);
     Ok(v)
+}
+
+/// Builds a redacted [`RunViewPublic`] with its newest `route_decision` `level` populated.
+pub async fn run_view_public(sup: &SupervisorState, row: RunRow) -> ApiResult<RunViewPublic> {
+    let run_id = row.id.clone();
+    let mut levels = sup.db(move |s| s.route_levels(&[run_id])).await?;
+    let level = levels.remove(&row.id);
+    build_run_view_public(sup, row, level).await
+}
+
+/// Builds redacted [`RunViewPublic`] items with a single batched `route_levels` query.
+pub async fn runs_view_public(
+    sup: &SupervisorState,
+    rows: Vec<RunRow>,
+) -> ApiResult<Vec<RunViewPublic>> {
+    let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+    let mut levels = sup.db(move |s| s.route_levels(&ids)).await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let level = levels.remove(&row.id);
+        out.push(build_run_view_public(sup, row, level).await?);
+    }
+    Ok(out)
 }
 
 pub fn routes() -> Router<AppState> {

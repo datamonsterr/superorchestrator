@@ -2874,10 +2874,13 @@ async fn runs_list_newest_first_includes_old_active_clamps_limit_and_carries_lev
     old_active.cwd = Some("/work/old-active".into());
     store.insert_run(&old_active).unwrap();
     store
-        .set_run_route(
-            &old_active.id,
-            &json!({"result": {"complexity": 50, "level": "mid"}}).to_string(),
-        )
+        .append_event(&event(
+            &f.session,
+            Some(&old_active.id),
+            EventType::RouteDecision,
+            json!({"result": {"complexity": 50, "level": "mid"}}),
+            0,
+        ))
         .unwrap();
 
     // Two newer finished runs without routes.
@@ -2955,17 +2958,27 @@ async fn get_run_carries_level_when_route_present_and_omits_when_absent() {
     let f = fx().await;
     let store = &f.handle.state().store;
 
-    // Fixture run has no stored route in run_meta -> no `level` key.
+    // A run with no route_decision event omits `level`.
+    let no_route = run_row(&f.session, RunState::Succeeded);
+    store.insert_run(&no_route).unwrap();
+    let (status, body) = get(&f.app, &format!("/api/v1/runs/{}", no_route.id)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.as_object().unwrap().get("level").is_none());
+
+    // Fixture run has a route_decision event with level=None -> no `level` key.
     let (status, body) = get(&f.app, &format!("/api/v1/runs/{}", f.run)).await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.as_object().unwrap().get("level").is_none());
 
-    // Store a route decision with a level -> `level` is returned.
+    // Append a newer route_decision event with a level -> `level` is returned.
     store
-        .set_run_route(
-            &f.run,
-            &json!({"complexity": 80, "level": "high", "source": "llm"}).to_string(),
-        )
+        .append_event(&event(
+            &f.session,
+            Some(&f.run),
+            EventType::RouteDecision,
+            json!({"complexity": 80, "level": "high", "source": "llm"}),
+            0,
+        ))
         .unwrap();
     let (status, body) = get(&f.app, &format!("/api/v1/runs/{}", f.run)).await;
     assert_eq!(status, StatusCode::OK);

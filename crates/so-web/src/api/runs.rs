@@ -17,7 +17,7 @@ use so_harness::TranscriptWriter;
 use so_store::EventQuery;
 use so_supervisor::ConnCtx;
 
-use super::run_view_public;
+use super::{run_view_public, runs_view_public};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ApiJson, ApiQuery, OptionalJson};
 use crate::page::clamp_limit;
@@ -40,7 +40,7 @@ pub async fn list(
     ApiQuery(q): ApiQuery<ListQuery>,
 ) -> ApiResult<Json<Page<RunViewPublic>>> {
     let limit = clamp_limit(q.limit).min(MAX_RUNS_LIST_LIMIT);
-    let mut rows = st
+    let rows = st
         .db(move |s| {
             let mut recent = s.list_recent_runs(limit)?;
             let active = s.list_active_runs(100_000)?;
@@ -58,10 +58,7 @@ pub async fn list(
             Ok(recent)
         })
         .await?;
-    let mut items = Vec::with_capacity(rows.len());
-    for row in rows.drain(..) {
-        items.push(run_view_public(&st.sup, row).await?);
-    }
+    let items = runs_view_public(&st.sup, rows).await?;
     Ok(Json(Page {
         items,
         next_cursor: None,
