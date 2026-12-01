@@ -24,6 +24,9 @@ pub struct Case {
     pub id: String,
     pub task: String,
     pub expected_choices: Vec<String>,
+    /// Agent profile name for the task (defaults to `"worker"`).
+    #[serde(default = "default_agent")]
+    pub agent: String,
     /// Inclusive complexity range (0 to 100, on the anchor scale) the task should score in.
     #[serde(default)]
     pub expected_complexity: Option<[f64; 2]>,
@@ -36,6 +39,10 @@ pub struct Case {
     #[serde(default)]
     #[allow(dead_code)]
     pub context: Option<Value>,
+}
+
+fn default_agent() -> String {
+    "worker".to_string()
 }
 
 /// The English and Vietnamese cases that ship in the binary.
@@ -183,6 +190,7 @@ async fn evaluate_cases(
         let eligible = eligible_choice_ids(ctx, &exclude);
         let params = RouteParams {
             prompt: case.task.clone(),
+            agent: Some(case.agent.clone()),
             exclude,
             ..RouteParams::default()
         };
@@ -295,8 +303,40 @@ mod tests {
     #[test]
     fn bundled_cases_load() {
         let c = bundled_cases();
-        assert_eq!(c.len(), 15);
-        assert!(c.iter().any(|c| c.id.starts_with("vietnamese")));
+        assert_eq!(c.len(), 40);
+        let vi = parse_cases(BUNDLED_VI).unwrap();
+        assert!(vi.len() >= 8);
+        let anchors = [
+            [0.0, 12.0],
+            [13.0, 37.0],
+            [38.0, 62.0],
+            [63.0, 87.0],
+            [88.0, 100.0],
+        ];
+        for a in anchors {
+            let count = c
+                .iter()
+                .filter(|x| x.expected_complexity == Some(a))
+                .count();
+            assert!(count >= 7, "anchor {a:?} has only {count} cases");
+        }
+        for agent in [
+            "worker",
+            "conductor",
+            "pr-reviewer",
+            "issue-summarizer",
+            "ui-ux-designer",
+        ] {
+            assert!(
+                c.iter().any(|x| x.agent == agent),
+                "missing agent profile {agent}"
+            );
+        }
+        assert!(
+            c.iter()
+                .filter(|x| x.expected_choices.len() > 1)
+                .all(|x| x.reason.is_some())
+        );
     }
 
     #[test]
@@ -339,7 +379,11 @@ mod tests {
     #[test]
     fn parses_jsonl_and_array_and_rejects_bad() {
         let line = r#"{"id":"a","task":"t","expected_choices":["x"]}"#;
-        assert_eq!(parse_cases(line).unwrap()[0].id, "a");
+        let parsed = parse_cases(line).unwrap();
+        assert_eq!(parsed[0].id, "a");
+        assert_eq!(parsed[0].agent, "worker");
+        let with_agent = r#"{"id":"a","task":"t","agent":"pr-reviewer","expected_choices":["x"]}"#;
+        assert_eq!(parse_cases(with_agent).unwrap()[0].agent, "pr-reviewer");
         // A `role` key from an older file is ignored.
         let with_role = r#"{"id":"a","task":"t","role":"conductor","expected_choices":["x"]}"#;
         assert_eq!(parse_cases(with_role).unwrap().len(), 1);

@@ -1026,6 +1026,32 @@ async fn eval_records_decider_model_and_probabilities() {
 }
 
 #[tokio::test]
+async fn eval_passes_case_agent_profile_to_route_request() {
+    let (url, fake) = serve(vec![(200, good(), 0)]).await;
+    let w = world(&url, true);
+    let snap = Snapshot::collect(&w.store, &w.accounts, 15.0, chrono::Utc::now()).unwrap();
+    let ctx = RouteCtx {
+        config: &w.config,
+        catalog: &w.catalog,
+        snapshot: &snap,
+        http: &w.http,
+        env: |_| None,
+        cache: None,
+    };
+    let cases = parse_cases(
+        r#"{"id":"default-agent","task":"x","expected_choices":["agy/gemini-3.8-flash-low/medium"]}
+{"id":"custom-agent","task":"y","agent":"pr-reviewer","expected_choices":["agy/gemini-3.8-flash-low/medium"]}"#,
+    )
+    .unwrap();
+    let rep = evaluate(&ctx, &cases).await;
+    assert_eq!(rep.case_count, 2);
+    let seen = fake.seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0].1["state"]["agent"], "worker");
+    assert_eq!(seen[1].1["state"]["agent"], "pr-reviewer");
+}
+
+#[tokio::test]
 async fn effort_penalty_reorders_two_choices_of_the_same_tier() {
     // Same harness, tier, cost and pool; the low-effort choice is listed first, so without
     // the effort penalty the stable sort would pick it. A pinned harness ranks by the

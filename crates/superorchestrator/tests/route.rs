@@ -387,7 +387,7 @@ fn route_eval_bundled_cases_report() {
         .unwrap();
     // Conductor cases may be unroutable here; the report is still produced.
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(v["case_count"], 15);
+    assert_eq!(v["case_count"], 40);
 }
 
 #[test]
