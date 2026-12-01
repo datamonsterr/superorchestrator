@@ -30,6 +30,11 @@ export default defineConfig({
       testMatch: 'responsive.spec.ts',
       use: { ...devices['Desktop Chrome'], viewport: { width, height: width === 375 ? 740 : 900 }, hasTouch: width === 375 },
     })),
+    ...(process.env.SCREENSHOTS ? [{
+      name: 'screenshots',
+      testMatch: 'screenshots.spec.ts',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    }] : []),
   ],
   webServer: real
     ? undefined
