@@ -23,6 +23,7 @@ import type {
   SessionSummary,
   StatusView,
   TranscriptLine,
+  TreeRun,
   WorkflowRunDetail,
   WorkflowRunView,
   WorkflowSummary,
@@ -200,6 +201,105 @@ export const runs: RunViewPublic[] = [
     parent_run: 'run-1',
     created_at: at(5),
     cwd: '/work/repo',
+  },
+]
+
+/** Richer run tree for `GET /api/v1/runs` (3 folders, 3-level nesting, RunReport, plain result, checks, escalation). */
+export const treeRuns: TreeRun[] = [
+  {
+    ...runs[0],
+    level: 'complex',
+    messages: [
+      { id: 'tm-1', from_run: 'run-1', to_run: null, kind: 'progress', body: 'Extracted route handlers into modular controllers', created_at: at(2) },
+      { id: 'tm-2', from_run: 'run-1', to_run: null, kind: 'progress', body: 'Updated OpenAPI schema and regenerated client types', created_at: at(4) },
+    ],
+    recent_events: [
+      evt('tev-1', 'check_result', 'run-1', 3, { name: 'typecheck', ok: true, detail: '0 errors' }),
+    ],
+  },
+  {
+    ...runs[1],
+    level: 'moderate',
+    recent_events: [
+      evt('tev-2', 'progress', 'run-2', 6, { step: 'unit tests', note: '18/20 passing' }),
+      evt('tev-3', 'check_result', 'run-2', 7, { name: 'vitest', ok: true, detail: '20 passed' }),
+    ],
+  },
+  {
+    run_id: 'run-3',
+    session_id: 'sess-1',
+    state: 'succeeded',
+    harness: 'claude',
+    account: 'claude-acc1',
+    model: 'claude-sonnet-4-6',
+    level: 'simple',
+    recent_events: [
+      evt('tev-4', 'check_result', 'run-3', 8, { name: 'coverage', ok: true, detail: '94% statements' }),
+    ],
+    usage: { input_tokens: 2100, output_tokens: 640, cost: 0.05 },
+    name: 'edge-case-fixtures',
+    depth: 2,
+    parent_run: 'run-2',
+    created_at: at(6),
+    finished_at: at(9),
+    cwd: '/work/repo',
+    result: {
+      status: 'done',
+      checkpoints: [
+        { id: 'cp-fixtures', text: 'Add edge-case fixture payloads', met: true, evidence: 'Added 4 boundary fixtures in fixtures.ts' },
+      ],
+      tests: { passed: 12, failed: 0 },
+    },
+  },
+  {
+    run_id: 'run-4',
+    session_id: 'sess-3',
+    state: 'escalated',
+    harness: 'codex',
+    account: 'codex-acc1',
+    model: 'gpt-6.1-sol',
+    level: 'expert',
+    name: 'stripe-webhook-sync',
+    depth: 0,
+    created_at: at(-20),
+    cwd: '/work/billing-service',
+    usage: { input_tokens: 18400, output_tokens: 4200, cost: 0.84 },
+    result: {
+      status: 'blocked',
+      checkpoints: [
+        { id: 'cp-sig', text: 'Verify webhook signature rotation', met: true, evidence: '14/14 signature tests pass' },
+        { id: 'cp-idemp', text: 'Replay idempotency keys in staging', met: false, evidence: 'Staging webhook secret expired' },
+      ],
+      blockers: ['Staging STRIPE_WEBHOOK_SECRET requires rotation before replay check'],
+      pr_url: 'https://github.com/superorchestrator/billing-service/pull/142',
+      tests: { passed: 14, failed: 1 },
+    },
+    messages: [
+      { id: 'tm-3', from_run: 'run-4', to_run: null, kind: 'progress', body: 'Implemented dual-secret signature verification', created_at: at(-18) },
+      { id: 'tm-4', from_run: 'run-4', to_run: null, kind: 'progress', body: 'Ran local webhook replay suite (14/15 green)', created_at: at(-15) },
+      { id: 'tm-5', from_run: 'run-4', to_run: null, kind: 'progress', body: 'Escalated: staging secret expired', created_at: at(-12) },
+    ],
+    recent_events: [
+      evt('tev-5', 'check_result', 'run-4', -14, { name: 'cargo-test', ok: true, detail: '14 passed' }, 'sess-3'),
+      evt('tev-6', 'check_result', 'run-4', -13, { name: 'staging-replay', ok: false, detail: '401 invalid signature' }, 'sess-3'),
+    ],
+  },
+  {
+    run_id: 'run-5',
+    session_id: 'sess-2',
+    state: 'succeeded',
+    harness: 'opencode',
+    account: 'oc-acc1',
+    model: 'deepseek-v4.1-flash',
+    level: 'trivial',
+    name: 'update-cli-docs',
+    depth: 0,
+    created_at: at(-75),
+    finished_at: at(-65),
+    cwd: '/work/docs-site',
+    usage: { input_tokens: 3200, output_tokens: 950, cost: 0.03 },
+    recent_events: [],
+    result: 'Updated CLI flags reference and verified all internal markdown links.',
   },
 ]
 

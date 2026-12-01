@@ -31,6 +31,7 @@ export const routes: RouteObject[] = [
       { index: true, element: <Navigate to="/dashboard" replace /> },
       page('dashboard', () => import('@/features/dashboard/DashboardPage'), 'DashboardPage'),
       page('sessions', () => import('@/features/sessions/SessionsPage'), 'SessionsPage'),
+      page('runs', () => import('@/features/runs-tree/RunsTreePage'), 'RunsTreePage'),
       page('sessions/:sessionId', timeline, 'TimelinePage'),
       page('sessions/:sessionId/runs/:runId', timeline, 'TimelinePage'),
       page('accounts', () => import('@/features/accounts/AccountsPage'), 'AccountsPage'),
