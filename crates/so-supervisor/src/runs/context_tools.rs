@@ -36,6 +36,13 @@ fn not_ready_message(account_name: &str, detail: impl std::fmt::Display) -> Stri
     )
 }
 
+static PREPARE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn with_prepare_lock<T>(f: impl FnOnce() -> T) -> T {
+    let _guard = PREPARE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    f()
+}
+
 /// Pure decision helper for context-tool preparation at run launch.
 pub(crate) fn ensure_with(
     mode: ContextToolsMode,
@@ -100,15 +107,17 @@ impl RunManager {
         let account = account.clone();
         let outcome = self
             .blocking(move || {
-                ensure_with(
-                    cfg.mode,
-                    &account.name,
-                    || check_account(&account, &host, &cfg),
-                    || {
-                        prepare_account(&account, &host, &cfg, &SystemExec)
-                            .map_err(|e| e.to_string())
-                    },
-                )
+                with_prepare_lock(|| {
+                    ensure_with(
+                        cfg.mode,
+                        &account.name,
+                        || check_account(&account, &host, &cfg),
+                        || {
+                            prepare_account(&account, &host, &cfg, &SystemExec)
+                                .map_err(|e| e.to_string())
+                        },
+                    )
+                })
             })
             .await
             .map_err(|e| e.message)??;
@@ -238,5 +247,39 @@ mod tests {
         )
         .unwrap();
         assert_eq!(out, ContextToolsOutcome::Ready);
+    }
+
+    #[test]
+    fn with_prepare_lock_serializes_concurrent_callers() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{Arc, Barrier};
+        use std::time::Duration;
+
+        const THREADS: usize = 8;
+        let barrier = Arc::new(Barrier::new(THREADS));
+        let inside = Arc::new(AtomicUsize::new(0));
+        let max_inside = Arc::new(AtomicUsize::new(0));
+
+        let handles: Vec<_> = (0..THREADS)
+            .map(|_| {
+                let barrier = Arc::clone(&barrier);
+                let inside = Arc::clone(&inside);
+                let max_inside = Arc::clone(&max_inside);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    with_prepare_lock(|| {
+                        let cur = inside.fetch_add(1, Ordering::SeqCst) + 1;
+                        max_inside.fetch_max(cur, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(10));
+                        inside.fetch_sub(1, Ordering::SeqCst);
+                    });
+                })
+            })
+            .collect();
+
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(max_inside.load(Ordering::SeqCst), 1);
     }
 }

@@ -362,22 +362,28 @@ const CLAUDE_TOKIMI_HOOKS: &[(&str, Option<&str>, &str, &str, u64)] = &[
         "SessionStart",
         None,
         "tokimi-activate.js",
-        "tokimi-activate",
+        "/tokimi-activate.js",
         5,
     ),
     (
         "UserPromptSubmit",
         None,
         "tokimi-mode-tracker.js",
-        "tokimi-mode-tracker",
+        "/tokimi-mode-tracker.js",
         5,
     ),
-    ("PreToolUse", Some("Bash"), "tokimi-run.js", "tokimi-run", 5),
+    (
+        "PreToolUse",
+        Some("Bash"),
+        "tokimi-run.js",
+        "/tokimi-run.js",
+        5,
+    ),
     (
         "PostToolUse",
         Some("Bash|Agent|WebFetch|WebSearch|Grep|Glob|mcp__.*"),
         "tokimi-compress-output.js",
-        "tokimi-compress-output",
+        "/tokimi-compress-output.js",
         30,
     ),
 ];
@@ -635,7 +641,7 @@ fn check_tokimi_for_harness(harness: Harness, home: &Path) -> ToolState {
         }
         Harness::Agy => {
             let file = home.join(".gemini/config/hooks.json");
-            check_json_markers(&file, &["tokimi-run"])
+            check_json_markers(&file, &["/tokimi-run.js"])
         }
     }
 }
@@ -814,7 +820,7 @@ fn prepare_tokimi_for_harness(
                 "PreToolUse",
                 Some("run_command"),
                 &cmd,
-                "tokimi-run",
+                "/tokimi-run.js",
                 10,
             )?;
             let h_str = home.to_string_lossy().into_owned();
@@ -1644,7 +1650,7 @@ mod tests {
         v["hooks"]["PreToolUse"]
             .as_array_mut()
             .unwrap()
-            .push(json!({"matcher": "Bash", "hooks": [{"type": "command", "command": "tokimi-run", "timeout": 5}]}));
+            .push(json!({"matcher": "Bash", "hooks": [{"type": "command", "command": "/tokimi-run.js", "timeout": 5}]}));
         std::fs::write(&settings, serde_json::to_vec(&v).unwrap()).unwrap();
         let dup = check_account(&a, &host, &cfg);
         assert!(matches!(dup.tokimi, ToolState::Duplicate(_)));
@@ -1873,5 +1879,49 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("boom-stderr"), "missing stderr tail in: {err}");
+    }
+
+    #[test]
+    fn claude_prepare_with_tokimi_run_in_dir_path_preserves_all_hooks() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = test_host(dir.path(), Platform::Linux);
+        let _node = stub_bin(dir.path(), "node");
+        let _otherskill = stub_bin(dir.path(), "otherskill");
+        let tokimi_dir = dir.path().join("opt/tokimi-run/tokimi");
+        std::fs::create_dir_all(tokimi_dir.join("bin")).unwrap();
+        std::fs::create_dir_all(tokimi_dir.join("hooks")).unwrap();
+        std::fs::write(tokimi_dir.join("bin/install.js"), b"// install\n").unwrap();
+        std::fs::write(tokimi_dir.join("hooks/tokimi-run.js"), b"// run\n").unwrap();
+        let cfg = ContextTools {
+            tokimi_dir: Some(tokimi_dir.to_string_lossy().into_owned()),
+            otherskill: "otherskill".to_string(),
+            ..ContextTools::default()
+        };
+
+        let a = acct("claude-two", Harness::Claude, "~/.claude-two");
+        let exec = FakeExec::new();
+
+        let after = prepare_account(&a, &host, &cfg, &exec).unwrap();
+        assert!(after.is_ready(), "unexpected status: {after}");
+        assert_eq!(check_account(&a, &host, &cfg), after);
+
+        let settings = dir.path().join(".claude-two/settings.json");
+        let first_bytes = std::fs::read(&settings).unwrap();
+        let text = String::from_utf8(first_bytes.clone()).unwrap();
+        for script in [
+            "/tokimi-activate.js",
+            "/tokimi-mode-tracker.js",
+            "/tokimi-run.js",
+            "/tokimi-compress-output.js",
+        ] {
+            assert!(
+                text.contains(script),
+                "missing hook {script} in settings.json: {text}"
+            );
+        }
+
+        let second = prepare_account(&a, &host, &cfg, &exec).unwrap();
+        assert!(second.is_ready());
+        assert_eq!(std::fs::read(&settings).unwrap(), first_bytes);
     }
 }
