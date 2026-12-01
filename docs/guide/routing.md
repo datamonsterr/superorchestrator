@@ -158,7 +158,7 @@ The web Routing page shows the same report in its Insights panel, and the TUI Le
 ## How the router decides
 
 1. **Eligible models.** A listed model is eligible when its harness has an enabled account that is signed in, not flagged, not in cooldown, has headroom for the model's pool and is below its cap. There is no role filter. A call can exclude models with `exclude` (a list of refs), and accounts with `exclude_accounts`. Claude ranks last (see below).
-2. **Complexity and family.** If a Jev key is set (below) and more than one model is eligible, the decider rates the task against five fixed anchors, from trivial to highly complex, and classifies its primary task family. The router maps the score to a complexity of 0 to 100. Without a key, or when the complexity answer is rejected, the router estimates the complexity from the task's keywords and length. The estimate is 20, 55 or 85.
+2. **Complexity and family.** If a decider key is set (Clef or Jev, see below) and more than one model is eligible, the decider rates the task against five fixed anchors, from trivial to highly complex, and classifies its primary task family. The router maps the score to a complexity of 0 to 100. Without a key, or when the complexity answer is rejected, the router estimates the complexity from the task's keywords and length. The estimate is 20, 55 or 85.
 3. **Level.** The router finds the level that contains that number (see [Level ranges](#level-ranges)). Outside every level, it takes the nearest one.
 4. **Candidates.** The candidates of a level are its eligible listed models, in list order. With an empty `models` list, they are the eligible models of the level's `tier`, in config order. If the level has no candidate, the other levels are tried, nearest first.
 5. **Pick.** Within the level, the first eligible model in the [task family's list](#task-family-preferences) wins when one is available. Otherwise the first eligible model in the level's usual order wins. The rationale explains the selection.
@@ -231,6 +231,73 @@ superorchestrator route "Port the parser to the new API" --agent worker --model 
 - `--explain` prints the decision: the source and value of complexity, the level, the rationale, the alternatives and the `accounts:` line.
 
 The MCP tool `route` takes the same values as `prompt`, `agent`, `exclude`, `exclude_accounts`, `harness`, `account`, `model` and `effort`.
+
+## Clef decider (Workers AI)
+
+Routing can use Cloudflare's [Clef decision models](https://developers.cloudflare.com/workers-ai/concepts/decision-models/) on Workers AI as the decider to score task complexity ([ADR-0006](../adr/0006-decider-scores-complexity.md)). The default decider is set by `router.decider`<!-- default-decider -->.
+
+Clef has two models on Workers AI: `clef-flash` ($0.038 per million input tokens) and `clef` ($0.24 per million input tokens), with no output-token charge.
+
+```toml
+[router]
+decider = "clef"            # or "jev"; env SUPERORCHESTRATOR_DECIDER
+
+[router.clef]
+key_file = "~/.config/superorchestrator/cloudflare.env"   # default; dotenv with CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN
+model = "clef-flash"        # default; or "clef"; env SUPERORCHESTRATOR_CLEF_MODEL
+endpoint = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}"
+timeout = "10s"
+on_unreachable = "error"    # or "heuristic"; applies when Clef fails and no Jev key exists
+# min_confidence = 0.4      # optional; overrides router.policy.min_confidence for Clef answers
+```
+
+`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` set in the environment beat `key_file`. `SUPERORCHESTRATOR_DECIDER` overrides `router.decider`, and `SUPERORCHESTRATOR_CLEF_MODEL` overrides `router.clef.model`.
+
+Fallback order is Clef → Jev (only if an OpenRouter key resolves) → heuristic. When Clef fails and no Jev key exists, `router.clef.on_unreachable` controls whether `route` returns an error (`"error"`) or falls back to the heuristic (`"heuristic"`).
+
+`route --explain` shows `source: clef` when Clef answers:
+
+```text
+route: agy/gemini-3.8-flash-low/low on agy-acc1
+source: clef
+complexity: 8.0 (clef)
+level: trivial
+```
+
+Compare Clef and Jev on the bundled eval set:
+
+```sh
+superorchestrator route eval --require-live --decider clef
+superorchestrator route eval --require-live --decider jev
+```
+
+### Create a Workers AI token
+
+1. Log in to the Cloudflare dashboard and go to **Workers AI** (or open your account home / **Workers & Pages** overview to find your **Account ID**).
+2. Select **Use REST API**, then **Create a Workers AI API Token**. Review the prefilled details, select **Create API Token**, and copy the token. Copy your **Account ID** from **Get Account ID** in the same modal.
+   If you create a custom token instead under **My Profile** → **API Tokens** → **Create Token**, grant **Account** › **Workers AI** › **Read** and **Edit** permissions.
+3. Write `~/.config/superorchestrator/cloudflare.env` with both keys (never commit or share real tokens):
+   ```sh
+   CLOUDFLARE_ACCOUNT_ID=your_account_id
+   CLOUDFLARE_API_TOKEN=your_api_token
+   ```
+4. Restrict the file permissions:
+   ```sh
+   chmod 600 ~/.config/superorchestrator/cloudflare.env
+   ```
+5. Verify the setup:
+   ```sh
+   superorchestrator doctor
+   superorchestrator route --explain fix a typo
+   ```
+
+### Find a System One model
+
+- [Clef](https://developers.cloudflare.com/workers-ai/models/clef/) and [Clef-flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/) on Cloudflare Workers AI, and on Hugging Face ([`Cloudflare/clef`](https://huggingface.co/Cloudflare/clef), [`Cloudflare/clef-flash`](https://huggingface.co/Cloudflare/clef-flash)).
+- [Jev](https://openrouter.ai/typesafe/jev-1.14) on OpenRouter.
+- [Workers AI Decision Models](https://developers.cloudflare.com/workers-ai/concepts/decision-models/) concept page.
+- [awesome-system-one](https://github.com/andyrewlee/awesome-system-one) — curated list of System One (decision) models, runtimes and tools.
+- Self-hosting open weights with Ollama, llama.cpp or vLLM: set `router.clef.endpoint` to your local server URL; the server must speak the same request/response shape.
 
 ## Jev key setup
 

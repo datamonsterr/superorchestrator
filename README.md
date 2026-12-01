@@ -62,6 +62,10 @@ Watch runs from the shell with `superorchestrator runs list` and `superorchestra
 - [Notifications](docs/guide/notifications.md) · [Configuration](docs/guide/config.md) · [Security](docs/guide/security.md)
 - [Troubleshooting](docs/guide/troubleshooting.md) · [Migrating](docs/guide/migrate.md)
 
+## Clef decider
+
+Routing can score task complexity using Cloudflare's Clef decision models (`clef-flash` or `clef`) on Workers AI, falling back to Jev (if an OpenRouter key is configured) and then the heuristic. See [Clef decider (Workers AI)](docs/guide/routing.md#clef-decider-workers-ai) for setup and configuration.
+
 ## Supported platforms and harnesses
 
 | Platform | Support |
