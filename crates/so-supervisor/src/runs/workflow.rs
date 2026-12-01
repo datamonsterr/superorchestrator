@@ -647,6 +647,7 @@ fn spawn_params(req: &StepRequest, workflow: &str, cwd: &Path) -> Result<SpawnPa
     };
     opts.insert("cwd".into(), json!(dir.to_string_lossy()));
     opts.insert("prompt".into(), json!(req.prompt));
+    opts.entry("prose_result").or_insert_with(|| json!(true));
     opts.entry("name").or_insert_with(|| {
         json!(format!(
             "{workflow}: {}",
@@ -1051,5 +1052,31 @@ mod tests {
             us(Some(claude))
         );
         assert_eq!(m.earliest_reset(Some(Harness::Opencode), None).await, None);
+    }
+
+    #[test]
+    fn spawn_params_defaults_prose_result_to_true_and_respects_false() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let default_req = StepRequest {
+            workflow_run_id: "wf1".into(),
+            step_index: 0,
+            phase: None,
+            prompt: "hello".into(),
+            opts: json!({}),
+            stall_ms: None,
+        };
+        let p = spawn_params(&default_req, "wf", dir.path()).unwrap();
+        assert!(p.prose_result);
+
+        let opt_out_req = StepRequest {
+            workflow_run_id: "wf1".into(),
+            step_index: 1,
+            phase: None,
+            prompt: "hello".into(),
+            opts: json!({"prose_result": false}),
+            stall_ms: None,
+        };
+        let p2 = spawn_params(&opt_out_req, "wf", dir.path()).unwrap();
+        assert!(!p2.prose_result);
     }
 }

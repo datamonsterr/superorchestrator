@@ -396,6 +396,34 @@ impl Store {
         Ok(val.and_then(|n| u32::try_from(n).ok()))
     }
 
+    /// Stores whether a run opted out of terse RunReport JSON final instructions.
+    pub fn set_run_prose_result(&self, run_id: &str, prose: bool) -> Result<()> {
+        self.conn().execute(
+            "INSERT INTO run_meta (run_id, prose_result) VALUES (?1, ?2) \
+             ON CONFLICT(run_id) DO UPDATE SET prose_result = excluded.prose_result",
+            params![run_id, i64::from(prose)],
+        )?;
+        Ok(())
+    }
+
+    /// Whether a run opted out of terse RunReport JSON final instructions.
+    pub fn get_run_prose_result(&self, run_id: &str) -> Result<bool> {
+        let val: Option<i64> = self
+            .conn()
+            .query_row(
+                "SELECT prose_result FROM run_meta WHERE run_id = ?1",
+                [run_id],
+                |r| r.get(0),
+            )
+            .map(Some)
+            .or_else(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                e => Err(e),
+            })?
+            .flatten();
+        Ok(val.is_some_and(|n| n != 0))
+    }
+
     /// Stores how a run was routed (the caller's pins as JSON), for failover.
     pub fn set_run_route(&self, run_id: &str, route_json: &str) -> Result<()> {
         self.conn().execute(
@@ -1786,5 +1814,17 @@ pub(crate) mod tests {
         assert_eq!(s.get_run_check_attempts(&r.id).unwrap(), Some(0));
         s.set_run_check_attempts(&r.id, 3).unwrap();
         assert_eq!(s.get_run_check_attempts(&r.id).unwrap(), Some(3));
+    }
+
+    #[test]
+    fn prose_result_roundtrip() {
+        let (s, sid) = setup();
+        let r = run(&sid, None);
+        s.insert_run(&r).unwrap();
+        assert!(!s.get_run_prose_result(&r.id).unwrap());
+        s.set_run_prose_result(&r.id, true).unwrap();
+        assert!(s.get_run_prose_result(&r.id).unwrap());
+        s.set_run_prose_result(&r.id, false).unwrap();
+        assert!(!s.get_run_prose_result(&r.id).unwrap());
     }
 }

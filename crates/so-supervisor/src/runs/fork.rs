@@ -115,9 +115,12 @@ impl RunManager {
             timeout_ms: src.timeout_ms,
         };
         let mgr = self.clone();
-        tokio::spawn(async move { mgr.enqueue(row, Vec::new(), None, Some(native), None).await })
-            .await
-            .map_err(crate::dispatch::internal)??;
+        tokio::spawn(async move {
+            mgr.enqueue(row, Vec::new(), None, false, Some(native), None)
+                .await
+        })
+        .await
+        .map_err(crate::dispatch::internal)??;
         let row = self.resolve_run(&id).await?;
         Ok(SpawnResult {
             run_id: id,
