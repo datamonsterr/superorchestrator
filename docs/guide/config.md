@@ -209,6 +209,7 @@ Used when a spawn and its agent name no harness, model or effort.
 | Key | Default | Meaning |
 |---|---|---|
 | `check_attempts` | `2` | How many times failed checks are sent back to the run before it is marked blocked; `0` disables retries |
+| `ci_wait_secs` | `1800` | Maximum seconds `ci` waits while checks are pending or not yet registered |
 | `summary_cap` | `1500` | Character cap for rendered CI failure summaries |
 
 ### `[review.clairic]`

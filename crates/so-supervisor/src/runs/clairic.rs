@@ -1,8 +1,6 @@
 //! Fail-open Cloudflare Workers AI ("Clairic") client for CI failure extraction.
 //! Credentials and raw CI log text are never logged.
 
-#![allow(dead_code)] // Wired into review_gate in T3.
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 

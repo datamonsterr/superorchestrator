@@ -60,6 +60,11 @@ const PARAM_DOCS: &[(&str, &str, &str)] = &[
         "checks",
         "ci, pr_threads; cmd:<shell> only at depth 0",
     ),
+    (
+        "spawn_agent",
+        "check_attempts",
+        "max check retries before blocked",
+    ),
     ("spawn_agent", "timeout", "e.g. 30m"),
     (
         "wait_agent",
@@ -371,6 +376,8 @@ mod tests {
         assert_eq!(spawn["properties"]["max_turns"]["type"], "integer");
         assert_eq!(spawn["properties"]["wait"]["type"], "boolean");
         assert_eq!(spawn["properties"]["checks"]["items"]["type"], "string");
+        assert_eq!(spawn["properties"]["check_attempts"]["type"], "integer");
+        assert!(spawn["properties"]["check_attempts"]["description"].is_string());
         let get = Value::Object((*tool("get_run")).clone());
         assert_eq!(get["required"], serde_json::json!(["run"]));
         assert!(get["properties"]["verbose"].is_object());

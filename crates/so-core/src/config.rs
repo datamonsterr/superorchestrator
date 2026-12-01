@@ -648,6 +648,8 @@ impl Orchestrator {
 pub struct Review {
     /// How many times failed checks are sent back to the run before it is marked blocked; 0 = never.
     pub check_attempts: u32,
+    /// Maximum seconds to wait while CI checks are pending or not yet registered.
+    pub ci_wait_secs: u64,
     /// Character cap for rendered CI failure summaries.
     pub summary_cap: usize,
     pub clairic: Clairic,
@@ -657,6 +659,7 @@ impl Default for Review {
     fn default() -> Self {
         Self {
             check_attempts: 2,
+            ci_wait_secs: 1800,
             summary_cap: 1500,
             clairic: Clairic::default(),
         }
@@ -1913,6 +1916,7 @@ mod tests {
     fn review_defaults_and_get_set() {
         let mut c = Config::default();
         assert_eq!(c.review.check_attempts, 2);
+        assert_eq!(c.review.ci_wait_secs, 1800);
         assert_eq!(c.review.summary_cap, 1500);
         assert!(c.review.clairic.enabled);
         assert_eq!(
@@ -1939,6 +1943,8 @@ mod tests {
 
         c.set("review.check_attempts", "0").unwrap();
         assert_eq!(c.review.check_attempts, 0);
+        c.set("review.ci_wait_secs", "60").unwrap();
+        assert_eq!(c.review.ci_wait_secs, 60);
         c.set("review.summary_cap", "2000").unwrap();
         assert_eq!(c.review.summary_cap, 2000);
         c.set("review.clairic.enabled", "false").unwrap();

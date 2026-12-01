@@ -1,7 +1,5 @@
 //! Pure rules-based extraction of CI failure logs and unresolved PR review threads (SPEC 7.5).
 
-#![allow(dead_code)] // Wired into review_gate in T3.
-
 use serde_json::{Value, json};
 
 /// GraphQL query for `gh api graphql`, extending `THREADS_QUERY` in `review.rs` with per-thread
@@ -160,6 +158,25 @@ pub(crate) fn extract(log: &str, workflow: Option<&str>) -> FailureSummary {
     }
     summary.step = error_step.unwrap_or(last_step);
     summary
+}
+
+/// Strips ISO timestamps and ANSI escape sequences from raw `--log-failed` output.
+pub(crate) fn clean_log(log: &str) -> String {
+    let mut out = String::with_capacity(log.len());
+    for raw_line in log.lines() {
+        let (job, step, text) = parse_log_line(raw_line);
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        if !job.is_empty() && !step.is_empty() {
+            out.push_str(job);
+            out.push('\t');
+            out.push_str(step);
+            out.push('\t');
+        }
+        out.push_str(&text);
+    }
+    out
 }
 
 /// Fail-open summary: cleaned last lines of `log` within `cap` chars.
@@ -696,7 +713,7 @@ fn parse_go_loc(line: &str) -> Option<String> {
     Some(format!("{file}:{line_no}"))
 }
 
-fn truncate_chars(s: &str, cap: usize) -> String {
+pub(crate) fn truncate_chars(s: &str, cap: usize) -> String {
     if cap == 0 {
         return String::new();
     }
