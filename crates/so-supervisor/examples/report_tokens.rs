@@ -3,13 +3,17 @@
 //!
 //! Never writes to the live database and never prints result text, prompts, or API tokens.
 
-use std::io::Write;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+#[path = "common/mod.rs"]
+mod common;
 
+use std::io::Write;
+
+use common::{
+    ALL_EVENTS, BoxResult, DEFAULT_DB_PATH, Tokenizer, format_source, format_status, median_f64,
+    median_usize, open_read_only_copy,
+};
 use serde_json::{Value, json};
 use so_core::config::Report as ReportConfig;
-use so_core::expand_tilde;
 use so_core::proto::{MessageView, RunView, UsageTotals};
 use so_core::report::{Checkpoint, ReportSource, ReportStatus};
 use so_core::{EventType, RunState};
@@ -17,72 +21,8 @@ use so_mcp::compact;
 use so_store::{RunRow, Store};
 use so_supervisor::services::clairic;
 
-const DEFAULT_DB_PATH: &str = "~/.config/superorchestrator/state.db";
 const RUN_LIMIT: usize = 10;
 const RECENT_EVENTS: usize = 50;
-const ALL_EVENTS: usize = 1_000_000;
-
-type BoxResult<T> = Result<T, Box<dyn std::error::Error>>;
-
-enum Tokenizer {
-    TiktokenO200k,
-    CharsDiv4,
-}
-
-impl Tokenizer {
-    fn detect() -> Self {
-        let ok = Command::new("python3")
-            .args(["-c", "import tiktoken; tiktoken.get_encoding('o200k_base')"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
-        if ok {
-            Self::TiktokenO200k
-        } else {
-            Self::CharsDiv4
-        }
-    }
-
-    fn label(&self) -> &'static str {
-        match self {
-            Self::TiktokenO200k => "tiktoken (o200k_base)",
-            Self::CharsDiv4 => "chars/4 (tiktoken unavailable)",
-        }
-    }
-
-    fn count_batch(&self, texts: &[String]) -> BoxResult<Vec<usize>> {
-        match self {
-            Self::CharsDiv4 => Ok(texts
-                .iter()
-                .map(|s| s.chars().count().div_ceil(4))
-                .collect()),
-            Self::TiktokenO200k => {
-                let mut child = Command::new("python3")
-                    .args([
-                        "-c",
-                        "import json, sys, tiktoken; enc = tiktoken.get_encoding('o200k_base'); print(json.dumps([len(enc.encode(t)) for t in json.load(sys.stdin)]))",
-                    ])
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .spawn()?;
-                if let Some(mut stdin) = child.stdin.take() {
-                    serde_json::to_writer(&mut stdin, texts)?;
-                }
-                let output = child.wait_with_output()?;
-                if !output.status.success() {
-                    return Err(format!(
-                        "tiktoken failed: {}",
-                        String::from_utf8_lossy(&output.stderr)
-                    )
-                    .into());
-                }
-                Ok(serde_json::from_slice(&output.stdout)?)
-            }
-        }
-    }
-}
 
 struct RowStats {
     id_prefix: String,
@@ -94,25 +34,6 @@ struct RowStats {
     wait_after: usize,
     clairic_input_tokens: Option<u64>,
     cost_usd: Option<f64>,
-}
-
-fn format_status(s: ReportStatus) -> &'static str {
-    match s {
-        ReportStatus::Done => "done",
-        ReportStatus::Blocked => "blocked",
-        ReportStatus::Partial => "partial",
-        ReportStatus::Failed => "failed",
-        ReportStatus::Unknown => "unknown",
-    }
-}
-
-fn format_source(s: ReportSource) -> &'static str {
-    match s {
-        ReportSource::Child => "child",
-        ReportSource::Clairic => "clairic",
-        ReportSource::Gate => "gate",
-        ReportSource::None => "none",
-    }
 }
 
 fn build_raw_run_view(
@@ -202,34 +123,6 @@ fn wait_agent_before_view(raw_no_report: &Value) -> Value {
     compact::wait_view(&json!({}), vec![finished])
 }
 
-fn median_usize(values: &[usize]) -> f64 {
-    if values.is_empty() {
-        return 0.0;
-    }
-    let mut sorted = values.to_vec();
-    sorted.sort_unstable();
-    let mid = sorted.len() / 2;
-    if sorted.len().is_multiple_of(2) {
-        (sorted[mid - 1] + sorted[mid]) as f64 / 2.0
-    } else {
-        sorted[mid] as f64
-    }
-}
-
-fn median_f64(values: &[f64]) -> f64 {
-    if values.is_empty() {
-        return 0.0;
-    }
-    let mut sorted = values.to_vec();
-    sorted.sort_by(|a, b| a.total_cmp(b));
-    let mid = sorted.len() / 2;
-    if sorted.len().is_multiple_of(2) {
-        (sorted[mid - 1] + sorted[mid]) / 2.0
-    } else {
-        sorted[mid]
-    }
-}
-
 fn pct_reduction(before: usize, after: usize) -> f64 {
     if before == 0 {
         return 0.0;
@@ -242,25 +135,7 @@ async fn main() -> BoxResult<()> {
     let db_arg = std::env::args()
         .nth(1)
         .unwrap_or_else(|| DEFAULT_DB_PATH.to_string());
-    let src_db: PathBuf = expand_tilde(&db_arg)?;
-    if !src_db.exists() {
-        return Err(format!("database not found: {}", src_db.display()).into());
-    }
-
-    let tmp_dir = tempfile::tempdir()?;
-    let copy_db = tmp_dir.path().join("state.db");
-    std::fs::copy(&src_db, &copy_db)?;
-    for suffix in ["-wal", "-shm"] {
-        let src_sidecar = PathBuf::from(format!("{}{}", src_db.display(), suffix));
-        if src_sidecar.exists() {
-            let dst_sidecar = tmp_dir.path().join(format!("state.db{suffix}"));
-            let _ = std::fs::copy(&src_sidecar, &dst_sidecar);
-        }
-    }
-    // Migrate only the temp copy if the live DB is on an older schema (e.g., pre-V10 without
-    // `checkpoints_json`/`report_json`), then reopen the temp copy read-only.
-    drop(Store::open(&copy_db)?);
-    let store = Store::open_read_only(&copy_db)?;
+    let (_tmp_dir, store, _src_db) = open_read_only_copy(&db_arg)?;
 
     let recent = store.list_recent_runs(1000)?;
     let selected: Vec<RunRow> = recent
