@@ -180,6 +180,8 @@ struct Inner {
     launch_delay_ms: AtomicU64,
     /// How long a question may wait before `question_waiting_10m` fires.
     question_notify_ms: AtomicU64,
+    /// Test hook: override the Clairic API base URL.
+    clairic_base_url: Mutex<Option<String>>,
 }
 
 impl Drop for Inner {
@@ -249,6 +251,7 @@ impl RunManager {
             ),
             launch_delay_ms: AtomicU64::new(0),
             question_notify_ms: AtomicU64::new(600_000),
+            clairic_base_url: Mutex::default(),
         });
         queue::spawn_drainer(&inner, drain_wake);
         reconcile::spawn_resumer(&inner, resume_rx);
@@ -353,6 +356,18 @@ impl RunManager {
     #[doc(hidden)]
     pub fn set_fault_gate_result(&self, on: bool) {
         self.inner.fault_gate_result.store(on, Ordering::SeqCst);
+    }
+
+    /// Test hook: override the Clairic API base URL.
+    #[doc(hidden)]
+    pub fn set_clairic_base_url(&self, url: impl Into<String>) {
+        *lock(&self.inner.clairic_base_url) = Some(url.into());
+    }
+
+    pub(crate) fn clairic_base_url(&self) -> String {
+        lock(&self.inner.clairic_base_url)
+            .clone()
+            .unwrap_or_else(|| crate::services::clairic::DEFAULT_BASE_URL.to_string())
     }
 
     /// Test hook: how long a harness may take to start.

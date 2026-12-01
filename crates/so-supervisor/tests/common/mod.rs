@@ -182,6 +182,7 @@ impl Env {
         // instrumented fake harness would then write `default_*.profraw` into its cwd
         // (the run worktree) and dirty it, so pass the profile path through.
         config.accounts.pass_env = vec!["LLVM_PROFILE_FILE".into()];
+        config.report.key_file = dir.path().join("no-cloudflare.env").display().to_string();
         Env {
             paths: Paths::from_dir(cfg),
             sock,

@@ -492,6 +492,28 @@ impl RunManager {
                 return Gate::Entered;
             }
         };
+        if failed.is_empty() {
+            self.build_and_store_report(run_id, result_json.as_deref(), None)
+                .await;
+        } else {
+            let blockers = failed
+                .iter()
+                .map(|f| {
+                    if f.detail.is_empty() {
+                        f.name.clone()
+                    } else {
+                        format!("{}: {}", f.name, excerpt(&f.detail, 200))
+                    }
+                })
+                .collect();
+            let report = so_core::RunReport::blocked(blockers, so_core::ReportSource::Gate);
+            if let Ok(report_json) = serde_json::to_string(&report) {
+                let id = run_id.to_string();
+                if let Err(e) = self.db(move |s| s.set_run_report(&id, &report_json)).await {
+                    tracing::warn!(%run_id, error = %e.message, "could not store gate report");
+                }
+            }
+        }
         let id = run_id.to_string();
         let moved = self
             .db_raw(move |s| s.update_run_state(&id, RunState::Running, RunState::PendingReview))

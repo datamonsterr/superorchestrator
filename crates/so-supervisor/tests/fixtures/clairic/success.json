@@ -1,0 +1,248 @@
+{
+  "result": {
+    "model": "clairic-27b",
+    "answers": {
+      "status": {
+        "type": "enum",
+        "value": "done",
+        "valid": true,
+        "complete": true,
+        "decoder": "parallel-ar-json-scalar-v1",
+        "tokens": 4,
+        "raw": "\"done\"",
+        "span": [
+          294,
+          298
+        ],
+        "p_null": 3.2241559891625255e-08,
+        "p_null_method": "ar_first_token_null_probability",
+        "confidence": 0.982663440990147,
+        "log_probability": -0.017488596920884447,
+        "confidence_method": "ar_sequence_probability",
+        "span_method": "unique_literal_match"
+      },
+      "blockers": {
+        "type": "list",
+        "value": [],
+        "confidences": [],
+        "confidence": 0.9932929167105405,
+        "valid": true,
+        "complete": true,
+        "p_null": 0.9932929167105405,
+        "p_null_method": "first_item_null_probability",
+        "p_nulls": [],
+        "log_probability": -0.006729676853865385,
+        "confidence_method": "ar_sequence_probability",
+        "spans": []
+      },
+      "pr_url": {
+        "type": "text",
+        "value": "https://github.com/org/repo/pull/42",
+        "valid": true,
+        "complete": true,
+        "decoder": "parallel-ar-json-scalar-v1",
+        "tokens": 14,
+        "raw": "\"https://github.com/org/repo/pull/42\"",
+        "span": [
+          218,
+          253
+        ],
+        "grounding_method": "literal_source",
+        "span_method": "unique_literal_match",
+        "p_null": 0.0004303417979238912,
+        "p_null_method": "ar_first_token_null_probability",
+        "confidence": 0.9989882649425517,
+        "log_probability": -0.0010122472068303523,
+        "confidence_method": "ar_sequence_probability"
+      },
+      "tests_passed": {
+        "type": "number",
+        "value": 14,
+        "valid": true,
+        "complete": true,
+        "decoder": "parallel-ar-json-scalar-v1",
+        "tokens": 3,
+        "raw": "14",
+        "span": [
+          187,
+          189
+        ],
+        "p_null": 3.089112149242632e-06,
+        "p_null_method": "ar_first_token_null_probability",
+        "confidence": 0.9996278166904556,
+        "log_probability": -0.00037225258694206786,
+        "confidence_method": "ar_sequence_probability",
+        "span_method": "unique_literal_match"
+      },
+      "tests_failed": {
+        "type": "number",
+        "value": 0,
+        "valid": true,
+        "complete": true,
+        "decoder": "parallel-ar-json-scalar-v1",
+        "tokens": 2,
+        "raw": "0",
+        "span": null,
+        "p_null": 5.042966809030794e-07,
+        "p_null_method": "ar_first_token_null_probability",
+        "confidence": 0.9998988015563536,
+        "log_probability": -0.0001012035645544529,
+        "confidence_method": "ar_sequence_probability"
+      },
+      "changed_files": {
+        "type": "list",
+        "value": [
+          "crates/so-supervisor/src/services/clairic.rs",
+          "crates/so-supervisor/src/runs/lifecycle.rs"
+        ],
+        "confidences": [
+          0.9870218353502282,
+          0.9375694871593141
+        ],
+        "confidence": 0.9235640302661485,
+        "valid": true,
+        "complete": true,
+        "p_null": 0.012431517300842599,
+        "p_null_method": "first_item_null_probability",
+        "p_nulls": [
+          0.012431517300842599,
+          0.06008465758398195
+        ],
+        "log_probability": -0.07951514740293675,
+        "confidence_method": "ar_sequence_probability",
+        "spans": [
+          [
+            34,
+            78
+          ],
+          [
+            97,
+            139
+          ]
+        ]
+      },
+      "next": {
+        "type": "text",
+        "value": "review and merge",
+        "valid": true,
+        "complete": true,
+        "decoder": "parallel-ar-json-scalar-v1",
+        "tokens": 6,
+        "raw": "\"review and merge\"",
+        "span": [
+          261,
+          277
+        ],
+        "grounding_method": "literal_source",
+        "span_method": "unique_literal_match",
+        "p_null": 0.005910815729857362,
+        "p_null_method": "ar_first_token_null_probability",
+        "confidence": 0.9909411880145387,
+        "log_probability": -0.00910009251356314,
+        "confidence_method": "ar_sequence_probability"
+      },
+      "notes": {
+        "type": "text",
+        "value": "Implemented the Clairic client in crates/so-supervisor/src/services/clairic.rs and wired it into crates/so-supervisor/src/runs/lifecycle.rs. Ran cargo clippy (0 warnings) and cargo test: 14 passed, 0 failed. Opened PR https://github.com/org/repo/pull/42. Next: review and merge.",
+        "valid": true,
+        "complete": true,
+        "decoder": "parallel-ar-json-scalar-v1",
+        "tokens": 78,
+        "raw": "\"Implemented the Clairic client in crates/so-supervisor/src/services/clairic.rs and wired it into crates/so-supervisor/src/runs/lifecycle.rs. Ran cargo clippy (0 warnings) and cargo test: 14 passed, 0 failed. Opened PR https://github.com/org/repo/pull/42. Next: review and merge.\"",
+        "span": [
+          0,
+          278
+        ],
+        "grounding_method": "literal_source",
+        "span_method": "unique_literal_match",
+        "p_null": 0.11871732218438245,
+        "p_null_method": "ar_first_token_null_probability",
+        "confidence": 0.2835783692881193,
+        "log_probability": -1.2602667591366838,
+        "confidence_method": "ar_sequence_probability"
+      },
+      "cp_0_met": {
+        "type": "boolean",
+        "value": true,
+        "valid": true,
+        "complete": true,
+        "decoder": "parallel-ar-json-scalar-v1",
+        "tokens": 2,
+        "raw": "true",
+        "span": null,
+        "p_null": 0.000203398525679951,
+        "p_null_method": "ar_first_token_null_probability",
+        "confidence": 0.9996566759503591,
+        "log_probability": -0.00034338299883529544,
+        "confidence_method": "ar_sequence_probability"
+      },
+      "cp_0_evidence": {
+        "type": "text",
+        "value": "Ran cargo clippy (0 warnings)",
+        "valid": true,
+        "complete": true,
+        "decoder": "parallel-ar-json-scalar-v1",
+        "tokens": 11,
+        "raw": "\"Ran cargo clippy (0 warnings)\"",
+        "span": [
+          141,
+          170
+        ],
+        "grounding_method": "literal_source",
+        "span_method": "unique_literal_match",
+        "p_null": 0.0002569060955618959,
+        "p_null_method": "ar_first_token_null_probability",
+        "confidence": 0.7295860524581279,
+        "log_probability": -0.3152779571013866,
+        "confidence_method": "ar_sequence_probability"
+      },
+      "cp_1_met": {
+        "type": "boolean",
+        "value": true,
+        "valid": true,
+        "complete": true,
+        "decoder": "parallel-ar-json-scalar-v1",
+        "tokens": 2,
+        "raw": "true",
+        "span": null,
+        "p_null": 0.00015842430491931086,
+        "p_null_method": "ar_first_token_null_probability",
+        "confidence": 0.9997666426842999,
+        "log_probability": -0.00023338454775512218,
+        "confidence_method": "ar_sequence_probability"
+      },
+      "cp_1_evidence": {
+        "type": "text",
+        "value": "cargo test: 14 passed, 0 failed",
+        "valid": true,
+        "complete": true,
+        "decoder": "parallel-ar-json-scalar-v1",
+        "tokens": 14,
+        "raw": "\"cargo test: 14 passed, 0 failed\"",
+        "span": [
+          175,
+          206
+        ],
+        "grounding_method": "literal_source",
+        "span_method": "unique_literal_match",
+        "p_null": 0.00019973760054566652,
+        "p_null_method": "ar_first_token_null_probability",
+        "confidence": 0.48479525422432534,
+        "log_probability": -0.7240286334161894,
+        "confidence_method": "ar_sequence_probability"
+      }
+    },
+    "truncated": false,
+    "usage": {
+      "state_tokens": 100,
+      "image_tokens": 0,
+      "schema_tokens": 3703,
+      "input_tokens": 6303,
+      "output_tokens": 194,
+      "passes": 78
+    }
+  },
+  "success": true,
+  "errors": [],
+  "messages": []
+}

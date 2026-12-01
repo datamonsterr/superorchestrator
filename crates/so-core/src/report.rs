@@ -89,6 +89,7 @@ impl std::fmt::Display for ReportSource {
 pub struct CheckpointResult {
     pub id: String,
     pub met: bool,
+    #[serde(default)]
     pub evidence: String,
 }
 
@@ -144,6 +145,11 @@ impl RunReport {
             return None;
         }
         let mut fields = fields.clone();
+        for key in ["checkpoints", "blockers", "changed_files"] {
+            if fields.get(key).is_some_and(Value::is_null) {
+                fields.remove(key);
+            }
+        }
         fields.insert("source".into(), Value::String("child".into()));
         let mut report: Self = serde_json::from_value(Value::Object(fields)).ok()?;
         if report.status == ReportStatus::Unknown {

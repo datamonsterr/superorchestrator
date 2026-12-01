@@ -71,6 +71,30 @@ fn defaults_omitted_fields_and_round_trips_a_gate_report() {
 }
 
 #[test]
+fn treats_null_arrays_as_empty_and_missing_checkpoint_evidence_as_empty_string() {
+    let report = RunReport::from_value(&json!({
+        "status": "done",
+        "checkpoints": null,
+        "blockers": null,
+        "changed_files": null
+    }))
+    .unwrap();
+    assert!(report.checkpoints.is_empty());
+    assert!(report.blockers.is_empty());
+    assert!(report.changed_files.is_empty());
+
+    let cp_report = RunReport::from_value(&json!({
+        "status": "done",
+        "checkpoints": [{"id": "lint", "met": true}]
+    }))
+    .unwrap();
+    assert_eq!(cp_report.checkpoints.len(), 1);
+    assert_eq!(cp_report.checkpoints[0].id, "lint");
+    assert!(cp_report.checkpoints[0].met);
+    assert_eq!(cp_report.checkpoints[0].evidence, "");
+}
+
+#[test]
 fn rejects_missing_unknown_and_invalid_statuses_and_wrong_types() {
     for value in [
         json!(["done"]),
@@ -79,11 +103,10 @@ fn rejects_missing_unknown_and_invalid_statuses_and_wrong_types() {
         json!({"status": "finished"}),
         json!({"status": "Done"}),
         json!({"status": false}),
-        json!({"status": "done", "checkpoints": null}),
         json!({"status": "done", "checkpoints": [["lint", true, "passed"]]}),
         json!({"status": "done", "checkpoints": [{"id": "lint", "met": "true", "evidence": ""}]}),
         json!({"status": "done", "checkpoints": [{"id": "lint", "met": true, "evidence": 12}]}),
-        json!({"status": "done", "checkpoints": [{"id": "lint", "met": true}]}),
+        json!({"status": "done", "checkpoints": [{"id": "lint", "met": true, "evidence": null}]}),
         json!({"status": "done", "blockers": [false]}),
         json!({"status": "done", "pr_url": []}),
         json!({"status": "done", "tests": [1, 0]}),

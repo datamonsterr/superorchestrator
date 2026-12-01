@@ -1,0 +1,11 @@
+{
+  "success": false,
+  "errors": [
+    {
+      "code": 500,
+      "message": "internal server error"
+    }
+  ],
+  "messages": [],
+  "result": {}
+}
