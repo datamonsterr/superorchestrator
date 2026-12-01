@@ -818,6 +818,7 @@ fn prepare_tokimi_for_harness(
                 10,
             )?;
             let h_str = home.to_string_lossy().into_owned();
+            let h_xdg = home.join(".config").to_string_lossy().into_owned();
             exec.run(
                 node,
                 &[
@@ -827,7 +828,10 @@ fn prepare_tokimi_for_harness(
                     "--only".into(),
                     "antigravity".into(),
                 ],
-                &[("TOKIMI_HOME".into(), h_str)],
+                &[
+                    ("TOKIMI_HOME".into(), h_str),
+                    ("XDG_CONFIG_HOME".into(), h_xdg),
+                ],
                 home,
             )
         }
@@ -1757,6 +1761,25 @@ mod tests {
         let hooks = h.join(".gemini/config/hooks.json");
         let first_bytes = std::fs::read(&hooks).unwrap();
         assert!(h.join(".gemini/config/mcp_config.json").is_file());
+
+        let calls = exec.calls.borrow();
+        assert_eq!(calls.len(), 1);
+        assert!(calls[0].args.ends_with(&[
+            "mcp".into(),
+            "wrap".into(),
+            "--only".into(),
+            "antigravity".into()
+        ]));
+        let wrap_env = &calls[0].env;
+        assert_eq!(
+            FakeExec::env_val(wrap_env, "TOKIMI_HOME").unwrap(),
+            h.to_string_lossy()
+        );
+        assert_eq!(
+            FakeExec::env_val(wrap_env, "XDG_CONFIG_HOME").unwrap(),
+            h.join(".config").to_string_lossy()
+        );
+        drop(calls);
 
         prepare_account(&a, &host, &cfg, &exec).unwrap();
         assert_eq!(std::fs::read(&hooks).unwrap(), first_bytes);
