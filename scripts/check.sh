@@ -32,4 +32,6 @@ if [ "$run_web" = 1 ]; then
   pnpm -C web build
 fi
 
+scripts/check-readme.sh
+
 echo "check: ok"
