@@ -41,6 +41,16 @@ pub enum AccountsError {
     OverlappingHome { path: PathBuf, existing: String },
     #[error("refusing to purge {path}: {reason}")]
     UnsafePurge { path: PathBuf, reason: String },
+    #[error("invalid JSON in {path}: {reason}")]
+    InvalidJson { path: PathBuf, reason: String },
+    #[error("command `{program}` failed: {reason}")]
+    CommandFailed { program: String, reason: String },
+    #[error("context tool `{tool}` failed for account `{account}`: {reason}")]
+    ContextTool {
+        account: String,
+        tool: String,
+        reason: String,
+    },
 }
 
 impl AccountsError {

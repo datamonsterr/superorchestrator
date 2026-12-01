@@ -218,7 +218,10 @@ impl From<AccountsError> for ApiError {
             | AccountsError::OverlappingHome { .. }
             | AccountsError::UnsafePurge { .. }
             | AccountsError::ShadowsCommand { .. }
-            | AccountsError::WrapperIsSelf { .. } => Self::invalid(e.to_string()),
+            | AccountsError::WrapperIsSelf { .. }
+            | AccountsError::InvalidJson { .. }
+            | AccountsError::CommandFailed { .. }
+            | AccountsError::ContextTool { .. } => Self::invalid(e.to_string()),
         }
     }
 }

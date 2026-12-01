@@ -247,6 +247,7 @@ impl RunManager {
         fork: bool,
     ) -> Result<LaunchSpec, String> {
         let launch = self.launch_for(account).map_err(|e| e.message)?;
+        self.ensure_context_tools(row, account).await?;
         let run_dir = self.inner.paths.run_dir(&row.id);
         let dir = run_dir.clone();
         self.blocking(move || create_private_dir(&dir))
