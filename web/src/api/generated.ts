@@ -117,6 +117,17 @@ export interface Check {
 /** Model ref `harness/model[/effort]`, for example `codex/gpt-6.1-sol/high` or `opencode/opencode/deepseek-v4.1-flash-free` */
 export type Choice = string;
 
+/** Cloudflare Workers AI ("Clairic") client settings for CI log extraction. */
+export interface Clairic {
+  enabled?: boolean;
+  endpoint?: string;
+  key_file?: string;
+  max_log_bytes?: number;
+  min_confidence?: number;
+  model?: string;
+  timeout_ms?: number;
+}
+
 /** The whole of `config.toml`. Every section is optional in the file. */
 export interface Config {
   accounts?: AccountsCfg;
@@ -124,6 +135,7 @@ export interface Config {
   limits?: Limits;
   notifications?: Notifications;
   orchestrator?: Orchestrator;
+  review?: Review;
   router?: Router;
   runs?: Runs;
   supervisor?: Supervisor;
@@ -524,6 +536,17 @@ export interface PruneResult {
 
 export interface RejectBody {
   feedback: string;
+}
+
+/** Review gate and CI failure summary settings. */
+export interface Review {
+  /** How many times failed checks are sent back to the run before it is marked blocked; 0 = never. */
+  check_attempts?: number;
+  /** Maximum seconds to wait while CI checks are pending or not yet registered. */
+  ci_wait_secs?: number;
+  clairic?: Clairic;
+  /** Character cap for rendered CI failure summaries. */
+  summary_cap?: number;
 }
 
 export interface RouteAlternative {
