@@ -101,6 +101,8 @@ impl RunManager {
             review: false,
             output_schema: None,
             result_json: None,
+            checkpoints_json: None,
+            report_json: None,
             error_kind: None,
             prompt: Some(p.prompt),
             created_at: Utc::now(),

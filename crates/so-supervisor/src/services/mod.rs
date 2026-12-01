@@ -1,6 +1,7 @@
 //! Operations shared by the CLI and the web API, so neither duplicates the other.
 
 pub mod accounts;
+pub mod clairic;
 pub mod decider;
 pub mod insights;
 pub mod models;

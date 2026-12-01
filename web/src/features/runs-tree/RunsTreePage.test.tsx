@@ -227,6 +227,69 @@ describe('RunsTreePage', () => {
     expect(screen.getByText('Linting passed with zero warnings.')).toBeInTheDocument()
   })
 
+  it('renders stored run.report with null optional fields and enriches checkpoint text from run.checkpoints', async () => {
+    const user = userEvent.setup()
+    mockRuns([
+      makeRun({
+        run_id: 'run-stored-report',
+        name: 'stored-report-task',
+        state: 'succeeded',
+        checkpoints: [{ id: 'cp-1', text: 'All unit tests pass' }],
+        report: {
+          status: 'done',
+          checkpoints: [{ id: 'cp-1', met: true, evidence: 'vitest green' }],
+          blockers: [],
+          changed_files: ['web/src/App.tsx'],
+          pr_url: null,
+          tests: null,
+          next: null,
+          notes: null,
+          source: 'clairic',
+        },
+        result: 'Raw text that should stay hidden when report is shown',
+      }),
+    ])
+
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: /Details for stored-report-task/i }))
+
+    expect(screen.getByText('done')).toBeInTheDocument()
+    expect(screen.getByText('1/1 met')).toBeInTheDocument()
+    expect(screen.getByText('All unit tests pass')).toBeInTheDocument()
+    expect(screen.getByText('vitest green')).toBeInTheDocument()
+    expect(screen.queryByText(/Raw text that should stay hidden/i)).not.toBeInTheDocument()
+  })
+
+  it('treats report status unknown as no structured report and falls back to raw result', async () => {
+    const user = userEvent.setup()
+    mockRuns([
+      makeRun({
+        run_id: 'run-unknown-report',
+        name: 'unknown-report-task',
+        state: 'succeeded',
+        report: {
+          status: 'unknown',
+          checkpoints: [],
+          blockers: [],
+          changed_files: [],
+          pr_url: null,
+          tests: null,
+          next: null,
+          notes: null,
+          source: 'none',
+        },
+        result: 'Plain text output from run',
+      }),
+    ])
+
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: /Details for unknown-report-task/i }))
+
+    expect(screen.queryByText(/^Report:/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Checkpoints/i)).not.toBeInTheDocument()
+    expect(screen.getByText('Plain text output from run')).toBeInTheDocument()
+  })
+
   it('filters by active-only toggle and folder text', async () => {
     const user = userEvent.setup()
     mockRuns([

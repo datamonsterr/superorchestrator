@@ -10,7 +10,10 @@ use so_core::proto::{
     CAP_EXCEEDED, DEPTH_LIMIT, INVALID_PARAMS, INVALID_REQUEST, NOT_FOUND, RpcError, SpawnParams,
     UNAVAILABLE,
 };
-use so_core::{AccountFile, EventType, Harness, HumanDuration, Isolation, RunState, new_id};
+use so_core::{
+    AccountFile, EventType, Harness, HumanDuration, Isolation, RunState, new_id,
+    validate_checkpoints,
+};
 use so_harness::AnyDriver;
 use so_store::{InsertRun, RunRow};
 
@@ -188,6 +191,9 @@ impl RunManager {
                     ctx.depth
                 ),
             ));
+        }
+        if let Some(checkpoints) = &p.checkpoints {
+            validate_checkpoints(checkpoints).map_err(|e| rpc(INVALID_REQUEST, e))?;
         }
         if p.agent.is_none() && p.prompt.as_ref().is_none_or(|s| s.trim().is_empty()) {
             return Err(rpc(INVALID_PARAMS, "prompt is required"));
@@ -418,6 +424,19 @@ impl RunManager {
         run_id: String,
     ) -> R<(String, Vec<String>)> {
         let v = self.validate(ctx, &p).await?;
+        let mut prompt = v.prompt;
+        let checkpoints_json = if let Some(checkpoints) = &p.checkpoints {
+            prompt.push_str("\n\n## Definition of done\n");
+            for checkpoint in checkpoints {
+                prompt.push_str("\n- ");
+                prompt.push_str(&checkpoint.id);
+                prompt.push_str(": ");
+                prompt.push_str(&checkpoint.text);
+            }
+            Some(serde_json::to_string(checkpoints).map_err(internal)?)
+        } else {
+            None
+        };
         let warnings = v.warnings.clone();
         let row = RunRow {
             id: run_id.clone(),
@@ -439,8 +458,10 @@ impl RunManager {
             review: v.review,
             output_schema: p.output_schema.as_ref().map(Value::to_string),
             result_json: None,
+            checkpoints_json,
+            report_json: None,
             error_kind: None,
-            prompt: Some(v.prompt),
+            prompt: Some(prompt),
             created_at: Utc::now(),
             started_at: None,
             finished_at: None,

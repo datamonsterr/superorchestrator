@@ -81,26 +81,9 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
-const checkpointSchema = z.object({
-  id: z.string(),
-  text: z.string().optional(),
-  met: z.boolean(),
-  evidence: z.string().optional(),
-})
-
-const runReportSchema = z.object({
-  status: z.enum(['done', 'blocked', 'partial', 'failed', 'unknown']),
-  checkpoints: z.array(checkpointSchema).optional(),
-  blockers: z.array(z.string()).optional(),
-  pr_url: z
-    .string()
-    .optional()
-    .transform((v) => (v && isHttpUrl(v) ? v : undefined)),
-  tests: z.object({ passed: z.number(), failed: z.number() }).optional(),
-  changed_files: z.array(z.string()).optional(),
-  next: z.string().optional(),
-  notes: z.string().optional(),
-})
+function opt<T extends z.ZodTypeAny>(schema: T) {
+  return schema.nullish().transform((v) => (v === null ? undefined : v))
+}
 
 function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
   const out = { ...obj }
@@ -109,6 +92,29 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
   }
   return out
 }
+
+const checkpointSchema = z
+  .object({
+    id: z.string(),
+    text: opt(z.string()),
+    met: z.boolean(),
+    evidence: opt(z.string()),
+  })
+  .transform(stripUndefined)
+
+const runReportSchema = z.object({
+  status: z.enum(['done', 'blocked', 'partial', 'failed', 'unknown']),
+  checkpoints: opt(z.array(checkpointSchema)),
+  blockers: opt(z.array(z.string())),
+  pr_url: z
+    .string()
+    .nullish()
+    .transform((v) => (v && isHttpUrl(v) ? v : undefined)),
+  tests: opt(z.object({ passed: z.number(), failed: z.number() })),
+  changed_files: opt(z.array(z.string())),
+  next: opt(z.string()),
+  notes: opt(z.string()),
+})
 
 /** Parses a structured RunReport from `result` or `result.report`, dropping unsafe `pr_url` schemes. */
 export function parseRunReport(result: unknown): RunReport | null {
@@ -120,6 +126,13 @@ export function parseRunReport(result: unknown): RunReport | null {
     if (nested.success) return stripUndefined(nested.data)
   }
   return null
+}
+
+/** Returns the structured RunReport from `run.report` or legacy `run.result`, treating `unknown` status as absent. */
+export function getRunReport(run: RunViewPublic): RunReport | null {
+  const parsed = parseRunReport(run.report) ?? parseRunReport(run.result)
+  if (!parsed || parsed.status === 'unknown') return null
+  return parsed
 }
 
 function normalizeCwd(cwd: string | null | undefined): string | null {
@@ -364,7 +377,7 @@ export function blockers(run: RunViewPublic): string[] {
     }
   }
 
-  const report = parseRunReport(run.result)
+  const report = getRunReport(run)
   for (const b of report?.blockers ?? []) push(b)
 
   if (BLOCKED_STATES.has(run.state)) {

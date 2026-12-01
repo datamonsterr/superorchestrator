@@ -1,7 +1,7 @@
 import { AlertTriangle, Check, ExternalLink, X } from 'lucide-react'
 import { Link } from 'react-router'
 import type { RunViewPublic } from '@/api/types'
-import { blockers, checkResults, latestProgress, parseRunReport } from './model'
+import { blockers, checkResults, getRunReport, latestProgress } from './model'
 
 const EXCERPT_LIMIT = 240
 
@@ -14,8 +14,9 @@ function shortResultExcerpt(result: unknown): string | null {
 
 /** Expanded detail panel for a single run: report checkpoints, blockers, progress, checks, and links. */
 export function RunDetailsPanel({ run }: { run: RunViewPublic }) {
-  const report = parseRunReport(run.result)
+  const report = getRunReport(run)
   const checkpoints = report?.checkpoints ?? []
+  const checkpointTextById = new Map((run.checkpoints ?? []).map((c) => [c.id, c.text]))
   const metCount = checkpoints.filter((c) => c.met).length
   const blockerList = blockers(run)
   const progressList = latestProgress(run, 3)
@@ -85,7 +86,9 @@ export function RunDetailsPanel({ run }: { run: RunViewPublic }) {
                     </span>
                   )}
                   <div className="min-w-0">
-                    <div className={cp.met ? 'text-foreground' : 'font-medium text-foreground'}>{cp.text || cp.id}</div>
+                    <div className={cp.met ? 'text-foreground' : 'font-medium text-foreground'}>
+                      {cp.text || checkpointTextById.get(cp.id) || cp.id}
+                    </div>
                     {cp.evidence && <div className="break-words text-muted-foreground">{cp.evidence}</div>}
                   </div>
                 </li>

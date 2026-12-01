@@ -575,6 +575,7 @@ pub enum EventType {
     CheckResult,
     ReviewAccepted,
     ReviewRejected,
+    ReportExtracted,
 }
 
 str_enum!(EventType, |s| CoreError::UnknownValue { kind: "event type", value: s }, {
@@ -604,6 +605,7 @@ str_enum!(EventType, |s| CoreError::UnknownValue { kind: "event type", value: s 
     CheckResult => "check_result",
     ReviewAccepted => "review_accepted",
     ReviewRejected => "review_rejected",
+    ReportExtracted => "report_extracted",
 });
 
 /// One appended fact in the timeline.

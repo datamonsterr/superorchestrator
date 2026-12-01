@@ -836,6 +836,38 @@ impl Orchestrator {
     }
 }
 
+/// Extraction mode for structured run reports (SPEC 7.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ReportExtract {
+    #[default]
+    Clairic,
+    Off,
+}
+
+/// `[report]` configuration for run report extraction (SPEC 7.8).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Report {
+    pub extract: ReportExtract,
+    pub key_file: String,
+    pub model: String,
+    pub timeout: HumanDuration,
+    pub min_confidence: f64,
+}
+
+impl Default for Report {
+    fn default() -> Self {
+        Self {
+            extract: ReportExtract::Clairic,
+            key_file: "~/.config/superorchestrator/cloudflare.env".to_string(),
+            model: "@cf/cloudflare/clairic".to_string(),
+            timeout: HumanDuration::from_secs(15),
+            min_confidence: 0.6,
+        }
+    }
+}
+
 /// Review gate and CI failure summary settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -970,6 +1002,7 @@ pub struct Config {
     pub notifications: Notifications,
     pub defaults: Defaults,
     pub orchestrator: Orchestrator,
+    pub report: Report,
     pub review: Review,
     pub context_tools: ContextTools,
 }
@@ -1032,6 +1065,11 @@ impl Config {
         }
         if self.limits.max_children == 0 {
             return Err("limits.max_children must be at least 1".into());
+        }
+        if !self.report.min_confidence.is_finite()
+            || !(0.0..=1.0).contains(&self.report.min_confidence)
+        {
+            return Err("report.min_confidence must be between 0.0 and 1.0".into());
         }
         if Clef::parse_escalate_model(self.router.clef.escalate_model.as_deref()).is_err() {
             return Err("router.clef.escalate_model must be clef, clef-flash or none".into());
@@ -2153,6 +2191,27 @@ mod tests {
         let encoded = toml::to_string(&c).unwrap();
         let decoded: Config = toml::from_str(&encoded).unwrap();
         assert_eq!(decoded.orchestrator.reserved_accounts, vec!["codex-1"]);
+    }
+
+    #[test]
+    fn report_config_defaults_and_set_get() {
+        let mut c = Config::default();
+        assert_eq!(c.report.extract, ReportExtract::Clairic);
+        assert_eq!(
+            c.report.key_file,
+            "~/.config/superorchestrator/cloudflare.env"
+        );
+        assert_eq!(c.report.model, "@cf/cloudflare/clairic");
+        assert_eq!(c.report.timeout.to_string(), "15s");
+        assert!((c.report.min_confidence - 0.6).abs() < f64::EPSILON);
+
+        c.set("report.extract", "off").unwrap();
+        assert_eq!(c.report.extract, ReportExtract::Off);
+        assert_eq!(c.get("report.extract").unwrap().as_deref(), Some("off"));
+        c.set("report.min_confidence", "0.75").unwrap();
+        assert!((c.report.min_confidence - 0.75).abs() < f64::EPSILON);
+        assert!(c.set("report.min_confidence", "1.5").is_err());
+        assert!(c.set("report.extract", "other").is_err());
     }
 
     #[test]

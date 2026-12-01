@@ -146,6 +146,15 @@ impl RunManager {
                 .result_json
                 .as_deref()
                 .and_then(|r| serde_json::from_str(r).ok()),
+            checkpoints: row
+                .checkpoints_json
+                .as_deref()
+                .and_then(|json| serde_json::from_str(json).ok())
+                .unwrap_or_default(),
+            report: row
+                .report_json
+                .as_deref()
+                .and_then(|json| serde_json::from_str(json).ok()),
             usage,
             worktree: row.worktree_path,
             branch: row.branch,

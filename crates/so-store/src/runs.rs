@@ -16,7 +16,7 @@ use crate::store::Store;
 const COLS: &str = "id, session_id, parent_run_id, depth, name, agent, choice_id, harness, \
     account, model, effort, cwd, worktree_path, branch, native_session_id, state, review, \
     output_schema, result_json, error_kind, prompt, created_at, started_at, finished_at, \
-    isolation, max_turns, worktree_base, worktree_repo, timeout_ms";
+    isolation, max_turns, worktree_base, worktree_repo, timeout_ms, checkpoints_json, report_json";
 
 fn state_list(pred: impl Fn(RunState) -> bool) -> String {
     RunState::ALL
@@ -75,6 +75,8 @@ fn map(r: &Row<'_>) -> rusqlite::Result<RunRow> {
         timeout_ms: r
             .get::<_, Option<i64>>(28)?
             .and_then(|n| u64::try_from(n).ok()),
+        checkpoints_json: r.get(29)?,
+        report_json: r.get(30)?,
     })
 }
 
@@ -145,6 +147,21 @@ impl Store {
         let mut st = conn.prepare(&format!("SELECT {COLS} FROM runs WHERE id = ?1"))?;
         let mut rows = st.query_map([id], map)?;
         Ok(rows.next().transpose()?)
+    }
+
+    /// Stores the run report independently of the raw result.
+    pub fn set_run_report(&self, id: &str, report_json: &str) -> Result<()> {
+        let updated = self.conn().execute(
+            "UPDATE runs SET report_json = ?2 WHERE id = ?1",
+            params![id, report_json],
+        )?;
+        if updated == 0 {
+            return Err(StoreError::NotFound {
+                entity: "run",
+                id: id.into(),
+            });
+        }
+        Ok(())
     }
 
     /// Returns prompts for the requested runs, omitting missing runs and null prompts.
@@ -974,7 +991,7 @@ fn insert_run_on(conn: &Connection, r: &RunRow) -> Result<()> {
         &format!(
             "INSERT INTO runs ({COLS}) VALUES \
              (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,\
-              ?25,?26,?27,?28,?29)"
+              ?25,?26,?27,?28,?29,?30,?31)"
         ),
         params![
             r.id,
@@ -1006,6 +1023,8 @@ fn insert_run_on(conn: &Connection, r: &RunRow) -> Result<()> {
             r.worktree_base,
             r.worktree_repo,
             r.timeout_ms.and_then(|n| i64::try_from(n).ok()),
+            r.checkpoints_json,
+            r.report_json,
         ],
     )?;
     Ok(())
@@ -1070,6 +1089,8 @@ pub(crate) mod tests {
             review: false,
             output_schema: None,
             result_json: None,
+            checkpoints_json: None,
+            report_json: None,
             error_kind: None,
             prompt: Some("do it".into()),
             isolation: so_core::Isolation::None,

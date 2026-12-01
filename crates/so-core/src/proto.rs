@@ -6,6 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::report::{Checkpoint, RunReport};
 use crate::types::{Choice, ErrorKind, Event, Harness, Headroom, Isolation, MessageKind, RunState};
 
 pub const JSONRPC: &str = "2.0";
@@ -367,6 +368,10 @@ pub struct SpawnParams {
     /// JSON Schema for the final result.
     #[serde(default)]
     pub output_schema: Option<Value>,
+    // The MCP surface keeps the item schema short. The supervisor validates each object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Vec<BTreeMap<String, Value>>>")]
+    pub checkpoints: Option<Vec<Checkpoint>>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub review: bool,
     /// `"ci"`, `"pr_threads"` or `"cmd:<shell command>"`. Only depth-0 callers may use `cmd:`.
@@ -414,6 +419,9 @@ pub struct WaitParams {
     /// does not end the wait or appear in updates.
     #[serde(default = "yes")]
     pub include_progress: bool,
+    /// MCP only: include full result and report in finished entries. The supervisor ignores it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub verbose: bool,
 }
 
 impl Default for WaitParams {
@@ -422,6 +430,7 @@ impl Default for WaitParams {
             runs: Vec::new(),
             timeout_ms: None,
             include_progress: true,
+            verbose: false,
         }
     }
 }
@@ -537,6 +546,10 @@ pub struct RunView {
     pub recent_events: Vec<Event>,
     #[serde(default)]
     pub result: Option<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checkpoints: Vec<Checkpoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<RunReport>,
     #[serde(default)]
     pub usage: UsageTotals,
     #[serde(default)]
@@ -995,6 +1008,7 @@ mod tests {
             "cwd",
             "isolation",
             "output_schema",
+            "checkpoints",
             "review",
             "checks",
             "wait",

@@ -17,7 +17,7 @@ const GROUP_OF: Record<EventType, EventGroup> = {
   attempt_started: 'lifecycle', failover: 'lifecycle', worktree_created: 'lifecycle', worktree_removed: 'lifecycle',
   review_accepted: 'lifecycle', review_rejected: 'lifecycle',
   route_decision: 'activity', tool_call_started: 'activity', tool_call_finished: 'activity', assistant_message: 'activity',
-  progress: 'activity', usage: 'activity', check_result: 'activity',
+  progress: 'activity', usage: 'activity', check_result: 'activity', report_extracted: 'activity',
   message_sent: 'messages', question_asked: 'messages', question_answered: 'messages', user_joined: 'messages',
   user_left: 'messages', join_command_issued: 'messages',
   stall_detected: 'stalls', nudge_sent: 'stalls', escalated: 'stalls',

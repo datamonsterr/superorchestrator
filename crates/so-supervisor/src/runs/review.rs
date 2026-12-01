@@ -518,16 +518,6 @@ pub(crate) async fn run_checks(
     out
 }
 
-/// Builds the blocked report payload for `state_changed` events.
-/// Once #87 merges, this becomes `RunReport::blocked(vec![reason], ReportSource::Gate)`
-/// stored via the #87 report setter.
-pub(crate) fn blocked_report(reason: &str) -> Value {
-    json!({
-        "status": "blocked",
-        "blockers": [reason],
-    })
-}
-
 /// What the pump should do after a run's final result.
 pub(crate) enum Gate {
     /// The run went to `pending_review`; the pump is finished.
@@ -689,6 +679,31 @@ impl RunManager {
                 return Gate::Entered;
             }
         };
+        let reason: Option<String> = if failed.is_empty() {
+            None
+        } else {
+            Some(
+                failed
+                    .iter()
+                    .map(|f| format!("{}: {}", f.name, f.detail))
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
+        };
+        let gate_report = reason
+            .as_ref()
+            .map(|r| so_core::RunReport::blocked(vec![r.clone()], so_core::ReportSource::Gate));
+        if let Some(report) = &gate_report {
+            if let Ok(report_json) = serde_json::to_string(report) {
+                let id = run_id.to_string();
+                if let Err(e) = self.db(move |s| s.set_run_report(&id, &report_json)).await {
+                    tracing::warn!(%run_id, error = %e.message, "could not store gate report");
+                }
+            }
+        } else {
+            self.build_and_store_report(run_id, result_json.as_deref(), None)
+                .await;
+        }
         let id = run_id.to_string();
         let moved = self
             .db_raw(move |s| s.update_run_state(&id, RunState::Running, RunState::PendingReview))
@@ -739,24 +754,15 @@ impl RunManager {
             tracing::error!(%run_id, error = %e.message, "could not store the result at the review gate");
         }
         let names: Vec<&str> = failed.iter().map(|f| f.name.as_str()).collect();
-        let reason: Option<String> = if failed.is_empty() {
-            None
-        } else {
-            Some(
-                failed
-                    .iter()
-                    .map(|f| format!("{}: {}", f.name, f.detail))
-                    .collect::<Vec<_>>()
-                    .join("; "),
-            )
-        };
         let mut ev = json!({
             "from": RunState::Running,
             "to": RunState::PendingReview,
             "failed_checks": names,
         });
-        if let Some(r) = &reason {
-            ev["blocked"] = blocked_report(r);
+        if let Some(report) = &gate_report
+            && let Ok(v) = serde_json::to_value(report)
+        {
+            ev["blocked"] = v;
         }
         self.emit(&row.session_id, Some(run_id), EventType::StateChanged, ev)
             .await;
@@ -1121,10 +1127,14 @@ mod tests {
 
     #[test]
     fn blocked_report_shape() {
-        assert_eq!(
-            blocked_report("ci: mismatched types"),
-            json!({"status": "blocked", "blockers": ["ci: mismatched types"]})
-        );
+        let v = serde_json::to_value(so_core::RunReport::blocked(
+            vec!["ci: mismatched types".into()],
+            so_core::ReportSource::Gate,
+        ))
+        .unwrap();
+        assert_eq!(v["status"], "blocked");
+        assert_eq!(v["blockers"], json!(["ci: mismatched types"]));
+        assert_eq!(v["source"], "gate");
     }
 
     #[tokio::test]

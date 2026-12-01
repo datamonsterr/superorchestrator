@@ -10,8 +10,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use so_core::proto::{
-    CAP_EXCEEDED, DEPTH_LIMIT, JoinResult, METHOD_CANCEL_AGENT, METHOD_GET_RUN, METHOD_JOIN_RUN,
-    METHOD_SPAWN_AGENT, METHOD_WAIT_AGENT, NOT_FOUND, RunRef, RunView, SpawnResult, UNAVAILABLE,
+    CAP_EXCEEDED, DEPTH_LIMIT, INVALID_REQUEST, JoinResult, METHOD_CANCEL_AGENT, METHOD_GET_RUN,
+    METHOD_JOIN_RUN, METHOD_SPAWN_AGENT, METHOD_WAIT_AGENT, NOT_FOUND, RunRef, RunView,
+    SpawnResult, UNAVAILABLE,
 };
 use so_core::{AccountFile, EventType, RunState, new_id};
 use so_store::RunRow;
@@ -129,6 +130,74 @@ async fn spawn_with_wait_returns_the_result() {
     let r = spawn(&c, p).await;
     assert_eq!(r.state, RunState::Succeeded);
     assert_eq!(r.result, Some(json!("done")));
+    h.shutdown().await;
+}
+
+#[tokio::test]
+async fn spawn_checkpoints_reach_the_child_and_full_view() {
+    let env = Env::new();
+    let checkpoints = json!([
+        {"id": "lint", "text": "Pass clippy"},
+        {"id": "test.unit-1", "text": "Pass unit tests"}
+    ]);
+    let steps = [
+        json!({"expect_stdin_contains": r"do the task\n\n## Definition of done\n\n- lint: Pass clippy\n- test.unit-1: Pass unit tests"}),
+        json!({"stdout": init_msg()}),
+        json!({"stdout": result_msg(json!({}))}),
+    ];
+    env.account("claude-acc1", 2, &script(&steps));
+    let h = env.start().await;
+    let c = env.client(&h).await;
+    let mut params = serde_json::to_value(env.spawn_params("claude-acc1")).unwrap();
+    params["wait"] = json!(true);
+    params["checkpoints"] = checkpoints.clone();
+    let result: SpawnResult = c.call(METHOD_SPAWN_AGENT, params).await.unwrap();
+    assert_eq!(result.state, RunState::Succeeded);
+    let row = env.store().get_run(&result.run_id).unwrap().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(row.checkpoints_json.as_deref().unwrap()).unwrap(),
+        checkpoints
+    );
+    assert_eq!(
+        env.store().get_run_turn_prompt(&row.id).unwrap().unwrap(),
+        "do the task\n\n## Definition of done\n\n- lint: Pass clippy\n- test.unit-1: Pass unit tests"
+    );
+    let report = json!({"status": "blocked", "source": "gate", "blockers": ["lint failed"]});
+    env.store()
+        .set_run_report(&row.id, &report.to_string())
+        .unwrap();
+
+    let full_view = view(&c, &row.id).await;
+    assert_eq!(
+        serde_json::to_value(full_view.checkpoints).unwrap(),
+        checkpoints
+    );
+    let report = full_view.report.unwrap();
+    assert_eq!(report.source, so_core::ReportSource::Gate);
+    assert_eq!(report.blockers, ["lint failed"]);
+    h.shutdown().await;
+}
+
+#[tokio::test]
+async fn invalid_checkpoint_requests_return_invalid_request() {
+    let env = Env::new();
+    let h = env.start().await;
+    let c = env.client(&h).await;
+    for checkpoints in [
+        json!([]),
+        json!(null),
+        json!([["lint", "Pass clippy"]]),
+        json!([{"id": "lint", "text": false}]),
+        json!([{"id": "lint", "text": "first"}, {"id": "lint", "text": "duplicate"}]),
+        json!([{"id": "lint!", "text": "Pass clippy"}]),
+    ] {
+        let params = json!({"prompt": "do the task", "checkpoints": checkpoints});
+        let error = c
+            .call::<_, SpawnResult>(METHOD_SPAWN_AGENT, params)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ClientError::Rpc(r) if r.code == INVALID_REQUEST));
+    }
     h.shutdown().await;
 }
 

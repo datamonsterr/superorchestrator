@@ -883,6 +883,10 @@ impl RunManager {
     pub(crate) async fn finish(&self, run_id: &str, outcome: Outcome) -> bool {
         let cancelled = self.is_cancelling(run_id);
         let mut o = outcome;
+        if matches!(o.to, RunState::Succeeded | RunState::Failed) {
+            self.build_and_store_report(run_id, o.result_json.as_deref(), o.reason.as_deref())
+                .await;
+        }
         let mut step = Step::Retry(String::new());
         for attempt in 0..5u32 {
             step = self.transition(run_id, &o).await;
@@ -975,6 +979,50 @@ impl RunManager {
             }
         }
         Step::Retry("the run kept changing state".to_string())
+    }
+
+    pub(crate) async fn build_and_store_report(
+        &self,
+        run_id: &str,
+        raw_result_json: Option<&str>,
+        error_text: Option<&str>,
+    ) {
+        let id = run_id.to_string();
+        let Ok(Some(row)) = self.db(move |s| s.get_run(&id)).await else {
+            return;
+        };
+        if row.state.is_terminal() {
+            return;
+        }
+        let checkpoints: Vec<so_core::Checkpoint> = row
+            .checkpoints_json
+            .as_deref()
+            .and_then(|raw| serde_json::from_str(raw).ok())
+            .unwrap_or_default();
+        let base_url = self.clairic_base_url();
+        let cfg = self.config().report.clone();
+        let res = crate::services::clairic::extract_report(
+            &self.inner.http,
+            &cfg,
+            &base_url,
+            raw_result_json,
+            error_text,
+            &checkpoints,
+        )
+        .await;
+        if let Ok(report_json) = serde_json::to_string(&res.report) {
+            let id = run_id.to_string();
+            if let Err(e) = self.db(move |s| s.set_run_report(&id, &report_json)).await {
+                tracing::warn!(%run_id, error = %e.message, "could not store run report");
+            }
+        }
+        self.emit(
+            &row.session_id,
+            Some(run_id),
+            EventType::ReportExtracted,
+            res.event_data,
+        )
+        .await;
     }
 
     /// Everything that follows a won transition.

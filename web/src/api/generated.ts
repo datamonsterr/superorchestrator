@@ -114,6 +114,17 @@ export interface Check {
   status: Status;
 }
 
+export interface Checkpoint {
+  id: string;
+  text: string;
+}
+
+export interface CheckpointResult {
+  evidence?: string;
+  id: string;
+  met: boolean;
+}
+
 /** Model ref `harness/model[/effort]`, for example `codex/gpt-6.1-sol/high` or `opencode/opencode/deepseek-v4.1-flash-free` */
 export type Choice = string;
 
@@ -151,6 +162,7 @@ export interface Config {
   limits?: Limits;
   notifications?: Notifications;
   orchestrator?: Orchestrator;
+  report?: Report;
   review?: Review;
   router?: Router;
   runs?: Runs;
@@ -285,7 +297,7 @@ export interface Event {
 }
 
 /** Every event type of SPEC 12. */
-export type EventType = "run_queued" | "run_started" | "state_changed" | "run_finished" | "attempt_started" | "failover" | "route_decision" | "tool_call_started" | "tool_call_finished" | "assistant_message" | "progress" | "message_sent" | "question_asked" | "question_answered" | "usage" | "user_joined" | "user_left" | "join_command_issued" | "stall_detected" | "nudge_sent" | "escalated" | "worktree_created" | "worktree_removed" | "check_result" | "review_accepted" | "review_rejected";
+export type EventType = "run_queued" | "run_started" | "state_changed" | "run_finished" | "attempt_started" | "failover" | "route_decision" | "tool_call_started" | "tool_call_finished" | "assistant_message" | "progress" | "message_sent" | "question_asked" | "question_answered" | "usage" | "user_joined" | "user_left" | "join_command_issued" | "stall_detected" | "nudge_sent" | "escalated" | "worktree_created" | "worktree_removed" | "check_result" | "review_accepted" | "review_rejected" | "report_extracted";
 
 export interface FlagRequest {
   clear?: boolean;
@@ -569,6 +581,22 @@ export interface RejectBody {
   feedback: string;
 }
 
+/** `[report]` configuration for run report extraction (SPEC 7.8). */
+export interface Report {
+  extract?: ReportExtract;
+  key_file?: string;
+  min_confidence?: number;
+  model?: string;
+  timeout?: HumanDuration;
+}
+
+/** Extraction mode for structured run reports (SPEC 7.8). */
+export type ReportExtract = "clairic" | "off";
+
+export type ReportSource = "child" | "clairic" | "none" | "gate";
+
+export type ReportStatus = "done" | "blocked" | "partial" | "failed" | "unknown";
+
 /** Review gate and CI failure summary settings. */
 export interface Review {
   /** How many times failed checks are sent back to the run before it is marked blocked; 0 = never. */
@@ -663,6 +691,18 @@ export interface Router {
 
 export type Rule = "shift_boundary" | "promote_model" | "assign_model" | "close_gap" | "remove_empty";
 
+export interface RunReport {
+  blockers?: string[];
+  changed_files?: string[];
+  checkpoints?: CheckpointResult[];
+  next?: string | null;
+  notes?: string | null;
+  pr_url?: string | null;
+  source: ReportSource;
+  status: ReportStatus;
+  tests?: TestCounts | null;
+}
+
 /** Lifecycle state of a run (SPEC 7.1). */
 export type RunState = "queued" | "starting" | "running" | "waiting" | "stalled" | "escalated" | "pending_review" | "succeeded" | "failed" | "cancelled";
 
@@ -670,6 +710,7 @@ export type RunState = "queued" | "starting" | "running" | "waiting" | "stalled"
 export interface RunViewPublic {
   account?: string | null;
   branch?: string | null;
+  checkpoints?: Checkpoint[];
   created_at?: string | null;
   cwd?: string | null;
   depth?: number;
@@ -683,6 +724,7 @@ export interface RunViewPublic {
   name?: string | null;
   parent_run?: string | null;
   recent_events?: Event[];
+  report?: RunReport | null;
   result?: unknown;
   run_id: string;
   session_id: string;
@@ -844,6 +886,11 @@ export interface Supervisor {
 
 /** Typed task family classification (SPEC 8.3). */
 export type TaskFamily = "code_implementation" | "code_review" | "debugging" | "documentation" | "research" | "planning" | "ui_design" | "other";
+
+export interface TestCounts {
+  failed: number;
+  passed: number;
+}
 
 export interface TokenRequest {
   token: string;

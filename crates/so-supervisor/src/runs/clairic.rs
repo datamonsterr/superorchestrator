@@ -1,18 +1,17 @@
 //! Fail-open Cloudflare Workers AI ("Clairic") client for CI failure extraction.
 //! Credentials and raw CI log text are never logged.
 
-use std::collections::BTreeMap;
 use std::time::Duration;
 
-use serde::Deserialize;
 use serde_json::json;
-use so_core::config::{Clairic, endpoint_allowed};
-use so_core::expand_tilde;
-use so_router::jev::{parse_dotenv, process_env};
+use so_core::config::Clairic;
+use so_router::jev::process_env;
 
-const ENV_ACCOUNT_ID: &str = "CLOUDFLARE_ACCOUNT_ID";
-const ENV_API_TOKEN: &str = "CLOUDFLARE_API_TOKEN";
-const MAX_RESPONSE_BYTES: usize = 1_000_000;
+#[cfg(test)]
+use crate::services::clairic::parse_clairic_fields;
+use crate::services::clairic::{
+    ClairicParsed, default_http_client, post_clairic, resolve_credentials,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ClairicAnswer {
@@ -20,39 +19,6 @@ pub(crate) struct ClairicAnswer {
     pub location: Option<String>,
     pub failing_tests: Vec<String>,
     pub step: Option<String>,
-}
-
-struct Creds {
-    account_id: String,
-    api_token: String,
-}
-
-fn non_empty(s: Option<String>) -> Option<String> {
-    s.map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
-}
-
-fn resolve_creds(cfg: &Clairic, env: impl Fn(&str) -> Option<String>) -> Option<Creds> {
-    let mut account_id = non_empty(env(ENV_ACCOUNT_ID));
-    let mut api_token = non_empty(env(ENV_API_TOKEN));
-
-    if account_id.is_none() || api_token.is_none() {
-        let dotenv: BTreeMap<String, String> = expand_tilde(&cfg.key_file)
-            .ok()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .map(|text| parse_dotenv(&text))
-            .unwrap_or_default();
-        if account_id.is_none() {
-            account_id = non_empty(dotenv.get(ENV_ACCOUNT_ID).cloned());
-        }
-        if api_token.is_none() {
-            api_token = non_empty(dotenv.get(ENV_API_TOKEN).cloned());
-        }
-    }
-
-    Some(Creds {
-        account_id: account_id?,
-        api_token: api_token?,
-    })
 }
 
 /// Returns the trailing slice of `log` at most `max_bytes` long, aligned to a UTF-8 char boundary.
@@ -67,101 +33,25 @@ fn tail_log(log: &str, max_bytes: usize) -> &str {
     &log[start..]
 }
 
-#[derive(Deserialize)]
-struct ApiResponse {
-    #[serde(default)]
-    success: bool,
-    result: Option<ApiResult>,
-}
-
-#[derive(Deserialize)]
-struct ApiResult {
-    answers: Option<ApiAnswers>,
-}
-
-#[derive(Deserialize)]
-struct ApiAnswers {
-    first_error: Option<TextAnswer>,
-    location: Option<TextAnswer>,
-    failing_tests: Option<ListAnswer>,
-    job_step: Option<TextAnswer>,
-}
-
-#[derive(Deserialize)]
-struct TextAnswer {
-    value: Option<String>,
-    #[serde(default)]
-    valid: bool,
-    #[serde(default)]
-    confidence: f64,
-}
-
-#[derive(Deserialize)]
-struct ListAnswer {
-    #[serde(default)]
-    value: Vec<String>,
-    confidences: Option<Vec<f64>>,
-    #[serde(default)]
-    confidence: f64,
-    #[serde(default)]
-    valid: bool,
-}
-
-fn filter_text(ans: Option<TextAnswer>, min_confidence: f64) -> Option<String> {
-    let ans = ans?;
-    if !ans.valid || ans.confidence < min_confidence {
-        return None;
-    }
-    non_empty(ans.value)
-}
-
-fn filter_list(ans: Option<ListAnswer>, min_confidence: f64) -> Vec<String> {
-    let Some(ans) = ans else {
-        return Vec::new();
-    };
-    if !ans.valid {
-        return Vec::new();
-    }
-    match ans.confidences {
-        Some(confs) => ans
-            .value
-            .into_iter()
-            .zip(confs)
-            .filter_map(|(item, conf)| {
-                if conf >= min_confidence {
-                    non_empty(Some(item))
-                } else {
-                    None
-                }
-            })
-            .collect(),
-        None if ans.confidence >= min_confidence => ans
-            .value
-            .into_iter()
-            .filter_map(|item| non_empty(Some(item)))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-fn parse_response(bytes: &[u8], min_confidence: f64) -> Option<ClairicAnswer> {
-    let parsed: ApiResponse = match serde_json::from_slice(bytes) {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(error = %err, "clairic response parse failed");
-            return None;
-        }
-    };
-    if !parsed.success {
-        tracing::warn!("clairic response reported success=false");
-        return None;
-    }
-    let answers = parsed.result.and_then(|r| r.answers)?;
+fn map_parsed(parsed: ClairicParsed, min_confidence: f64) -> Option<ClairicAnswer> {
     let out = ClairicAnswer {
-        first_error: filter_text(answers.first_error, min_confidence),
-        location: filter_text(answers.location, min_confidence),
-        failing_tests: filter_list(answers.failing_tests, min_confidence),
-        step: filter_text(answers.job_step, min_confidence),
+        first_error: parsed
+            .answers
+            .get("first_error")
+            .and_then(|f| f.text(min_confidence)),
+        location: parsed
+            .answers
+            .get("location")
+            .and_then(|f| f.text(min_confidence)),
+        failing_tests: parsed
+            .answers
+            .get("failing_tests")
+            .map(|f| f.list(min_confidence))
+            .unwrap_or_default(),
+        step: parsed
+            .answers
+            .get("job_step")
+            .and_then(|f| f.text(min_confidence)),
     };
     if out.first_error.is_none()
         && out.location.is_none()
@@ -174,22 +64,15 @@ fn parse_response(bytes: &[u8], min_confidence: f64) -> Option<ClairicAnswer> {
     Some(out)
 }
 
-async fn read_body_capped(mut resp: reqwest::Response) -> Option<Vec<u8>> {
-    let mut buf = Vec::new();
-    while let Some(chunk) = match resp.chunk().await {
-        Ok(c) => c,
+#[cfg(test)]
+fn parse_response(bytes: &[u8], min_confidence: f64) -> Option<ClairicAnswer> {
+    match parse_clairic_fields(bytes, "clairic-flash") {
+        Ok(parsed) => map_parsed(parsed, min_confidence),
         Err(err) => {
-            tracing::warn!(error = %err, "clairic response read failed");
-            return None;
+            tracing::warn!(error = %err.message, "clairic response parse failed");
+            None
         }
-    } {
-        if buf.len() + chunk.len() > MAX_RESPONSE_BYTES {
-            tracing::warn!("clairic response exceeded size cap");
-            return None;
-        }
-        buf.extend_from_slice(&chunk);
     }
-    Some(buf)
 }
 
 pub(crate) async fn extract(cfg: &Clairic, log: &str) -> Option<ClairicAnswer> {
@@ -205,34 +88,20 @@ async fn extract_with_env(
         tracing::debug!("clairic disabled");
         return None;
     }
-    if !endpoint_allowed(&cfg.endpoint) {
-        tracing::warn!("clairic endpoint disallowed");
-        return None;
-    }
-    let Some(creds) = resolve_creds(cfg, env) else {
+    let Some(creds) = resolve_credentials(&cfg.key_file, env) else {
         tracing::debug!("clairic credentials missing");
         return None;
     };
 
     let timeout = Duration::from_millis(cfg.timeout_ms.max(1));
-    let client = match reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(timeout)
-        .build()
-    {
+    let client = match default_http_client(timeout) {
         Ok(c) => c,
         Err(err) => {
-            tracing::warn!(error = %err, "clairic client build failed");
+            tracing::warn!(error = %err.message, "clairic client build failed");
             return None;
         }
     };
 
-    let url = format!(
-        "{}/accounts/{}/ai/run/@cf/cloudflare/{}",
-        cfg.endpoint.trim_end_matches('/'),
-        creds.account_id,
-        cfg.model
-    );
     let body = json!({
         "model": cfg.model,
         "state": tail_log(log, cfg.max_log_bytes),
@@ -257,27 +126,13 @@ async fn extract_with_env(
         }
     });
 
-    let resp = match client
-        .post(url)
-        .bearer_auth(creds.api_token)
-        .json(&body)
-        .send()
-        .await
-    {
-        Ok(r) => r,
+    match post_clairic(&client, &cfg.endpoint, &creds, &cfg.model, timeout, &body).await {
+        Ok(parsed) => map_parsed(parsed, cfg.min_confidence),
         Err(err) => {
-            tracing::warn!(error = %err, "clairic request failed");
-            return None;
+            tracing::warn!(error = %err.message, "clairic extraction failed");
+            None
         }
-    };
-
-    if !resp.status().is_success() {
-        tracing::warn!(status = %resp.status(), "clairic returned non-success status");
-        return None;
     }
-
-    let bytes = read_body_capped(resp).await?;
-    parse_response(&bytes, cfg.min_confidence)
 }
 
 #[cfg(test)]
@@ -570,7 +425,7 @@ mod tests {
     #[ignore]
     async fn clairic_live() {
         let cfg = Clairic::default();
-        if resolve_creds(&cfg, process_env).is_none() {
+        if resolve_credentials(&cfg.key_file, process_env).is_none() {
             return;
         }
         let req: serde_json::Value =

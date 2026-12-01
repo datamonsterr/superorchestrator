@@ -42,6 +42,8 @@ fn run(session_id: &str) -> RunRow {
         review: false,
         output_schema: None,
         result_json: None,
+        checkpoints_json: None,
+        report_json: None,
         error_kind: None,
         prompt: None,
         isolation: so_core::Isolation::None,
@@ -234,4 +236,33 @@ fn wide_existing_db_file_is_tightened() {
     drop(Store::open(&path).unwrap());
     let mode = std::fs::metadata(&path).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
+}
+
+#[test]
+fn checkpoints_and_report_round_trip_across_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let store = Store::open(&path).unwrap();
+    let sess = session();
+    store.insert_session(&sess).unwrap();
+    let mut row = run(&sess.id);
+    let checkpoints = r#"[{"id":"lint","text":"Pass clippy"}]"#;
+    let report = r#"{"status":"done","source":"child"}"#;
+    row.checkpoints_json = Some(checkpoints.into());
+    store.insert_run(&row).unwrap();
+    assert!(
+        store
+            .get_run(&row.id)
+            .unwrap()
+            .unwrap()
+            .report_json
+            .is_none()
+    );
+    store.set_run_report(&row.id, report).unwrap();
+    drop(store);
+
+    let store = Store::open(&path).unwrap();
+    let stored = store.get_run(&row.id).unwrap().unwrap();
+    assert_eq!(stored.checkpoints_json.as_deref(), Some(checkpoints));
+    assert_eq!(stored.report_json.as_deref(), Some(report));
 }

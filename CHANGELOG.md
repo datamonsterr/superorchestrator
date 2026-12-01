@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Run reports: `spawn_agent` takes `checkpoints: [{id, text}]` (the task's definition of done), and every run ends with a structured report (`status`, checkpoint evidence, `blockers`, `pr_url`, `tests`, `changed_files`, `next`, `notes`). A child's own JSON report is used when valid; otherwise Cloudflare Clairic extracts it (`[report]`), failing open to `status: unknown`. `get_run`, `wait_agent` and `spawn_agent(wait)` return the compact report instead of the full result (`verbose` for the full text; `runs show` prints both). Each extraction logs a `report_extracted` event with its cost. See ADR-0015.
 - Spawned agents get tokimi and OtherSkill in their own account home (`[context_tools]`: `mode = auto | require | off`, `tokimi_dir`, `otherskill`). The supervisor checks each account before launch and prepares it when needed; `require` fails the run with a pointer to `superorchestrator doctor`. `doctor` shows a `context tools <account>` line, and `superorchestrator account tools <name> [--apply]` checks or prepares one account. Writes are idempotent and never touch the owner's default config dirs. See ADR-0014 and `docs/guide/context-tools.md`.
 - Documented Cloudflare Workers AI Clef (`clef-flash` / `clef`) as a routing decider option (`router.decider`, `router.clef.*`), fallback order (`Clef -> Jev -> heuristic`), token setup, and `route eval --require-live --decider clef|jev` in `docs/guide/routing.md`, `docs/guide/config.md`, and `README.md`.
 

@@ -335,6 +335,8 @@ mod tests {
             review: true,
             output_schema: None,
             result_json: None,
+            checkpoints_json: None,
+            report_json: None,
             error_kind: None,
             prompt: None,
             isolation: so_core::Isolation::None,

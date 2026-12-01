@@ -284,11 +284,32 @@ pub fn rpc_args(tool: &str, args: &Value) -> Value {
 /// What the orchestrator receives for the supervisor's `raw` reply to `tool`: the short view
 /// of [`compact`], with each finished run of a `wait_agent` read from the supervisor so the
 /// caller can act without a `get_run`.
-pub async fn mcp_reply(client: &SupervisorClient, tool: &str, args: &Value, raw: Value) -> Value {
+pub async fn mcp_reply(
+    client: &SupervisorClient,
+    tool: &str,
+    args: &Value,
+    mut raw: Value,
+) -> Value {
+    if tool == METHOD_SPAWN_AGENT
+        && args.get("wait").and_then(Value::as_bool) == Some(true)
+        && raw.get("report").is_none_or(Value::is_null)
+        && matches!(
+            raw.get("state").and_then(Value::as_str),
+            Some("succeeded" | "failed" | "cancelled" | "pending_review")
+        )
+        && let Some(id) = raw.get("run_id").and_then(Value::as_str)
+        && let Ok(run) = client
+            .call::<_, Value>(METHOD_GET_RUN, &json!({"run": id}))
+            .await
+        && let Some(report) = run.get("report").filter(|r| !r.is_null()).cloned()
+        && let Some(obj) = raw.as_object_mut()
+    {
+        obj.insert("report".into(), report);
+    }
     if tool != METHOD_WAIT_AGENT {
         return compact::project(tool, args, raw);
     }
-    let mut raw = raw;
+    let verbose = args.get("verbose").and_then(Value::as_bool) == Some(true);
     if args.get("include_progress") == Some(&Value::Bool(false))
         && let Some(updates) = raw.get_mut("updates").and_then(Value::as_array_mut)
     {
@@ -301,7 +322,7 @@ pub async fn mcp_reply(client: &SupervisorClient, tool: &str, args: &Value, raw:
             .call::<_, Value>(METHOD_GET_RUN, &json!({"run": id}))
             .await
         {
-            Ok(v) => compact::run_view(v, true),
+            Ok(v) => compact::wait_run_view(v, verbose),
             // The run finished, but its record could not be read: say so.
             Err(e) => json!({"run_id": id, "state": "unknown", "error": e.to_string()}),
         };

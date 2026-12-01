@@ -183,6 +183,8 @@ struct Inner {
     launch_delay_ms: AtomicU64,
     /// How long a question may wait before `question_waiting_10m` fires.
     question_notify_ms: AtomicU64,
+    /// Test hook: override the Clairic API base URL.
+    clairic_base_url: Mutex<Option<String>>,
     /// Test hook: override the `gh` executable used by `ci` / `pr_threads` checks.
     gh_program: Mutex<Option<PathBuf>>,
     /// Test hook: poll interval while waiting for pending CI checks.
@@ -256,6 +258,7 @@ impl RunManager {
             ),
             launch_delay_ms: AtomicU64::new(0),
             question_notify_ms: AtomicU64::new(600_000),
+            clairic_base_url: Mutex::default(),
             gh_program: Mutex::default(),
             ci_poll_ms: AtomicU64::new(30_000),
         });
@@ -362,6 +365,18 @@ impl RunManager {
     #[doc(hidden)]
     pub fn set_fault_gate_result(&self, on: bool) {
         self.inner.fault_gate_result.store(on, Ordering::SeqCst);
+    }
+
+    /// Test hook: override the Clairic API base URL.
+    #[doc(hidden)]
+    pub fn set_clairic_base_url(&self, url: impl Into<String>) {
+        *lock(&self.inner.clairic_base_url) = Some(url.into());
+    }
+
+    pub(crate) fn clairic_base_url(&self) -> String {
+        lock(&self.inner.clairic_base_url)
+            .clone()
+            .unwrap_or_else(|| crate::services::clairic::DEFAULT_BASE_URL.to_string())
     }
 
     /// Test hook: override the `gh` executable used by `ci` / `pr_threads` checks.
@@ -554,6 +569,8 @@ pub(crate) mod testutil {
             review: false,
             output_schema: None,
             result_json: None,
+            checkpoints_json: None,
+            report_json: None,
             error_kind: None,
             prompt: None,
             created_at: Utc::now(),

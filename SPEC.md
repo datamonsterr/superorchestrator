@@ -237,6 +237,7 @@ queued ─► starting ─► running ⇄ waiting
 | `cwd` | Working directory, default the caller's cwd. For subagents, canonical resolution must remain inside the calling run's worktree/cwd. |
 | `isolation` | `worktree` (default) or `none` |
 | `output_schema` | JSON Schema for the final result |
+| `checkpoints` | Optional list of 1 to 20 `{id, text}` completion criteria. See 7.8. |
 | `review` | `true` puts the run in `pending_review` |
 | `checks` | Verify steps run before `pending_review`: `"ci"`, `"pr_threads"`, `"cmd:<shell command>"`. Only orchestrators (depth 0, no calling run) may supply `cmd:`; subagents may use only `ci` and `pr_threads`. |
 | `wait` | `true` blocks until the run finishes (an MCP task when the client supports tasks) |
@@ -303,6 +304,61 @@ A run whose process died unexpectedly is resumed once from its native session, i
 - Caps: per account `cap` (default 2), and `limits.global_cap` (default 16) over all active runs. Spawns over a cap are `queued`, in FIFO order per session.
 - `limits.max_children` per run (default 8).
 - `cancel_agent` cancels the run and all of its descendants.
+
+### 7.8 Run report
+
+`spawn_agent` accepts an optional `checkpoints` list of 1 to 20
+`{id, text}` objects. Each id must be unique and contain 1 to 40 characters from
+`[A-Za-z0-9_.-]`. Each text must contain 1 to 500 characters. Invalid checkpoints
+return `INVALID_REQUEST`. The supervisor records the list in `runs.checkpoints_json`
+and appends a **Definition of done** list to the subagent prompt, with one
+`- <id>: <text>` entry per checkpoint. The existing final-result instructions
+still apply.
+
+The supervisor stores the run report in `runs.report_json`. Both columns are
+nullable JSON text. The full run view includes the checkpoints and report.
+
+| Field | Meaning |
+|---|---|
+| `status` | Required. One of `done`, `blocked`, `partial`, `failed` or `unknown`. A subagent report may use the first four. |
+| `checkpoints` | List of `{id, met: bool, evidence}` with string ids and evidence capped at 200 characters. |
+| `blockers` | List of strings. |
+| `pr_url` | Pull request URL string or null. |
+| `tests` | Object with non-negative integer `passed` and `failed` counts, or null. |
+| `changed_files` | List of path strings. |
+| `next` | Next action string or null. |
+| `notes` | String capped at 500 characters, or null. |
+| `source` | Set by the supervisor to `child`, `clairic`, `none` or `gate`. |
+
+Omitted lists default to empty and omitted nullable fields default to null.
+Extra fields from a subagent are ignored. Recognized fields must have their stated
+types. Truncated evidence and notes end in `…` within their respective caps.
+
+When a run succeeds, fails or enters `pending_review`, the supervisor builds
+the report in this order.
+
+1. `child` uses a valid report from the subagent's structured final result or
+   final text. Text JSON accepts the same Markdown code fences as `output_schema`.
+2. `clairic` extracts fields from the final message and checkpoints using
+   Cloudflare Workers AI (`@cf/cloudflare/clairic`). Input text over 6000
+   characters keeps its first 1500 and last 4500 characters, with an omission
+   marker between.
+3. `none` records `status: unknown` when extraction is disabled or fails open
+   because of missing credentials, an error, a timeout or low confidence.
+   The raw final result stays in `result_json`.
+
+The `gate` source is set by the review gate when checks keep failing. It records
+`status: blocked` and lists the blockers.
+
+`[report]` configures `extract` (`"clairic"` or `"off"`), `key_file`
+(`"~/.config/superorchestrator/cloudflare.env"`), `model`, `timeout` (`"15s"`)
+and `min_confidence` (`0.6`). Each extraction logs a `report_extracted` event
+with `source`, `model`, `input_tokens`, `cost_usd`, `ms` and optional `error`.
+
+`get_run`, `wait_agent` and `spawn_agent(wait: true)` return the report by
+default. An unknown report also carries the raw result capped at 600 characters,
+with `result_truncated: true` when it exceeds the cap. `verbose: true` returns
+the full result. The CLI's `runs show` prints both the full result and report.
 
 ## 8. Routing
 
@@ -557,9 +613,9 @@ The supervisor's replies stay complete, because the CLI and the web UI read them
 
 | Tool | MCP reply |
 |---|---|
-| `spawn_agent`, `fork_agent` | `{run_id, state, result?, warnings?, error_kind?}`. With `wait`, `result` is set once the run finished or reached the review gate (`state: pending_review`). |
-| `wait_agent` | `{finished: [{run_id, name?, state, result?, error_kind?, branch?, failed_checks?, failover?, question?}], updates: [...], timed_out?}`. The bridge reads each finished run, so no `get_run` is needed to act; a run it cannot read is `{run_id, state: "unknown", error}`. An update is an event with its data flattened: `{run_id, type: "question", question, options?}` for a question, `{run_id, type: "progress", step?, status?}` for progress. |
-| `get_run` | `{run_id, name?, state, harness, account, model?, result?, error_kind?, branch?, worktree?, parent_run?, usage?, finished_at?, question?, events?, diff?}`. `events` are the last 5 of the significant ones (failover, stall, nudge, escalation, questions, check results, review decisions, run end, progress; at most the last 2 progress events), plus the latest check result, failed-check gate, failover, escalation and stall even when older; each is `{ts, type, data}` with strings cut at 300 characters (2000 for a check result). `question` is set while the run waits. `diff` is `{base (10 characters), stat, patch, truncated?, error?}`; the branch is above. `verbose: true` returns the supervisor's full `RunView`. |
+| `spawn_agent`, `fork_agent` | `{run_id, state, report?, result?, result_truncated?, warnings?, error_kind?}`. With `wait`, `report` (pruned, `source` omitted when `child`) is set once the run finished or reached the review gate (`state: pending_review`) and `result` is omitted; when there is no report or `report.status` is `unknown`, `result` is cut at 600 characters (non-strings serialized then cut) with `result_truncated: true` when cut. |
+| `wait_agent` | `{finished: [{run_id, name?, state, report?, result?, result_truncated?, error_kind?, branch?, failed_checks?, failover?, question?}], updates: [...], timed_out?}`. The bridge reads each finished run, so no `get_run` is needed to act; finished entries follow the same `report` / 600-character `result` rule (`verbose: true` includes the full `result` plus `report`); a run it cannot read is `{run_id, state: "unknown", error}`. An update is an event with its data flattened: `{run_id, type: "question", question, options?}` for a question, `{run_id, type: "progress", step?, status?}` for progress. |
+| `get_run` | `{run_id, name?, state, harness, account, model?, report?, result?, result_truncated?, error_kind?, branch?, worktree?, parent_run?, usage?, finished_at?, question?, events?, diff?}`. `report` and `result` follow the same compact rule. `events` are the last 5 of the significant ones (failover, stall, nudge, escalation, questions, check results, review decisions, run end, progress; at most the last 2 progress events), plus the latest check result, failed-check gate, failover, escalation and stall even when older; each is `{ts, type, data}` with strings cut at 300 characters (2000 for a check result). `question` is set while the run waits. `diff` is `{base (10 characters), stat, patch, truncated?, error?}`; the branch is above. `verbose: true` returns the supervisor's full `RunView`. |
 | `route` | `{choice_id (the model ref), harness, account, model, effort?, source, rationale, alternatives: [refs], ranked_accounts? (when more than one)}`. |
 | `accept_run` | `{merged, branch?, merge_command?, note?}`. A refused merge is an error. |
 | `list_harnesses` | `{accounts: [{name, harness, signed_in?, disabled?, load: "active/cap", headroom?, cooldown?, error?}], choices: [{id (the ref), harness, model, effort?, levels: [level names], free?, eligible?: false, why?}], free_models?: {opencode: [...]}}`. `headroom` is `status 5hN wkN` per pool (remaining percent; `pool:` prefix unless `default`), left out when unknown, as is `signed_in`. `cooldown` is the latest `until`. `levels` names the levels that list the model. A row is eligible when the router would take it; otherwise `eligible: false` and `why` is `no account`, `account disabled`, `at cap`, `cooldown`, `no headroom` or `not eligible` (the router found no usable account for a reason the view cannot name). A choice is `free` when the catalog entry says `cost = "free"`; a model the catalog does not list is free when its id ends in `-free` or `:free` (one rule, `so_core::model_name_is_free`, shared with the generated skill). `free_models` lists the free catalog models of each harness that has an enabled account (opencode; `models refresh` updates the catalog, which is cached by file time). The supervisor builds this view when `list_harnesses` is called with `{"brief": true}`, which the bridge always does; without it the reply is the full `HarnessesView`, whose `choices` are ref strings. |

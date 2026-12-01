@@ -148,8 +148,13 @@ const V10: &str = "
 ALTER TABLE run_meta ADD COLUMN check_attempts INTEGER;
 ";
 
+const V11: &str = "
+ALTER TABLE runs ADD COLUMN checkpoints_json TEXT;
+ALTER TABLE runs ADD COLUMN report_json TEXT;
+";
+
 /// Ordered migrations; entry `i` brings the database to version `i + 1`.
-const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10];
+const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11];
 
 /// Latest schema version known to this build.
 pub fn latest_version() -> i64 {
@@ -179,6 +184,32 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn run_report_migrates_existing_v9_file_without_changing_raw_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.db");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        for sql in super::MIGRATIONS.iter().take(9) {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch(
+            "PRAGMA user_version = 9;
+             INSERT INTO sessions (id, kind, client, started_at, status)
+                 VALUES ('session', 'orchestrator', 'test', '2026-01-01T00:00:00Z', 'active');
+             INSERT INTO runs (id, session_id, harness, state, created_at, result_json)
+                 VALUES ('legacy', 'session', 'codex', 'succeeded', '2026-01-01T00:00:00Z', '42');",
+        )
+        .unwrap();
+        drop(conn);
+
+        let store = crate::Store::open(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), 11);
+        let row = store.get_run("legacy").unwrap().unwrap();
+        assert!(row.checkpoints_json.is_none());
+        assert!(row.report_json.is_none());
+        assert_eq!(row.result_json.as_deref(), Some("42"));
+    }
+
     #[test]
     fn run_identity_migrates_from_v8_without_authenticating_old_runs() {
         let mut conn = rusqlite::Connection::open_in_memory().unwrap();

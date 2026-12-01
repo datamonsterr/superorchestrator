@@ -12,6 +12,7 @@ pub mod paths;
 pub mod procinfo;
 pub mod proto;
 pub mod redact;
+pub mod report;
 pub mod types;
 
 pub use account::{AccountFile, validate_account_name};
@@ -19,6 +20,10 @@ pub use config::{Config, TaskFamily};
 pub use duration::HumanDuration;
 pub use error::{CoreError, Result};
 pub use paths::{Paths, Platform, expand_tilde};
+pub use report::{
+    Checkpoint, CheckpointResult, ReportSource, ReportStatus, RunReport, TestCounts,
+    validate_checkpoints,
+};
 pub use types::*;
 
 /// Maximum time a single agent wait may block; the run continues after this limit.

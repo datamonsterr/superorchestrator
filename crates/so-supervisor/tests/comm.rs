@@ -255,6 +255,7 @@ async fn wait_for(c: &SupervisorClient, runs: &[&str], ms: u64) -> WaitResult {
             runs: runs.iter().map(|r| r.to_string()).collect(),
             timeout_ms: Some(ms),
             include_progress: true,
+            verbose: false,
         },
     )
     .await
@@ -268,6 +269,7 @@ async fn wait_for_quiet(c: &SupervisorClient, runs: &[&str], ms: u64) -> WaitRes
             runs: runs.iter().map(|r| r.to_string()).collect(),
             timeout_ms: Some(ms),
             include_progress: false,
+            verbose: false,
         },
     )
     .await
@@ -803,6 +805,7 @@ async fn cancel_quiet_wait_agent_on_shared_connection_resumes_subagent_and_keeps
                     runs: vec![c_id],
                     include_progress: false,
                     timeout_ms: Some(30_000),
+                    verbose: false,
                 },
             )
             .await
@@ -837,6 +840,7 @@ async fn cancel_quiet_wait_agent_on_shared_connection_resumes_subagent_and_keeps
                     runs: vec![replacement_child],
                     include_progress: false,
                     timeout_ms: Some(30_000),
+                    verbose: false,
                 },
             )
             .await
@@ -1765,6 +1769,8 @@ async fn fork_of_an_agy_run_names_the_harness() {
         review: false,
         output_schema: None,
         result_json: None,
+        checkpoints_json: None,
+        report_json: None,
         error_kind: None,
         prompt: None,
         created_at: chrono::Utc::now(),
