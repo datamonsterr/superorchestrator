@@ -116,6 +116,8 @@ mod tests {
                 review: false,
                 output_schema: None,
                 result_json: None,
+                checkpoints_json: None,
+                report_json: None,
                 error_kind: None,
                 prompt: Some("fixture task".into()),
                 isolation: Isolation::None,

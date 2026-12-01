@@ -44,6 +44,8 @@ pub struct RunRow {
     pub review: bool,
     pub output_schema: Option<String>,
     pub result_json: Option<String>,
+    pub checkpoints_json: Option<String>,
+    pub report_json: Option<String>,
     pub error_kind: Option<ErrorKind>,
     pub prompt: Option<String>,
     pub created_at: DateTime<Utc>,

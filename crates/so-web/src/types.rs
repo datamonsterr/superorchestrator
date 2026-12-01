@@ -76,6 +76,8 @@ impl From<RunView> for RunViewPublic {
             model,
             recent_events,
             result,
+            checkpoints: _,
+            report: _,
             usage,
             worktree,
             branch,

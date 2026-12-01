@@ -522,6 +522,8 @@ pub(crate) mod testutil {
             review: false,
             output_schema: None,
             result_json: None,
+            checkpoints_json: None,
+            report_json: None,
             error_kind: None,
             prompt: None,
             created_at: Utc::now(),

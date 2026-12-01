@@ -479,6 +479,8 @@ pub fn insert_session_and_run_in(store: &Store, depth: i64, state: RunState, cwd
         review: false,
         output_schema: None,
         result_json: None,
+        checkpoints_json: None,
+        report_json: None,
         error_kind: None,
         prompt: None,
         isolation: so_core::Isolation::None,

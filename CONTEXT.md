@@ -22,6 +22,12 @@ _Avoid_: Role, worker type, persona
 One subagent's life from spawn to finish, on one account, with one native session behind it. Runs form a tree through their parent run.
 _Avoid_: Job, task, execution
 
+**Checkpoint**:
+A named completion criterion supplied when spawning a run. Its id identifies the criterion in the run report, and its text appears in the subagent's Definition of done.
+
+**Run report**:
+The structured outcome of a run, including its status, checkpoint evidence and blockers when available. Its source records who produced the report.
+
 **Session**:
 One orchestrator's tree of runs, rooted at one connection to superorchestrator, such as one Claude Code conversation. An interactive launch through a wrapper is also a session, with no runs.
 _Avoid_: Conversation, workspace, trace

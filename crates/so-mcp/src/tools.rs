@@ -50,6 +50,7 @@ const PARAM_DOCS: &[(&str, &str, &str)] = &[
     ("spawn_agent", "model", "model, or harness/model/effort"),
     ("spawn_agent", "isolation", "default worktree"),
     ("spawn_agent", "output_schema", "JSON Schema of the result"),
+    ("spawn_agent", "checkpoints", "DoD: [{id,text}]"),
     (
         "spawn_agent",
         "review",
@@ -374,6 +375,29 @@ mod tests {
         let get = Value::Object((*tool("get_run")).clone());
         assert_eq!(get["required"], serde_json::json!(["run"]));
         assert!(get["properties"]["verbose"].is_object());
+    }
+
+    #[test]
+    fn spawn_offers_a_compact_optional_checkpoint_list() {
+        let tool = tool_specs(true)
+            .find(|t| t.name == "spawn_agent")
+            .unwrap()
+            .tool();
+        let schema = &tool.input_schema;
+        assert_eq!(
+            schema["properties"]["checkpoints"],
+            serde_json::json!({
+                "type": "array",
+                "description": "DoD: [{id,text}]",
+                "items": {"type": "object"}
+            })
+        );
+        assert!(
+            !schema
+                .get("required")
+                .and_then(Value::as_array)
+                .is_some_and(|required| required.contains(&Value::from("checkpoints")))
+        );
     }
 
     #[test]

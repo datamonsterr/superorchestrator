@@ -54,6 +54,8 @@ fn run_row(session: &str, state: RunState) -> RunRow {
         review: false,
         output_schema: None,
         result_json: Some(format!("{{\"note\":\"{SECRET}\"}}")),
+        checkpoints_json: None,
+        report_json: None,
         error_kind: None,
         prompt: Some("do it".into()),
         isolation: Isolation::None,

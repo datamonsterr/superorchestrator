@@ -7,6 +7,7 @@ use std::time::Duration;
 use chrono::Utc;
 use jsonschema::Validator;
 use serde_json::{Value, json};
+use so_core::report::parse_json_result;
 use so_core::{AccountFile, ErrorKind, EventType, Harness};
 use so_harness::{AnyDriver, Channel, Driver, HarnessEvent, RunControl};
 use so_store::{LedgerEntry, RunPatch};
@@ -643,16 +644,6 @@ pub(super) fn limit_reset(
         ErrorKind::Quota | ErrorKind::RateLimit => reset_hint(text, Utc::now()),
         _ => None,
     })
-}
-
-/// A JSON value from a final message, tolerating a Markdown code fence around it.
-fn parse_json_result(text: &str) -> Option<Value> {
-    let t = text.trim();
-    let t = t
-        .strip_prefix("```json")
-        .or_else(|| t.strip_prefix("```"))
-        .map_or(t, |rest| rest.trim_end().trim_end_matches("```").trim());
-    serde_json::from_str(t).ok()
 }
 
 #[cfg(test)]

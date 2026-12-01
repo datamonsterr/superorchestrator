@@ -5,15 +5,15 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use so_core::RunState;
 use so_core::proto::{
-    EmptyParams, GetRunParams, INVALID_PARAMS, METHOD_ACCEPT_RUN, METHOD_ASK_PARENT,
-    METHOD_CANCEL_AGENT, METHOD_CANCEL_WORKFLOW, METHOD_FORK_AGENT, METHOD_GET_RUN,
-    METHOD_JOIN_RUN, METHOD_READ_MESSAGES, METHOD_REJECT_RUN, METHOD_REPORT_PROGRESS,
-    METHOD_RUN_WORKFLOW, METHOD_SEND_MESSAGE, METHOD_SPAWN_AGENT, METHOD_WAIT_AGENT,
-    METHOD_WORKFLOW_STATUS, RpcError, RunRef, SpawnParams, SpawnResult, WaitParams, WaitResult,
-    WorkflowStatusParams,
+    EmptyParams, GetRunParams, INVALID_PARAMS, INVALID_REQUEST, METHOD_ACCEPT_RUN,
+    METHOD_ASK_PARENT, METHOD_CANCEL_AGENT, METHOD_CANCEL_WORKFLOW, METHOD_FORK_AGENT,
+    METHOD_GET_RUN, METHOD_JOIN_RUN, METHOD_READ_MESSAGES, METHOD_REJECT_RUN,
+    METHOD_REPORT_PROGRESS, METHOD_RUN_WORKFLOW, METHOD_SEND_MESSAGE, METHOD_SPAWN_AGENT,
+    METHOD_WAIT_AGENT, METHOD_WORKFLOW_STATUS, RpcError, RunRef, SpawnParams, SpawnResult,
+    WaitParams, WaitResult, WorkflowStatusParams,
 };
+use so_core::{Checkpoint, RunState};
 
 use super::view::{DiffMode, WaitMode};
 use super::{RunManager, WaitOutcome};
@@ -28,6 +28,30 @@ fn params<T: DeserializeOwned>(v: Value) -> Result<T, RpcError> {
         .map_err(|e| RpcError::new(INVALID_PARAMS, format!("invalid params: {e}")))
 }
 
+// Checkpoint errors use INVALID_REQUEST even when the value has the wrong JSON shape.
+fn spawn_params(mut v: Value) -> Result<SpawnParams, RpcError> {
+    let checkpoints: Option<Vec<Checkpoint>> = v
+        .as_object_mut()
+        .and_then(|fields| fields.remove("checkpoints"))
+        .map(|value| {
+            if !value
+                .as_array()
+                .is_some_and(|list| list.iter().all(Value::is_object))
+            {
+                return Err(RpcError::new(
+                    INVALID_REQUEST,
+                    "checkpoints must be an array of objects",
+                ));
+            }
+            serde_json::from_value(value)
+                .map_err(|e| RpcError::new(INVALID_REQUEST, format!("invalid checkpoints: {e}")))
+        })
+        .transpose()?;
+    let mut p: SpawnParams = params(v)?;
+    p.checkpoints = checkpoints;
+    Ok(p)
+}
+
 fn json<T: serde::Serialize>(v: T) -> Result<Value, RpcError> {
     serde_json::to_value(v).map_err(internal)
 }
@@ -38,7 +62,7 @@ pub(super) fn register(state: &Arc<SupervisorState>) {
     let m = runs.clone();
     state.router.register(METHOD_SPAWN_AGENT, move |ctx, p| {
         let m = m.clone();
-        async move { spawn_agent(&m, ctx, params(p)?).await }
+        async move { spawn_agent(&m, ctx, spawn_params(p)?).await }
     });
     let m = runs.clone();
     state.router.register(METHOD_WAIT_AGENT, move |ctx, p| {

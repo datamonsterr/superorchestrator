@@ -674,6 +674,8 @@ async fn account_choice_follows_headroom_and_cap() {
         review: false,
         output_schema: None,
         result_json: None,
+        checkpoints_json: None,
+        report_json: None,
         error_kind: None,
         prompt: None,
         created_at: chrono::Utc::now(),
