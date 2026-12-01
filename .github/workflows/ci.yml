@@ -37,7 +37,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # `e2e-seed` is behind the test-support feature, so the run above skips it.
-      - run: cargo clippy -p superorchestrator --features test-support --all-targets --locked -- -D warnings
+      - run: cargo clippy -p so --features test-support --all-targets --locked -- -D warnings
       # taiki-e/install-action does not list actionlint, and its cargo-binstall fallback fails.
       # actionlint is pinned to 1.7.12 and its tarball is checked against the sha256 below.
       # shellcheck comes from apt.
@@ -185,11 +185,11 @@ jobs:
         with:
           name: web-dist
           path: web/dist
-      - run: cargo build --release --locked -p superorchestrator
+      - run: cargo build --release --locked -p so
       - name: Release binary size budget
-        run: scripts/check-binary-size.sh target/release/superorchestrator
+        run: scripts/check-binary-size.sh target/release/so
       # Fake harnesses only: no real harness CLI is installed or run here.
-      - run: scripts/smoke-ci.sh target/release/superorchestrator
+      - run: scripts/smoke-ci.sh target/release/so
 
   browser-e2e:
     name: browser e2e

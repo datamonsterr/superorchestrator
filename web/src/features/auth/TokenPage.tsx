@@ -51,9 +51,9 @@ export function TokenPage() {
     <main className="flex min-h-svh items-center justify-center p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <h1 className="text-lg font-semibold">Superorchestrator</h1>
+          <h1 className="text-lg font-semibold">SO</h1>
           <CardTitle className="sr-only">Sign in</CardTitle>
-          <CardDescription>Open the sign-in URL printed by `superorchestrator ui`, or enter your access token.</CardDescription>
+          <CardDescription>Open the sign-in URL printed by `so ui`, or enter your access token.</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={submit} className="flex flex-col gap-3">

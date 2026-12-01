@@ -1,6 +1,6 @@
 {
-  "name": "superorchestrator",
-  "displayName": "Superorchestrator",
+  "name": "so",
+  "displayName": "SO",
   "version": "0.1.0",
   "description": "Delegate coding work to Codex, Antigravity, OpenCode or Claude across many logged-in accounts, with every run recorded.",
   "author": { "name": "datamonsterr" },
@@ -14,7 +14,7 @@
       "type": "boolean",
       "default": true,
       "title": "Monitor pane",
-      "description": "Open the superorchestrator monitor pane where it docks beside the chat"
+      "description": "Open the SO monitor pane where it docks beside the chat"
     },
     "band": {
       "type": "boolean",

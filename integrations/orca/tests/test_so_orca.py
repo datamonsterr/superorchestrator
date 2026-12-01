@@ -98,13 +98,13 @@ class BridgeTests(unittest.TestCase):
         self.spec = self.root / "task notes.md"
         self.prompt = '--first line\nUse "quotes", `touch ESCAPED` and $(touch SUBSTITUTED).\n日本語\n'
         self.spec.write_text(self.prompt)
-        for name in ("orca", "superorchestrator"):
+        for name in ("orca", "so"):
             command = self.root / name
             command.write_text(FAKE)
             command.chmod(0o755)
         self.command = [sys.executable, str(ROOT / "so-orca"), "--state-dir", str(self.state),
-                        "--orca", str(self.root / "orca"), "--superorchestrator",
-                        str(self.root / "superorchestrator")]
+                        "--orca", str(self.root / "orca"), "--so",
+                        str(self.root / "so")]
         self.env = dict(os.environ, TEST_ROOT=str(self.root), ORCA_ENVIRONMENT="paired")
         self.settings()
 
@@ -306,14 +306,14 @@ class BridgeTests(unittest.TestCase):
 
     def test_doctor_checks_reachability_routes_and_profile_flags(self):
         config = self.root / "profile.json"
-        profile = {"command": str(self.root / "superorchestrator"), "args": ["mcp"]}
-        config.write_text(json.dumps({"mcpServers": {"superorchestrator": profile}}))
+        profile = {"command": str(self.root / "so"), "args": ["mcp"]}
+        config.write_text(json.dumps({"mcpServers": {"so": profile}}))
         command = ["doctor", "--profile-config", str(config)]
         healthy = self.call(*command)
         self.assertEqual(healthy.returncode, 0, healthy.stdout + healthy.stderr)
         self.settings(offline=True, old_route="on")
         for flag, value in (("disabled", True), ("enabled", False)):
-            config.write_text(json.dumps({"mcpServers": {"superorchestrator": {**profile, flag: value}}}))
+            config.write_text(json.dumps({"mcpServers": {"so": {**profile, flag: value}}}))
             result = self.call(*command)
             self.assertNotEqual(result.returncode, 0)
             failed = {row["check"] for row in json.loads(result.stdout)["checks"] if not row["ok"]}
@@ -321,7 +321,7 @@ class BridgeTests(unittest.TestCase):
 
     def test_doctor_refuses_provider_qualified_gpt_6_1_in_another_harness(self):
         config = self.root / "profile.toml"
-        config.write_text(f'[mcp_servers.superorchestrator]\ncommand = "{self.root / "superorchestrator"}"\nargs = ["mcp"]\n')
+        config.write_text(f'[mcp_servers.so]\ncommand = "{self.root / "so"}"\nargs = ["mcp"]\n')
         ref = "opencode/openai/gpt-6.1-sol"
         self.settings(old_harness="opencode", old_model="openai/gpt-6.1-sol", old_route="on", old_ref=ref)
         result = self.call("doctor", "--profile-config", str(config))
@@ -332,7 +332,7 @@ class BridgeTests(unittest.TestCase):
 
     def test_doctor_requires_the_selected_executable_and_an_mcp_invocation(self):
         config = self.root / "profile.json"
-        program = self.root / "superorchestrator"
+        program = self.root / "so"
         alias = self.root / "so-alias"
         alias.symlink_to(program)
         for command, argv, expected in ((alias, ["mcp", "--config-dir", "/shared/orchestrator"], True),
@@ -340,7 +340,7 @@ class BridgeTests(unittest.TestCase):
                                         (program, ["status", "mcp"], False),
                                         (program, ["mcp", "--help"], False)):
             with self.subTest(command=command, argv=argv):
-                config.write_text(json.dumps({"mcpServers": {"superorchestrator": {
+                config.write_text(json.dumps({"mcpServers": {"so": {
                     "command": str(command), "args": argv}}}))
                 result = self.call("doctor", "--profile-config", str(config))
                 self.assertEqual(result.returncode, 0 if expected else 1, result.stderr)
@@ -407,7 +407,7 @@ class BridgeTests(unittest.TestCase):
         ws.mkdir(parents=True)
         self.settings(worktree=f"repo::{ws}")
         claude_json = claude_dir / ".claude.json"
-        mcp_entry = {"command": str(self.root / "superorchestrator"), "args": ["mcp"]}
+        mcp_entry = {"command": str(self.root / "so"), "args": ["mcp"]}
 
         # Untrusted + missing MCP: doctor fails, launch warns on stderr but succeeds
         claude_json.write_text(json.dumps({"projects": {str(ws): {"hasTrustDialogAccepted": False}}}))
@@ -430,7 +430,7 @@ class BridgeTests(unittest.TestCase):
 
         # Parent path trusted + .mcp.json in worktree: doctor passes, launch has no warnings
         claude_json.write_text(json.dumps({"projects": {str(parent): {"hasTrustDialogAccepted": True}}}))
-        (ws / ".mcp.json").write_text(json.dumps({"mcpServers": {"superorchestrator": mcp_entry}}))
+        (ws / ".mcp.json").write_text(json.dumps({"mcpServers": {"so": mcp_entry}}))
         doc_ok = self.call("doctor", "--agent", "claude", "--worktree", f"path:{ws}")
         self.assertEqual(doc_ok.returncode, 0, doc_ok.stdout + doc_ok.stderr)
         launch_ok = self.call("launch", "--id", "claude-ok", "--agent", "claude",
@@ -447,10 +447,10 @@ class BridgeTests(unittest.TestCase):
             {"type": "command", "command": "echo hi"}]}]}}))
         self.settings(worktree=f"repo::{ws}")
         cfg = codex_home / "config.toml"
-        so_bin = str(self.root / "superorchestrator")
+        so_bin = str(self.root / "so")
 
         # Untrusted project and missing hooks.state
-        cfg.write_text(f'[mcp_servers.superorchestrator]\ncommand = "{so_bin}"\nargs = ["mcp"]\n')
+        cfg.write_text(f'[mcp_servers.so]\ncommand = "{so_bin}"\nargs = ["mcp"]\n')
         doc = self.call("doctor", "--agent", "codex", "--worktree", f"path:{ws}")
         self.assertNotEqual(doc.returncode, 0)
         checks = {row["check"]: row for row in json.loads(doc.stdout)["checks"]}
@@ -466,7 +466,7 @@ class BridgeTests(unittest.TestCase):
 
         # Trusted project + trusted hook hash -> passes cleanly
         cfg.write_text(
-            f'[mcp_servers.superorchestrator]\ncommand = "{so_bin}"\nargs = ["mcp"]\n\n'
+            f'[mcp_servers.so]\ncommand = "{so_bin}"\nargs = ["mcp"]\n\n'
             f'[projects."{ws}"]\ntrust_level = "trusted"\n\n'
             f'[hooks.state."{hooks_file}:PreToolUse:0:0"]\ntrusted_hash = "abc123"\n'
         )
@@ -557,6 +557,24 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(json.loads(stopped.stdout)["run"], run2)
         cancel_calls = [c["args"] for c in self.calls() if c["args"][:3] == ["--json", "runs", "cancel"]]
         self.assertEqual(cancel_calls, [["--json", "runs", "cancel", run2]])
+
+    def test_falls_back_to_superorchestrator_on_path_and_legacy_mcp_key(self):
+        legacy_dir = self.root / "legacy-bin"
+        legacy_dir.mkdir()
+        for name in ("orca", "superorchestrator"):
+            cmd = legacy_dir / name
+            cmd.write_text(FAKE)
+            cmd.chmod(0o755)
+        env = dict(self.env, PATH=f"{legacy_dir}:{self.env['PATH']}")
+        base_cmd = [sys.executable, str(ROOT / "so-orca"), "--state-dir", str(self.state)]
+        listed = subprocess.run([*base_cmd, "list"], cwd=self.root, env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        config = self.root / "legacy-profile.json"
+        config.write_text(json.dumps({"mcpServers": {"superorchestrator": {
+            "command": str(legacy_dir / "superorchestrator"), "args": ["mcp"]}}}))
+        doc = subprocess.run([*base_cmd, "doctor", "--profile-config", str(config)],
+                             cwd=self.root, env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(doc.returncode, 0, doc.stdout + doc.stderr)
 
 
 if __name__ == "__main__":

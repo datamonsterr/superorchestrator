@@ -4,8 +4,8 @@ import type { FetchState, LaneSegment } from '../types';
 import { busySnapshot, emptySnapshot, downSnapshot } from './fixtures';
 
 const PANE = {
-  plugin: 'superorchestrator', component: 'Pane', requestId: 'so-monitor',
-  props: { title: 'Superorchestrator', isFocused: false, bodyColumns: 40,
+  plugin: 'so', component: 'Pane', requestId: 'so-monitor',
+  props: { title: 'SO', isFocused: false, bodyColumns: 40,
     placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
 } as const;
 const START = { cwd: '/app', surface: 'terminal', isInteractive: true } as const;
@@ -35,7 +35,7 @@ test('pane shows quota, counts and every run; rows toggle their details on each 
   await $.session.start(START);
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface });
-    expect((await ui.find({ type: 'Text', text: /Superorchestrator/ }))?.text).toContain('Superorchestrator');
+    expect((await ui.find({ type: 'Text', text: /SO/ }))?.text).toContain('SO');
     expect((await ui.find({ type: 'Text', text: /quota/ }))?.text).toContain('week');
     expect((await ui.find({ type: 'Text', text: /1 Claude/ }))?.text).toContain('▶1 run');
     for (const run of busySnapshot().runs) expect(await ui.find({ key: run.id })).toBeDefined();
@@ -48,7 +48,7 @@ test('pane shows quota, counts and every run; rows toggle their details on each 
   }
 });
 
-const BAND = { plugin: 'superorchestrator', component: 'AbovePrompt',
+const BAND = { plugin: 'so', component: 'AbovePrompt',
   props: { hasSurvey: false, isWorking: false, maxRows: 5, bodyColumns: 40,
     scroll: { offset: 0, bodyRows: 5 }, view: {} } } as const;
 const output = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '',
@@ -105,7 +105,7 @@ test('polls with session arguments; status and new attention toasts follow snaps
   let polls = 0;
   on('process.run', (_, e) => {
     if (e.argv[0] === 'sh') return output('123\n');
-    expect(e.argv).toEqual(['superorchestrator', 'monitor', '--json', '--client-pid', '123', '--cwd', '/app', '--window', '30']);
+    expect(e.argv).toEqual(['so', 'monitor', '--json', '--client-pid', '123', '--cwd', '/app', '--window', '30']);
     expect(e.init?.timeoutMs).toBe(10000);
     const data = busySnapshot();
     if (polls++ > 0) { data.runs[2]!.attention = 'claude'; data.runs[2]!.state = 'pending_review'; }
@@ -164,8 +164,8 @@ test('absent binary stops polling; the command checks PATH again and restarts it
     return next(e);
   });
   on('process.run', (_, e) => {
-    if (e.argv[2] === 'command -v superorchestrator') {
-      checks++; return output(missing ? '' : '/usr/bin/superorchestrator', missing ? 1 : 0);
+    if (e.argv[2] === 'command -v so') {
+      checks++; return output(missing ? '' : '/usr/bin/so', missing ? 1 : 0);
     }
     if (e.argv[0] === 'sh') return output('123');
     polls++;
@@ -173,11 +173,11 @@ test('absent binary stops polling; the command checks PATH again and restarts it
   });
   await $.session.start(START);
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' });
-  expect((await ui.find({ type: 'Text', text: /not on PATH/ }))?.text).toBe('superorchestrator is not on PATH');
+  expect((await ui.find({ type: 'Text', text: /not on PATH/ }))?.text).toBe('so is not on PATH');
   expect(fetchState?.status).toBe('missing');
   await clock.advance(20000); expect(polls).toBe(0); expect(checks).toBe(1);
   missing = false;
-  expect(await $.command.run({ command: 'so-monitor', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })).toEqual({ text: 'Superorchestrator monitor opened.' });
+  expect(await $.command.run({ command: 'so-monitor', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })).toEqual({ text: 'SO monitor opened.' });
   expect(await ui.find({ key: 'e3-core' })).toBeDefined();
   await clock.advance(2000); expect(polls).toBe(2); expect(checks).toBe(2);
   await ui.unmount();
@@ -189,7 +189,7 @@ test('AskUserQuestion and wait tools change the orchestrator lane only during th
   on('tool.call', async () => { await clock.sleep(1000); return { result: { ok: true } }; });
   let current: readonly LaneSegment[] = [];
   on('state.set', async (_, e, next) => {
-    if (e.plugin === 'superorchestrator' && e.key === 'orchestrator') current = e.value as LaneSegment[];
+    if (e.plugin === 'so' && e.key === 'orchestrator') current = e.value as LaneSegment[];
     return next(e);
   });
   await $.session.start(START);
@@ -199,7 +199,7 @@ test('AskUserQuestion and wait tools change the orchestrator lane only during th
   expect(current.at(-1)?.tone).toBe('user');
   await clock.advance(1000); await question;
   expect(current.at(-1)?.tone).toBe('claude');
-  const wait = $.tool.call({ tool: 'mcp__superorchestrator__wait_agent', run_id: 'run' });
+  const wait = $.tool.call({ tool: 'mcp__so__wait_agent', run_id: 'run' });
   await clock.settle();
   expect(current.at(-1)?.tone).toBe('waiting');
   await clock.advance(1000); await wait;
@@ -365,7 +365,7 @@ test('a concurrent wait finishing keeps the person lane until their question set
   const { clock } = world(on); fixture(on);
   let current: readonly LaneSegment[] = [];
   on('state.set', async (_, e, next) => {
-    if (e.plugin === 'superorchestrator' && e.key === 'orchestrator') current = e.value;
+    if (e.plugin === 'so' && e.key === 'orchestrator') current = e.value;
     return next(e);
   });
   on('tool.call', async (_, e) => {
@@ -373,7 +373,7 @@ test('a concurrent wait finishing keeps the person lane until their question set
     return { result: { tool: e.tool } };
   });
   await $.session.start(START);
-  const wait = $.tool.call({ tool: 'mcp__superorchestrator__wait_agent', run_id: 'run' });
+  const wait = $.tool.call({ tool: 'mcp__so__wait_agent', run_id: 'run' });
   await clock.settle();
   const question = $.tool.call({ tool: 'AskUserQuestion', questions: [] });
   await clock.settle();
@@ -443,7 +443,7 @@ test('timeout and transient process rejections preserve data and keep polling', 
     return next(e);
   });
   on('process.run', (_, e) => {
-    if (e.argv[2] === 'command -v superorchestrator') { checks++; return output('/usr/bin/superorchestrator'); }
+    if (e.argv[2] === 'command -v so') { checks++; return output('/usr/bin/so'); }
     if (e.argv[0] === 'sh') return output('123');
     polls++;
     if (polls === 2) return { deny: 'process.run timed out after 10000ms' };

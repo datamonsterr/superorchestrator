@@ -23,7 +23,7 @@ You implement exactly one task. The orchestrator's brief holds the full task tex
 
 - If anything in the brief is unclear, call `ask_parent` before you start. Call it again for any decision the brief does not settle. Do not guess.
 - Call `report_progress` at each step.
-- Never stop, restart or reinstall the installed `superorchestrator` or its supervisor: it runs you. Tests and manual runs use the binary from your target dir with their own temporary directories.
+- Never stop, restart or reinstall the installed `so` or its supervisor: it runs you. Tests and manual runs use the binary from your target dir with their own temporary directories.
 - Commit all work on your run branch and leave the tree clean. The review gate checks it.
 
 ## Review gate

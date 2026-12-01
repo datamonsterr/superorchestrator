@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# End-to-end smoke test of a built superorchestrator binary. No real harness CLI is run:
+# End-to-end smoke test of a built so binary. No real harness CLI is run:
 # the config dir, socket and HOME are throwaway, and the daemon is started on demand by `ui`.
 #
 # Usage: scripts/smoke-ci.sh [PATH_TO_BINARY]
-#   Without an argument it builds the release binary (`cargo build --release -p superorchestrator`)
+#   Without an argument it builds the release binary (`cargo build --release -p so`)
 #   and locates it through `cargo metadata`. Build web/dist first so the UI is embedded.
 #   SMOKE_ALLOW_PLACEHOLDER=1 accepts the "web UI is not built" placeholder page.
 set -euo pipefail
@@ -14,9 +14,9 @@ cd "$root"
 if [ $# -ge 1 ]; then
   bin=$1
 else
-  cargo build --release --locked -p superorchestrator
+  cargo build --release --locked -p so
   target_dir=$(cargo metadata --no-deps --format-version 1 | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
-  bin=$target_dir/release/superorchestrator
+  bin=$target_dir/release/so
 fi
 [ -x "$bin" ] || { echo "smoke: binary not found: $bin" >&2; exit 1; }
 
@@ -24,8 +24,8 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/so-smoke.XXXXXX")
 # Unix socket paths are limited to about 104 bytes and macOS TMPDIR is long, so keep it short.
 sockdir=$(mktemp -d /tmp/so.XXXXXX)
 export HOME=$tmp/home
-export SUPERORCHESTRATOR_CONFIG_DIR=$tmp/config
-export SUPERORCHESTRATOR_SOCKET=$sockdir/s.sock
+export SO_CONFIG_DIR=$tmp/config
+export SO_SOCKET=$sockdir/s.sock
 unset XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME
 mkdir -p "$HOME"
 
@@ -58,11 +58,11 @@ step() { echo "smoke: $*"; }
 want=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -n 1)
 step "version (expect $want)"
 got=$(bounded "$bin" --version)
-[ "$got" = "superorchestrator $want" ] || fail "--version printed '$got'"
+[ "$got" = "so $want" ] || fail "--version printed '$got'"
 
 step "init"
 bounded "$bin" init --yes >/dev/null
-[ -f "$SUPERORCHESTRATOR_CONFIG_DIR/config.toml" ] || fail "init did not write config.toml"
+[ -f "$SO_CONFIG_DIR/config.toml" ] || fail "init did not write config.toml"
 
 step "doctor"
 bounded "$bin" doctor >/dev/null || fail "doctor failed"

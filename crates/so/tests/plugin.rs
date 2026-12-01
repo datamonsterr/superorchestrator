@@ -20,7 +20,7 @@ fn json_file(rel: &str) -> Value {
 #[test]
 fn manifest_matches_the_release_version() {
     let m = json_file(".claude-plugin/plugin.json");
-    assert_eq!(m["name"], "superorchestrator");
+    assert_eq!(m["name"], "so");
     assert_eq!(m["version"], env!("CARGO_PKG_VERSION"));
     assert!(m["description"].as_str().is_some_and(|d| !d.is_empty()));
 }
@@ -29,7 +29,7 @@ fn manifest_matches_the_release_version() {
 fn mcp_config_starts_the_mcp_server() {
     assert_eq!(
         json_file(".mcp.json"),
-        json!({"mcpServers": {"superorchestrator": {"command": "superorchestrator", "args": ["mcp"]}}})
+        json!({"mcpServers": {"so": {"command": "so", "args": ["mcp"]}}})
     );
 }
 
@@ -68,7 +68,7 @@ fn codex_plugin_and_marketplace_are_wired() {
         serde_json::from_slice(&std::fs::read(codex_dir.join(rel)).unwrap()).unwrap()
     };
     let m = read_codex(".codex-plugin/plugin.json");
-    assert_eq!(m["name"], "superorchestrator");
+    assert_eq!(m["name"], "so");
     assert_eq!(
         m["version"],
         json_file(".claude-plugin/plugin.json")["version"]
@@ -76,8 +76,8 @@ fn codex_plugin_and_marketplace_are_wired() {
     assert_eq!(m["skills"], "./skills/");
     let claude_mcp = json_file(".mcp.json");
     let codex_mcp = read_codex(".mcp.json");
-    let claude = &claude_mcp["mcpServers"]["superorchestrator"];
-    let codex = &codex_mcp["mcpServers"]["superorchestrator"];
+    let claude = &claude_mcp["mcpServers"]["so"];
+    let codex = &codex_mcp["mcpServers"]["so"];
     assert_eq!(codex["command"], claude["command"]);
     assert_eq!(codex["args"], claude["args"]);
     assert_eq!(codex["env_vars"], json!(so_core::CODEX_MCP_ENV_VARS));
@@ -113,12 +113,12 @@ fn codex_plugin_and_marketplace_are_wired() {
         &std::fs::read(root.join(".agents/plugins/marketplace.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(market["name"], "superorchestrator");
+    assert_eq!(market["name"], "so");
     assert!(market["interface"]["displayName"].is_string());
     let entries = market["plugins"].as_array().unwrap();
     assert_eq!(entries.len(), 1);
     let entry = &entries[0];
-    assert_eq!(entry["name"], "superorchestrator");
+    assert_eq!(entry["name"], "so");
     assert_eq!(
         entry["source"],
         json!({"source":"local", "path":"./plugin-codex"})
@@ -151,7 +151,7 @@ fn codex_plugin_and_marketplace_are_wired() {
         );
         let h = &hooks["hooks"][event][0]["hooks"][0];
         assert_eq!(h["type"], "command");
-        assert_eq!(h["command"], format!("superorchestrator hook {command}"));
+        assert_eq!(h["command"], format!("so hook {command}"));
         assert!(
             std::process::Command::new(env!("CARGO_BIN_EXE_so"))
                 .args(["hook", command, "--help"])

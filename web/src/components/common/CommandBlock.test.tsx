@@ -12,6 +12,6 @@ it('shows the command and copies it with the cwd prefix', async () => {
 })
 
 it('shows the bare command without a cwd', () => {
-  render(<CommandBlock command="superorchestrator install" />)
-  expect(screen.getByText('superorchestrator install')).toBeInTheDocument()
+  render(<CommandBlock command="so install" />)
+  expect(screen.getByText('so install')).toBeInTheDocument()
 })
