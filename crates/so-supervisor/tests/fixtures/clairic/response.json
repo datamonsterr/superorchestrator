@@ -1,0 +1,84 @@
+{
+ "result": {
+  "model": "clairic-flash",
+  "answers": {
+   "first_error": {
+    "type": "text",
+    "value": "error[E0308]: mismatched types",
+    "valid": true,
+    "complete": true,
+    "decoder": "parallel-ar-json-scalar-v1",
+    "tokens": 13,
+    "raw": "\"error[E0308]: mismatched types\"",
+    "span": [
+     36,
+     66
+    ],
+    "grounding_method": "literal_source",
+    "span_method": "unique_literal_match",
+    "p_null": 0.0004297911805314268,
+    "p_null_method": "ar_first_token_null_probability",
+    "confidence": 0.9911919516402633,
+    "log_probability": -0.008847068514270973,
+    "confidence_method": "ar_sequence_probability"
+   },
+   "location": {
+    "type": "text",
+    "value": "crates/foo/src/lib.rs:42:9",
+    "valid": true,
+    "complete": true,
+    "decoder": "parallel-ar-json-scalar-v1",
+    "tokens": 14,
+    "raw": "\"crates/foo/src/lib.rs:42:9\"",
+    "span": [
+     73,
+     99
+    ],
+    "grounding_method": "literal_source",
+    "span_method": "unique_literal_match",
+    "p_null": 0.02297703324336415,
+    "p_null_method": "ar_first_token_null_probability",
+    "confidence": 0.921733780040801,
+    "log_probability": -0.08149883894074605,
+    "confidence_method": "ar_sequence_probability"
+   },
+   "failing_tests": {
+    "type": "list",
+    "value": [
+     "tests::adds_two"
+    ],
+    "confidences": [
+     0.9320381224033858
+    ],
+    "confidence": 0.9286807000195527,
+    "valid": true,
+    "complete": true,
+    "p_null": 0.004609416831825574,
+    "p_null_method": "first_item_null_probability",
+    "p_nulls": [
+     0.004609416831825574
+    ],
+    "log_probability": -0.07399030213297664,
+    "confidence_method": "ar_sequence_probability",
+    "spans": [
+     [
+      118,
+      133
+     ]
+    ]
+   }
+  },
+  "truncated": false,
+  "usage": {
+   "state_tokens": 86,
+   "image_tokens": 0,
+   "schema_tokens": 4877,
+   "input_tokens": 7801,
+   "output_tokens": 96,
+   "passes": 14
+  }
+ },
+ "success": true,
+ "errors": [],
+ "messages": []
+}
