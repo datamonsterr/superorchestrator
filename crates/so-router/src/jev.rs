@@ -96,13 +96,13 @@ pub async fn decide(
     let primary = models.primary.as_str();
     let first = match client.decide_model(primary, req, primary_end).await {
         Ok(d) => return Ok(d),
-        Err(Failed::Final(mut f)) => {
+        Err(Failed::Final(mut f) | Failed::Gated(mut f)) => {
             if f.unreachable {
                 f.reason = unreachable_reason(&cfg.key_env, &[(primary, &f.reason, true)]);
             }
             return Err(f);
         }
-        Err(Failed::Unusable(f)) => f,
+        Err(Failed::Unusable(f) | Failed::Model(f)) => f,
     };
     let unreachable = |reason: String| JevFailure {
         reason,
@@ -117,7 +117,7 @@ pub async fn decide(
     };
     match client.decide_model(fb, req, start + total).await {
         Ok(d) => Ok(d),
-        Err(Failed::Final(mut f)) => {
+        Err(Failed::Final(mut f) | Failed::Gated(mut f)) => {
             if f.unreachable {
                 f.reason = unreachable_reason(
                     &cfg.key_env,
@@ -126,7 +126,7 @@ pub async fn decide(
             }
             Err(f)
         }
-        Err(Failed::Unusable(f)) => Err(unreachable(unreachable_reason(
+        Err(Failed::Unusable(f) | Failed::Model(f)) => Err(unreachable(unreachable_reason(
             &cfg.key_env,
             &[(primary, &first.reason, false), (fb, &f.reason, false)],
         ))),

@@ -3,11 +3,11 @@
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use so_core::config::{Clef, ClefModel, Decider, JevModels, ModelSource, Policy};
+use so_core::config::{Clef, ClefModel, Decider, JevModels, Policy};
 
 use crate::decider::{
     Attempt, DeciderClient, DeciderDecision, DeciderFailure, DeciderRequest, EnvFn, Failed, Perm,
-    classify_failure, endpoint_allowed, read_dotenv,
+    add_usage, classify_failure, endpoint_allowed, read_dotenv,
 };
 
 const ACCOUNT_ID: &str = "CLOUDFLARE_ACCOUNT_ID";
@@ -19,10 +19,10 @@ pub struct Credentials {
 }
 
 impl Credentials {
-    pub(crate) fn endpoint(&self, config: &Clef, model: ClefModel) -> String {
+    pub(crate) fn endpoint(&self, config: &Clef, model: &str) -> String {
         config
             .endpoint
-            .replace("{model}", model.as_str())
+            .replace("{model}", model)
             .replace("{account_id}", &self.account_id)
     }
 }
@@ -48,54 +48,109 @@ pub fn resolve_credentials(config: &Clef, env: EnvFn) -> Option<Credentials> {
     Some(Credentials { account_id, token })
 }
 
-pub(crate) fn model_details(model: ClefModel, source: ModelSource) -> JevModels {
-    JevModels {
-        primary: model.as_str().into(),
-        primary_source: source,
-        fallback: None,
-        fallback_source: ModelSource::Default,
-    }
-}
-
 pub(crate) async fn decide(
     http: &reqwest::Client,
     config: &Clef,
-    endpoint: &str,
-    model: ClefModel,
+    models: &JevModels,
     policy: &Policy,
     credentials: &Credentials,
     request: &DeciderRequest<'_>,
 ) -> Result<DeciderDecision, DeciderFailure> {
-    if !endpoint_allowed(endpoint) {
-        return Err(DeciderFailure::new(
+    let primary = &models.primary;
+    let first = match attempt(http, config, primary, policy, credentials, request).await {
+        Ok(decision) => return Ok(decision),
+        Err(failure) => failure,
+    };
+    let can_escalate = matches!(first, Failed::Gated(_) | Failed::Model(_));
+    let first = describe_failure(first, primary, policy);
+    let Some(model) = models.fallback.as_deref().filter(|_| can_escalate) else {
+        return Err(first);
+    };
+    let escalation = format!(
+        "{}; escalated to {model}",
+        first.reason.trim_end_matches('.')
+    );
+    match attempt(http, config, model, policy, credentials, request).await {
+        Ok(mut decision) => {
+            add_usage(&mut decision.usage, &first.usage);
+            decision.fallback_reason = Some(escalation);
+            Ok(decision)
+        }
+        Err(failure) => {
+            let mut failure = describe_failure(failure, model, policy);
+            add_usage(&mut failure.usage, &first.usage);
+            failure.reason = format!("{escalation}; {}", failure.reason);
+            Err(failure)
+        }
+    }
+}
+
+async fn attempt(
+    http: &reqwest::Client,
+    config: &Clef,
+    model: &str,
+    policy: &Policy,
+    credentials: &Credentials,
+    request: &DeciderRequest<'_>,
+) -> Result<DeciderDecision, Failed> {
+    let endpoint = credentials.endpoint(config, model);
+    if !endpoint_allowed(&endpoint) {
+        return Err(Failed::Final(DeciderFailure::new(
             "Clef endpoint must use https (http is allowed only for loopback)",
-        ));
+        )));
     }
     let client = DeciderClient {
         backend: Decider::Clef,
         http,
-        endpoint,
+        endpoint: &endpoint,
         key: &credentials.token,
         policy,
-        input_price_per_million: Some(match model {
-            ClefModel::Clef => 0.24,
-            ClefModel::ClefFlash => 0.038,
+        input_price_per_million: Some(if model == ClefModel::Clef.as_str() {
+            0.24
+        } else {
+            0.038
         }),
     };
-    let deadline = Instant::now() + config.timeout.as_duration();
-    match client.decide_model(model.as_str(), request, deadline).await {
-        Ok(decision) => Ok(decision),
-        Err(Failed::Final(failure)) if !failure.unreachable => Err(failure),
-        Err(Failed::Unusable(mut failure) | Failed::Final(mut failure)) => {
-            failure.unreachable = true;
-            failure.reason = format!(
-                "decider unreachable: Clef model `{}`: {}. Check CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, router.clef.key_file and the network.",
-                model.as_str(),
-                failure.reason,
-            );
-            Err(failure)
+    client
+        .decide_model(
+            model,
+            request,
+            Instant::now() + config.timeout.as_duration(),
+        )
+        .await
+}
+
+fn describe_failure(failure: Failed, model: &str, policy: &Policy) -> DeciderFailure {
+    let mut failure = match failure {
+        Failed::Gated(mut failure) => {
+            if let Some(confidence) = failure.confidence {
+                failure.reason = format!(
+                    "{model} confidence {confidence:.2} below {:.2}",
+                    policy.min_confidence
+                );
+            }
+            return failure;
         }
-    }
+        Failed::Model(mut failure) => {
+            failure.unreachable = true;
+            failure.reason = format!("decider unreachable: {model}: {}", failure.reason);
+            return failure;
+        }
+        Failed::Unusable(mut failure) => {
+            failure.unreachable = true;
+            failure
+        }
+        Failed::Final(failure) => failure,
+    };
+    failure.reason = if failure.unreachable {
+        format!(
+            "decider unreachable: Clef model `{model}`: {}. Check CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, router.clef.key_file and the network.",
+            failure.reason,
+        )
+    } else {
+        format!("{model}: {}", failure.reason)
+    };
+    failure
 }
 
 /// Workers AI wraps the decision payload. Compatible endpoints may return it directly.

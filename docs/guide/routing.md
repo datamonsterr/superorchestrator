@@ -245,15 +245,18 @@ decider = "clef"            # or "jev"; env SUPERORCHESTRATOR_DECIDER
 [router.clef]
 key_file = "~/.config/superorchestrator/cloudflare.env"   # default; dotenv with CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN
 model = "clef-flash"        # default; or "clef"; env SUPERORCHESTRATOR_CLEF_MODEL
+escalate_model = "clef"     # set to "none" to disable; env SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL
 endpoint = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}"
 timeout = "10s"
-on_unreachable = "error"    # or "heuristic"; applies when Clef fails and no Jev key exists
-# min_confidence = 0.4      # optional; overrides router.policy.min_confidence for Clef answers
+on_unreachable = "error"    # or "heuristic"; applies when Clef is unreachable and no Jev key exists
+min_confidence = 0.30       # applies to both Clef models
 ```
 
 `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` set in the environment beat `key_file`. `SUPERORCHESTRATOR_DECIDER` overrides `router.decider`, and `SUPERORCHESTRATOR_CLEF_MODEL` overrides `router.clef.model`.
 
-Fallback order is Clef → Jev (only if an OpenRouter key resolves) → heuristic. When Clef fails and no Jev key exists, `router.clef.on_unreachable` controls whether `route` returns an error (`"error"`) or falls back to the heuristic (`"heuristic"`).
+The default chain is `clef-flash` → `clef` → Jev → heuristic. A gate rejection or model error triggers the second Clef call using the same endpoint and credentials. Authentication errors (401/403) skip the second Clef model. The route includes usage from both Clef calls.
+
+Jev runs when an OpenRouter key resolves. When Clef is unreachable and no Jev key resolves, `router.clef.on_unreachable` controls whether `route` returns an error (`"error"`) or uses the heuristic (`"heuristic"`).
 
 `route --explain` shows `source: clef` when Clef answers:
 
@@ -262,6 +265,7 @@ route: agy/gemini-3.8-flash-low/low on agy-acc1
 source: clef
 complexity: 8.0 (clef)
 level: trivial
+decider:    clef-flash (default); escalate clef (default)
 ```
 
 Compare Clef and Jev on the bundled eval set:

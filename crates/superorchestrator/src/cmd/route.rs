@@ -171,7 +171,7 @@ async fn run_eval(
         config
             .router
             .clef
-            .resolve_model(process_env)
+            .resolve_models(process_env)
             .map_err(|e| CliError::new(USAGE, e))?;
     }
     if require_live {

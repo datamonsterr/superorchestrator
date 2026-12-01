@@ -76,10 +76,11 @@ Cloudflare Workers AI decider settings; see [Clef decider](routing.md#clef-decid
 |---|---|---|
 | `key_file` | `"~/.config/superorchestrator/cloudflare.env"` | Dotenv file with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Environment variables beat this file |
 | `model` | `"clef-flash"` | Clef model (`"clef-flash"` or `"clef"`). Env `SUPERORCHESTRATOR_CLEF_MODEL` overrides it |
+| `escalate_model` | `"clef"` | Second Clef model after a gate rejection or model error. `"none"` (any case), an empty config value, or the primary model disables it. A nonempty `SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL` overrides it |
 | `endpoint` | `"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}"` | Workers AI endpoint (or self-hosted compatible server URL) |
 | `timeout` | `"10s"` | Clef request timeout |
-| `on_unreachable` | `"error"` | When Clef fails and no Jev key exists: `"error"` fails the call, `"heuristic"` degrades |
-| `min_confidence` | unset | Optional; overrides `router.policy.min_confidence` for Clef answers |
+| `on_unreachable` | `"error"` | When Clef is unreachable and no Jev key exists, `"error"` fails the call and `"heuristic"` uses the heuristic |
+| `min_confidence` | `0.30` | Minimum confidence for both Clef models |
 
 ### `[router.jev]`
 
@@ -234,6 +235,7 @@ The old top-level choices table, and a `choices = [...]` list on a level, are no
 | `SUPERORCHESTRATOR_DOCTOR_TIMEOUT_MS` | `doctor` timeout for each `--version` call (default 5000) |
 | `SUPERORCHESTRATOR_DECIDER` | Overrides `router.decider` (`clef` or `jev`) |
 | `SUPERORCHESTRATOR_CLEF_MODEL` | Overrides `router.clef.model` (`clef-flash` or `clef`) |
+| `SUPERORCHESTRATOR_CLEF_ESCALATE_MODEL` | Overrides `router.clef.escalate_model` (`clef-flash`, `clef`, or `none`). An empty override counts as unset |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Cloudflare credentials for the Clef decider; beat `router.clef.key_file` |
 | `SUPERORCHESTRATOR_ROUTER_MODEL` | Overrides `router.jev.model` (empty is unset) |
 | `SUPERORCHESTRATOR_ROUTER_FALLBACK_MODEL` | Overrides `router.jev.fallback_model` (`none` disables it) |

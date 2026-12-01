@@ -119,7 +119,7 @@ fn check_decider(c: &mut Checks, cfg: Option<&Config>) {
 
     let router = &cfg.router;
     let active = router.resolve_decider(process_env);
-    let clef_model = router.clef.resolve_model(process_env);
+    let clef_models = router.clef.resolve_models(process_env);
     let clef_has_key = so_router::clef::resolve_credentials(&router.clef, process_env).is_some();
     let jev = &router.jev;
     let jev_models = jev.resolve_models(process_env);
@@ -128,10 +128,9 @@ fn check_decider(c: &mut Checks, cfg: Option<&Config>) {
         OnUnreachable::Error => "error",
         OnUnreachable::Heuristic => "heuristic",
     };
-    let clef_model_detail = match clef_model {
-        Ok((model, source)) => format!("{} ({source})", model.as_str()),
-        Err(reason) => reason.into(),
-    };
+    let clef_model_detail = clef_models
+        .as_ref()
+        .map_or_else(|reason| (*reason).into(), |models| models.describe());
     let clef_key_status = if clef_has_key {
         "Cloudflare credentials available"
     } else {
@@ -157,7 +156,7 @@ fn check_decider(c: &mut Checks, cfg: Option<&Config>) {
         policy(jev.on_unreachable),
     );
     let ready = match active {
-        Ok(Decider::Clef) => clef_has_key && clef_model.is_ok(),
+        Ok(Decider::Clef) => clef_has_key && clef_models.is_ok(),
         Ok(Decider::Jev) => jev_has_key,
         Err(_) => false,
     };

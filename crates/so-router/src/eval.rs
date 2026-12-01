@@ -7,10 +7,9 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use so_core::Choice;
-use so_core::config::{Decider, JevModels, ModelSource};
+use so_core::config::{Clef, Decider, JevModels};
 use so_core::proto::RouteParams;
 
-use crate::clef;
 use crate::route::{DeciderMode, RouteCtx, eligible_choice_ids, route_with_decider};
 
 const BUNDLED_EN: &str = include_str!("../evals/en.jsonl");
@@ -266,14 +265,15 @@ async fn evaluate_cases(
     let decider =
         selected.unwrap_or_else(|| router.resolve_decider(ctx.env).unwrap_or(router.decider));
     let decider_models = match decider {
-        Decider::Clef => {
-            let (model, source) = router
-                .clef
-                .resolve_model(ctx.env)
-                .or_else(|_| router.clef.resolve_model(|_| None))
-                .unwrap_or((router.clef.model, ModelSource::Config));
-            clef::model_details(model, source)
-        }
+        Decider::Clef => router
+            .clef
+            .resolve_models(ctx.env)
+            .or_else(|_| router.clef.resolve_models(|_| None))
+            .unwrap_or_else(|_| {
+                Clef::default()
+                    .resolve_models(|_| None)
+                    .expect("valid Clef defaults")
+            }),
         Decider::Jev => router.jev.resolve_models(ctx.env),
     };
     EvalReport {
