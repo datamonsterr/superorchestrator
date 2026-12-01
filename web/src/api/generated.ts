@@ -157,6 +157,7 @@ export type ClefModel = "clef" | "clef-flash";
 /** The whole of `config.toml`. Every section is optional in the file. */
 export interface Config {
   accounts?: AccountsCfg;
+  context_tools?: ContextTools;
   defaults?: Defaults;
   limits?: Limits;
   notifications?: Notifications;
@@ -181,6 +182,18 @@ export interface ConfigView {
   restart_required: boolean;
   ui_token: SecretSource;
 }
+
+/** Settings for tokimi and OtherSkill integration (`[context_tools]`). */
+export interface ContextTools {
+  mode?: ContextToolsMode;
+  /** OtherSkill launcher command or path. */
+  otherskill?: string;
+  /** Path to a tokimi checkout (contains `bin/install.js` and `hooks/`). */
+  tokimi_dir?: string | null;
+}
+
+/** How context tools (tokimi and OtherSkill) are applied to launched accounts. */
+export type ContextToolsMode = "auto" | "require" | "off";
 
 export interface CreateAgentRequest {
   name: string;

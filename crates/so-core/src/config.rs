@@ -952,6 +952,40 @@ pub fn endpoint_allowed(endpoint: &str) -> bool {
     }
 }
 
+/// How context tools (tokimi and OtherSkill) are applied to launched accounts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ContextToolsMode {
+    /// Apply when found; otherwise launch unchanged and doctor warns.
+    #[default]
+    Auto,
+    /// Fail launches when an account's context tools cannot be prepared.
+    Require,
+    /// Do not touch account configs.
+    Off,
+}
+
+/// Settings for tokimi and OtherSkill integration (`[context_tools]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ContextTools {
+    pub mode: ContextToolsMode,
+    /// Path to a tokimi checkout (contains `bin/install.js` and `hooks/`).
+    pub tokimi_dir: Option<String>,
+    /// OtherSkill launcher command or path.
+    pub otherskill: String,
+}
+
+impl Default for ContextTools {
+    fn default() -> Self {
+        Self {
+            mode: ContextToolsMode::Auto,
+            tokimi_dir: None,
+            otherskill: "otherskill".to_string(),
+        }
+    }
+}
+
 /// The whole of `config.toml`. Every section is optional in the file.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -970,17 +1004,19 @@ pub struct Config {
     pub orchestrator: Orchestrator,
     pub report: Report,
     pub review: Review,
+    pub context_tools: ContextTools,
 }
 
 const OLD_CHOICES_HINT: &str = "list models on each [[router.levels]] entry as harness/model/effort, e.g. models = [\"codex/gpt-6.1-sol/high\"] (docs/guide/routing.md)";
 
 /// Optional keys are absent from the default value tree, so they are listed here.
-const OPTION_KEYS: [&str; 5] = [
+const OPTION_KEYS: [&str; 6] = [
     "ui.token",
     "router.jev.key_file",
     "defaults.harness",
     "defaults.model",
     "defaults.effort",
+    "context_tools.tokimi_dir",
 ];
 
 fn render(v: &toml::Value) -> String {
@@ -1887,6 +1923,7 @@ mod tests {
             model: Some("m".into()),
             effort: Some("e".into()),
         };
+        full.context_tools.tokimi_dir = Some("t".into());
         let (mut with, mut without) = (Vec::new(), Vec::new());
         leaf_paths(&full.to_value().unwrap(), "", &mut with);
         leaf_paths(&Config::default().to_value().unwrap(), "", &mut without);
@@ -2374,5 +2411,32 @@ mod tests {
 
         std::fs::write(paths.config_toml(), "[review]\nunknown = 1\n").unwrap();
         assert!(Config::load(&paths).is_err());
+    }
+
+    #[test]
+    fn context_tools_defaults_and_round_trip() {
+        let mut c = Config::default();
+        assert_eq!(c.context_tools.mode, ContextToolsMode::Auto);
+        assert_eq!(c.context_tools.tokimi_dir, None);
+        assert_eq!(c.context_tools.otherskill, "otherskill");
+        assert_eq!(c.get("context_tools.tokimi_dir").unwrap(), None);
+
+        c.set("context_tools.mode", "require").unwrap();
+        c.set("context_tools.tokimi_dir", "/opt/tokimi").unwrap();
+        c.set("context_tools.otherskill", "/usr/local/bin/otherskill")
+            .unwrap();
+        assert_eq!(c.context_tools.mode, ContextToolsMode::Require);
+        assert_eq!(c.context_tools.tokimi_dir.as_deref(), Some("/opt/tokimi"));
+        assert_eq!(c.context_tools.otherskill, "/usr/local/bin/otherskill");
+
+        let encoded = toml::to_string(&c).unwrap();
+        let decoded: Config = toml::from_str(&encoded).unwrap();
+        assert_eq!(decoded.context_tools, c.context_tools);
+
+        c.set("context_tools.mode", "off").unwrap();
+        assert_eq!(c.context_tools.mode, ContextToolsMode::Off);
+        c.unset("context_tools.tokimi_dir").unwrap();
+        assert_eq!(c.context_tools.tokimi_dir, None);
+        assert!(c.set("context_tools.mode", "invalid").is_err());
     }
 }

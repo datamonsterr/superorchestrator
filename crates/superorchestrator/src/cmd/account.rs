@@ -8,12 +8,13 @@ use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Duration, Utc};
 use dialoguer::{Confirm, Input};
 use serde_json::{Value, json};
+use so_accounts::tooling::{SystemExec, ToolState, check_account, prepare_account};
 use so_accounts::{HostEnv, ImportCandidate, manage};
 use so_core::{AccountFile, Config, Harness, Paths};
 use so_store::Store;
 use so_supervisor::services::accounts::{FlagAction, apply_flag, flag_pools};
 
-use crate::cli::{AccountAdd, AccountCmd, AccountFlag, AccountImport, AccountRemove};
+use crate::cli::{AccountAdd, AccountCmd, AccountFlag, AccountImport, AccountRemove, AccountTools};
 use crate::ctx::{Ctx, interactive, stdin_is_tty};
 use crate::exit::CliError;
 use crate::views::{collect_views, views_json, write_views_table};
@@ -31,6 +32,7 @@ pub fn run(ctx: &Ctx, cmd: AccountCmd) -> Result<ExitCode> {
         AccountCmd::Enable { name } => set_enabled(ctx, &name, true),
         AccountCmd::Disable { name } => set_enabled(ctx, &name, false),
         AccountCmd::Flag(a) => flag(ctx, a),
+        AccountCmd::Tools(a) => tools(ctx, a),
     }
 }
 
@@ -395,6 +397,35 @@ fn flag(ctx: &Ctx, a: AccountFlag) -> Result<ExitCode> {
         &format!("{} in cooldown until {}", a.name, until.to_rfc3339()),
     )?;
     Ok(ExitCode::SUCCESS)
+}
+
+fn tools(ctx: &Ctx, a: AccountTools) -> Result<ExitCode> {
+    let cfg = ctx.config()?;
+    let host = ctx.host()?;
+    let account = load_account(&ctx.paths, &a.name)?;
+    let status = if a.apply {
+        prepare_account(&account, &host, &cfg.context_tools, &SystemExec)?
+    } else {
+        check_account(&account, &host, &cfg.context_tools)
+    };
+    let ok = matches!(status.tokimi, ToolState::Ok | ToolState::Unmanaged)
+        && matches!(status.otherskill, ToolState::Ok | ToolState::Unmanaged);
+    ctx.emit(
+        &json!({
+            "name": account.name,
+            "ok": ok,
+            "applied": a.apply,
+            "tokimi": status.tokimi.to_string(),
+            "otherskill": status.otherskill.to_string(),
+            "status": status.to_string(),
+        }),
+        |w| writeln!(w, "{}: {status}", account.name),
+    )?;
+    if ok {
+        Ok(ExitCode::SUCCESS)
+    } else {
+        Ok(ExitCode::from(crate::exit::FAILURE))
+    }
 }
 
 pub fn print_accounts(ctx: &Ctx) -> Result<()> {

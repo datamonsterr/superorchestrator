@@ -8,6 +8,7 @@ mod agent;
 pub(crate) mod ci_summary;
 pub(crate) mod clairic;
 mod comm;
+mod context_tools;
 mod events;
 mod failover;
 mod fork;

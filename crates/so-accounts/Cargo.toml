@@ -12,10 +12,9 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+serde_json.workspace = true
 so-agents = { path = "../so-agents" }
 so-core = { path = "../so-core" }
+tempfile.workspace = true
 thiserror.workspace = true
 toml.workspace = true
-
-[dev-dependencies]
-tempfile.workspace = true
