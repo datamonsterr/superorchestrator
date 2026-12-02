@@ -68,7 +68,7 @@ To make the UI reachable from other devices on your tailnet, set a wildcard bind
 so config set ui.bind 0.0.0.0
 ```
 
-A wildcard bind skips the `Host` check because the server can be reached under any hostname; the UI token remains the guard. Do not restart the supervisor while runs are active. After the change, restart it (for a systemd user service, run `systemctl --user restart superorchestrator.service`). The `so ui` command prints a URL using `127.0.0.1`; replace that host with this device's Tailscale MagicDNS name or Tailscale IP, for example `http://my-laptop:7878`. Sign in with the token stored in the `ui-token` file in the config directory. The login code in the printed URL is single-use and lasts 60 seconds.
+A wildcard bind skips the `Host` check because the server can be reached under any hostname; the UI token remains the guard. Do not restart the supervisor while runs are active. After the change, restart it (for a systemd user service, run `systemctl --user restart so.service`). The `so ui` command prints a URL using `127.0.0.1`; replace that host with this device's Tailscale MagicDNS name or Tailscale IP, for example `http://my-laptop:7878`. Sign in with the token stored in the `ui-token` file in the config directory. The login code in the printed URL is single-use and lasts 60 seconds.
 
 `0.0.0.0` also listens on the LAN. With UFW's default deny incoming policy and no broader allow rule for port 7878, this allows it on `tailscale0`:
 
@@ -88,10 +88,10 @@ sudo nft add rule inet filter input iifname "tailscale0" tcp dport 7878 accept
 so ui --install-service
 ```
 
-On Linux this writes a systemd user unit. On macOS it writes a launchd agent. The service runs `so daemon --foreground` and keeps the supervisor up. The command also sets `ui.enabled = true`, so the supervisor serves the UI when it starts. It prints the command that enables the service. On Linux:
+On Linux this writes a systemd user unit. On macOS it writes a launchd agent. The service runs `so daemon --foreground` and keeps the supervisor up. The installer bakes your current `PATH` into the service definition so tools and harnesses resolve; re-run `so ui --install-service` after changing `PATH`. On Linux, the unit also includes `EnvironmentFile=-<config dir>/supervisor.env` after `Environment=`, so you can override `PATH` or supply secrets like `OPENROUTER_API_KEY` there (one `KEY=value` per line, mode `0600`) without writing secrets into the unit file; on macOS launchd has no `EnvironmentFile`, so secrets must be set another way. The command also sets `ui.enabled = true`, so the supervisor serves the UI when it starts. It prints the command that enables the service. On Linux:
 
 ```sh
-systemctl --user daemon-reload && systemctl --user enable --now superorchestrator.service
+systemctl --user daemon-reload && systemctl --user enable --now so.service
 ```
 
 `--bind`, `--port` and `--token` with `--install-service` are saved to `config.toml`.
