@@ -383,6 +383,21 @@ fn socket_answers(path: &std::path::Path) -> bool {
     std::os::unix::net::UnixStream::connect(path).is_ok()
 }
 
+fn check_harness_version(harness: Harness, version: &str) -> Option<String> {
+    if harness != Harness::Opencode {
+        return None;
+    }
+    let token = version.split_whitespace().find(|tok| {
+        tok.trim_start_matches('v')
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_digit())
+    })?;
+    let ver = token.trim_start_matches('v');
+    let major = ver.split('.').next()?.parse::<u64>().ok()?;
+    (major < 2).then(|| format!("opencode v2 or later is required, found {ver}"))
+}
+
 fn check_binaries(c: &mut Checks, host: &HostEnv, accounts: &[AccountFile]) {
     let timeout = version_timeout();
     for h in [
@@ -395,7 +410,11 @@ fn check_binaries(c: &mut Checks, host: &HostEnv, accounts: &[AccountFile]) {
         let needed = accounts.iter().any(|a| a.enabled && a.harness == h);
         match resolve_binary(name, host.path_var.as_deref()) {
             Ok(path) => match version_of(&path, timeout) {
-                Ok(v) => c.ok(name, format!("{} ({v})", path.display())),
+                Ok(v) => match check_harness_version(h, &v) {
+                    Some(msg) if needed => c.fail(name, format!("{} {msg}", path.display())),
+                    Some(msg) => c.warn(name, format!("{} {msg}", path.display())),
+                    None => c.ok(name, format!("{} ({v})", path.display())),
+                },
                 Err(e) if needed => c.fail(name, format!("{} {e}", path.display())),
                 Err(e) => c.warn(name, format!("{} {e}", path.display())),
             },
@@ -753,6 +772,32 @@ mod tests {
         assert_eq!(c.0[0].name, "context tools codex-default");
         assert_eq!(c.0[0].status, Status::Ok);
         assert!(c.0[0].detail.contains("unmanaged"), "{}", c.0[0].detail);
+    }
+
+    #[test]
+    fn opencode_version_requires_v2_or_later() {
+        for v1 in ["opencode 1.18.35", "opencode v1.0.0", "1.2.3"] {
+            let msg = check_harness_version(Harness::Opencode, v1).unwrap();
+            assert!(
+                msg.starts_with("opencode v2 or later is required, found "),
+                "{msg}"
+            );
+        }
+        assert_eq!(
+            check_harness_version(Harness::Opencode, "opencode 1.18.35").as_deref(),
+            Some("opencode v2 or later is required, found 1.18.35")
+        );
+        for ok in ["opencode v2.4.2", "2.4.2", "opencode v3.0.0"] {
+            assert_eq!(check_harness_version(Harness::Opencode, ok), None, "{ok}");
+        }
+        for unparsable in ["opencode dev", "unknown", ""] {
+            assert_eq!(
+                check_harness_version(Harness::Opencode, unparsable),
+                None,
+                "{unparsable}"
+            );
+        }
+        assert_eq!(check_harness_version(Harness::Codex, "codex 1.0.0"), None);
     }
 
     #[test]

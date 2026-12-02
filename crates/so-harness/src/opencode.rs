@@ -1,5 +1,5 @@
-//! opencode driver (ADR-0004 "opencode"): `opencode serve` over HTTP, with
-//! `GET /event` server-sent events. The server is owned by the run; the
+//! opencode v2 driver (ADR-0004 "opencode"): `opencode serve` over HTTP, with
+//! `GET /api/event` server-sent events. The server is owned by the run; the
 //! password travels only in `OPENCODE_SERVER_PASSWORD`, never in argv, the
 //! transcript or `Debug` output.
 
@@ -26,14 +26,13 @@ use crate::process::{
 };
 use crate::transcript::{Dir, SharedTranscript, TranscriptWriter};
 
-/// Time allowed for the server to print its URL and answer `/global/health`.
+/// Time allowed for the server to print its URL and answer `/api/info`.
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const USERNAME: &str = "opencode";
 const PASSWORD_ENV: &str = "OPENCODE_SERVER_PASSWORD";
 /// Longest HTTP body kept in a transcript summary.
 const MAX_BODY_LOG: usize = 2048;
-const STRUCTURED_RETRIES: u32 = 2;
 /// No bytes (not even a heartbeat, sent about every 30 s) for this long means
 /// the stream is dead.
 const SSE_IDLE_TIMEOUT: Duration = Duration::from_secs(600);
@@ -292,39 +291,70 @@ impl Api {
         }
     }
 
-    /// Health probe that is not recorded. `Ok(true)` when healthy.
+    /// Info probe that is not recorded. `Ok(true)` when healthy and v2+.
     async fn healthy(&self) -> Result<bool, DriverError> {
         match self
-            .builder(reqwest::Method::GET, "/global/health")
+            .builder(reqwest::Method::GET, "/api/info")
             .timeout(Duration::from_secs(3))
             .send()
             .await
         {
-            Ok(r) if r.status().is_success() => Ok(true),
-            Ok(r) if matches!(r.status().as_u16(), 401 | 403) => {
-                Err(http_error("GET", "/global/health", r.status(), ""))
+            Ok(r) if r.status().is_success() => {
+                let text = r.text().await.unwrap_or_default();
+                let Ok(v) = serde_json::from_str::<Value>(&text) else {
+                    return Err(DriverError::Other(
+                        "opencode v2 or later is required, found non-JSON /api/info response"
+                            .into(),
+                    ));
+                };
+                let Some(version) = v.get("version").and_then(Value::as_str) else {
+                    return Err(DriverError::Other(
+                        "opencode v2 or later is required, found /api/info without version".into(),
+                    ));
+                };
+                let major = version
+                    .trim_start_matches('v')
+                    .split('.')
+                    .next()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0);
+                if major < 2 {
+                    return Err(DriverError::Other(format!(
+                        "opencode v2 or later is required, found {version}"
+                    )));
+                }
+                Ok(true)
             }
+            Ok(r) if matches!(r.status().as_u16(), 401 | 403) => {
+                Err(http_error("GET", "/api/info", r.status(), ""))
+            }
+            Ok(r) if matches!(r.status().as_u16(), 404 | 405) => Err(DriverError::Other(format!(
+                "opencode v2 or later is required, found HTTP {} on /api/info",
+                r.status()
+            ))),
             _ => Ok(false),
         }
     }
 
-    /// Opens `GET /event`.
+    /// Opens `GET /api/event`.
     async fn open_events(&self) -> Result<reqwest::Response, DriverError> {
         let resp = self
-            .builder(reqwest::Method::GET, "/event")
+            .builder(reqwest::Method::GET, "/api/event")
             .header("accept", "text/event-stream")
             .send()
             .await
-            .map_err(|e| DriverError::Other(format!("opencode GET /event: request failed: {e}")))?;
+            .map_err(|e| {
+                DriverError::Other(format!("opencode GET /api/event: request failed: {e}"))
+            })?;
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
-            return Err(http_error("GET", "/event", status, &body));
+            return Err(http_error("GET", "/api/event", status, &body));
         }
         Ok(resp)
     }
 
-    /// Polls `/global/health` until `deadline`; fails early when the server
+    /// Polls `/api/info` until `deadline`; fails early when the server
     /// process exits.
     async fn wait_ready(
         &self,
@@ -361,15 +391,13 @@ impl Api {
 // Event mapping
 // ---------------------------------------------------------------------------
 
-/// Turns the server-wide event stream into [`HarnessEvent`]s for one session.
+/// Turns the server-wide v2 event stream into [`HarnessEvent`]s for one session.
 #[derive(Debug)]
 pub struct EventMapper {
     session_id: String,
     expect_structured: bool,
-    roles: HashMap<String, String>,
-    /// Finished text parts whose message role is not known yet.
-    pending_text: HashMap<String, Vec<(String, String)>>,
     text_done: HashSet<String>,
+    tool_names: HashMap<String, String>,
     tools_started: HashSet<String>,
     tools_finished: HashSet<String>,
     usage_done: HashSet<String>,
@@ -391,32 +419,34 @@ fn num_at(v: &Value, path: &[&str]) -> u64 {
         .map_or(0, |n| n.max(0.0) as u64)
 }
 
-/// opencode rejects an id it does not list with `Model not found: <id>. Did you mean: ...`.
-/// That is the run's configuration, not the account, so it is checked before the shared
-/// patterns (the "did you mean" list can carry words those match). Other harnesses use
-/// their own wording and stay unclassified until it is recorded.
+/// opencode rejects an unlisted model id with `Model not found: <id>. Did you mean: ...`
+/// or `Model unavailable: <id>`. That is the run's configuration, not the account, so it is
+/// checked before the shared patterns (the "did you mean" list can carry words those match).
 fn classify_text(text: &str) -> ErrorKind {
-    if text.to_lowercase().contains("model not found") {
+    let lower = text.to_lowercase();
+    if lower.contains("model not found") || lower.contains("model unavailable") {
         ErrorKind::Config
     } else {
         classify_common(text)
     }
 }
 
-/// Kind and text of a `session.error` / message `error` object.
+/// Kind and text of a v2 `session.execution.failed` `error` (`Session.StructuredError`).
 fn classify_api_error(error: &Value) -> (ErrorKind, String) {
-    let name = error.get("name").and_then(Value::as_str).unwrap_or("Error");
-    let data = error.get("data").unwrap_or(&Value::Null);
-    let message = data.get("message").and_then(Value::as_str).unwrap_or("");
-    let status = data.get("statusCode").and_then(Value::as_u64);
+    let err_type = error.get("type").and_then(Value::as_str).unwrap_or("Error");
+    let message = error.get("message").and_then(Value::as_str).unwrap_or("");
+    let status = error.get("status").and_then(Value::as_u64);
+    let has_retry_after = error.get("retryAfterMs").is_some_and(|v| !v.is_null());
     let text = match status {
-        Some(s) => format!("{name} {s}: {message}"),
-        None => format!("{name}: {message}"),
+        Some(s) => format!("{err_type} {s}: {message}"),
+        None => format!("{err_type}: {message}"),
     };
-    let kind = match (name, status) {
+    let kind = match (err_type, status) {
         (_, Some(402)) => ErrorKind::Quota,
-        (_, Some(429)) => ErrorKind::RateLimit,
-        (_, Some(401 | 403)) | ("ProviderAuthError", _) => ErrorKind::Auth,
+        (_, Some(429)) | ("provider.free-limit", _) => ErrorKind::RateLimit,
+        _ if has_retry_after => ErrorKind::RateLimit,
+        (_, Some(401 | 403)) | ("provider.auth", _) => ErrorKind::Auth,
+        ("provider.no-route", _) => ErrorKind::Config,
         _ => classify_text(&text),
     };
     (kind, text)
@@ -427,9 +457,8 @@ impl EventMapper {
         Self {
             session_id: session_id.to_string(),
             expect_structured,
-            roles: HashMap::new(),
-            pending_text: HashMap::new(),
             text_done: HashSet::new(),
+            tool_names: HashMap::new(),
             tools_started: HashSet::new(),
             tools_finished: HashSet::new(),
             usage_done: HashSet::new(),
@@ -439,7 +468,7 @@ impl EventMapper {
         }
     }
 
-    /// Whether a turn is running (between busy and idle or error).
+    /// Whether a turn is running (between `session.execution.started` and terminal event).
     pub fn active(&self) -> bool {
         self.active
     }
@@ -451,45 +480,99 @@ impl EventMapper {
             return vec![];
         };
         let kind = v.get("type").and_then(Value::as_str).unwrap_or("");
-        let props = v.get("properties").unwrap_or(&Value::Null);
-        let sid = str_at(props, &["sessionID"])
-            .or_else(|| str_at(props, &["part", "sessionID"]))
-            .or_else(|| str_at(props, &["info", "sessionID"]));
-        // A `session.error` without a session id while a turn runs is ours:
+        let payload = v.get("data").unwrap_or(&Value::Null);
+        let sid = str_at(payload, &["sessionID"]);
+        // A `session.execution.failed` without a session id while a turn runs is ours:
         // the server has one session per run.
         let ours = sid == Some(self.session_id.as_str())
-            || (sid.is_none() && kind == "session.error" && self.active);
+            || (sid.is_none() && kind == "session.execution.failed" && self.active);
         if !ours {
             return vec![];
         }
         let mut out = Vec::new();
         match kind {
-            "session.status" if str_at(props, &["status", "type"]) == Some("busy") => {
+            "session.execution.started" => {
                 self.start_turn(&mut out);
             }
-            "message.updated" => {
-                self.on_message(props.get("info").unwrap_or(&Value::Null), &mut out)
+            "session.text.ended" => {
+                if let (Some(mid), Some(text)) = (
+                    str_at(payload, &["assistantMessageID"]),
+                    str_at(payload, &["text"]),
+                ) {
+                    let ordinal = payload.get("ordinal").and_then(Value::as_u64).unwrap_or(0);
+                    let part_id = format!("{mid}:{ordinal}");
+                    self.assistant_text(&part_id, text.to_string(), &mut out);
+                }
             }
-            "message.part.updated" => {
-                self.on_part(props.get("part").unwrap_or(&Value::Null), &mut out)
+            "session.tool.input.started" => {
+                if let Some(id) = str_at(payload, &["id"]) {
+                    let name = str_at(payload, &["name"]).unwrap_or("tool").to_string();
+                    self.tool_names.insert(id.to_string(), name.clone());
+                    if self.tools_started.insert(id.to_string()) {
+                        out.push(HarnessEvent::ToolCallStarted { name });
+                    }
+                }
             }
-            "session.error" => {
-                let error = props.get("error").unwrap_or(&Value::Null);
-                let (error_kind, text) = if str_at(error, &["name"]) == Some("MessageAbortedError")
+            "session.tool.called" => {
+                if let Some(id) = str_at(payload, &["id"])
+                    && self.tools_started.insert(id.to_string())
                 {
-                    (ErrorKind::Other, "turn aborted".to_string())
-                } else {
-                    classify_api_error(error)
-                };
+                    let name = self
+                        .tool_names
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| "tool".to_string());
+                    out.push(HarnessEvent::ToolCallStarted { name });
+                }
+            }
+            "session.tool.success" | "session.tool.failed" => {
+                if let Some(id) = str_at(payload, &["id"])
+                    && self.tools_finished.insert(id.to_string())
+                {
+                    let name = self
+                        .tool_names
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| "tool".to_string());
+                    out.push(HarnessEvent::ToolCallFinished {
+                        name,
+                        ok: kind == "session.tool.success",
+                    });
+                }
+            }
+            "session.step.ended" => {
+                if let Some(mid) = str_at(payload, &["assistantMessageID"])
+                    && self.usage_done.insert(mid.to_string())
+                {
+                    let t = payload.get("tokens").unwrap_or(&Value::Null);
+                    out.push(HarnessEvent::Usage {
+                        input_tokens: num_at(t, &["input"])
+                            + num_at(t, &["cache", "read"])
+                            + num_at(t, &["cache", "write"]),
+                        output_tokens: num_at(t, &["output"]) + num_at(t, &["reasoning"]),
+                        cost: payload.get("cost").and_then(Value::as_f64),
+                        rate_limits: None,
+                    });
+                }
+            }
+            "session.execution.interrupted" => {
+                self.start_turn(&mut out);
+                self.finish(
+                    true,
+                    Some(ErrorKind::Other),
+                    Some("turn aborted".to_string()),
+                    &mut out,
+                );
+            }
+            "session.execution.failed" => {
+                let error = payload.get("error").unwrap_or(&Value::Null);
+                let (error_kind, text) = classify_api_error(error);
                 self.start_turn(&mut out);
                 self.finish(true, Some(error_kind), Some(text), &mut out);
             }
-            // `session.status` idle and `session.idle` both end the turn; the
+            // `session.execution.succeeded` and `session.idle` both end the turn; the
             // second one finds no active turn and is ignored.
-            "session.idle" if self.active => self.finish(false, None, None, &mut out),
-            "session.status"
-                if self.active && str_at(props, &["status", "type"]) == Some("idle") =>
-            {
+            "session.execution.succeeded" | "session.idle" if self.active => {
                 self.finish(false, None, None, &mut out);
             }
             _ => {}
@@ -551,81 +634,6 @@ impl EventMapper {
             error_kind,
             error_text,
         });
-    }
-
-    fn on_message(&mut self, info: &Value, out: &mut Vec<HarnessEvent>) {
-        let (Some(id), Some(role)) = (str_at(info, &["id"]), str_at(info, &["role"])) else {
-            return;
-        };
-        self.roles.insert(id.to_string(), role.to_string());
-        if role != "assistant" {
-            self.pending_text.remove(id);
-            return;
-        }
-        if let Some(parts) = self.pending_text.remove(id) {
-            for (part_id, text) in parts {
-                self.assistant_text(&part_id, text, out);
-            }
-        }
-        if let Some(s) = info.get("structured").filter(|s| !s.is_null()) {
-            self.structured = Some(s.clone());
-        }
-        let completed = info
-            .pointer("/time/completed")
-            .is_some_and(|c| !c.is_null());
-        if completed && self.usage_done.insert(id.to_string()) {
-            let t = info.get("tokens").unwrap_or(&Value::Null);
-            out.push(HarnessEvent::Usage {
-                input_tokens: num_at(t, &["input"])
-                    + num_at(t, &["cache", "read"])
-                    + num_at(t, &["cache", "write"]),
-                output_tokens: num_at(t, &["output"]) + num_at(t, &["reasoning"]),
-                cost: info.get("cost").and_then(Value::as_f64),
-                rate_limits: None,
-            });
-        }
-    }
-
-    fn on_part(&mut self, part: &Value, out: &mut Vec<HarnessEvent>) {
-        match str_at(part, &["type"]) {
-            Some("text") => {
-                if part.pointer("/time/end").is_none_or(Value::is_null) {
-                    return;
-                }
-                let (Some(pid), Some(mid)) = (str_at(part, &["id"]), str_at(part, &["messageID"]))
-                else {
-                    return;
-                };
-                let text = str_at(part, &["text"]).unwrap_or("").to_string();
-                match self.roles.get(mid).map(String::as_str) {
-                    Some("assistant") => self.assistant_text(pid, text, out),
-                    Some(_) => {}
-                    None => self
-                        .pending_text
-                        .entry(mid.to_string())
-                        .or_default()
-                        .push((pid.to_string(), text)),
-                }
-            }
-            Some("tool") => {
-                let name = str_at(part, &["tool"]).unwrap_or("tool").to_string();
-                let Some(key) = str_at(part, &["id"]).or_else(|| str_at(part, &["callID"])) else {
-                    return;
-                };
-                let status = str_at(part, &["state", "status"]).unwrap_or("");
-                if self.tools_started.insert(key.to_string()) {
-                    out.push(HarnessEvent::ToolCallStarted { name: name.clone() });
-                }
-                if matches!(status, "completed" | "error") && self.tools_finished.insert(key.into())
-                {
-                    out.push(HarnessEvent::ToolCallFinished {
-                        name,
-                        ok: status == "completed",
-                    });
-                }
-            }
-            _ => {}
-        }
     }
 
     fn assistant_text(&mut self, part_id: &str, text: String, out: &mut Vec<HarnessEvent>) {
@@ -811,7 +819,7 @@ async fn read_stream(
     }
 }
 
-/// Reconnects `GET /event` with backoff. `None` if stopped meanwhile.
+/// Reconnects `GET /api/event` with backoff. `None` if stopped meanwhile.
 async fn reconnect(api: &Api, sig: &mut Signals) -> Option<Result<reqwest::Response, DriverError>> {
     let mut last = DriverError::Other("no attempt".into());
     for delay in RECONNECT_BACKOFF {
@@ -819,8 +827,12 @@ async fn reconnect(api: &Api, sig: &mut Signals) -> Option<Result<reqwest::Respo
             _ = sig.fired() => return None,
             _ = tokio::time::sleep(delay) => {}
         }
-        api.out
-            .emit(Dir::Out, Channel::Http, "GET /event (reconnect)", vec![]);
+        api.out.emit(
+            Dir::Out,
+            Channel::Http,
+            "GET /api/event (reconnect)",
+            vec![],
+        );
         match api.open_events().await {
             Ok(r) => return Some(Ok(r)),
             Err(e) => last = e,
@@ -879,21 +891,21 @@ async fn sse_loop(
 }
 
 /// After a reconnect events may have been missed. If a turn is open but the
-/// server says the session is idle, close the turn.
+/// server says the session is not active, close the turn.
 async fn resync(api: &Api, mapper: &mut EventMapper) {
     if !mapper.active() {
         return;
     }
     let Ok(text) = api
-        .call(reqwest::Method::GET, "/session/status", None)
+        .call(reqwest::Method::GET, "/api/session/active", None)
         .await
     else {
         return;
     };
     let busy = serde_json::from_str::<Value>(&text)
         .ok()
-        .and_then(|v| v.get(&mapper.session_id).cloned())
-        .is_some_and(|s| str_at(&s, &["type"]) != Some("idle"));
+        .and_then(|v| v.pointer("/data")?.get(&mapper.session_id).cloned())
+        .is_some_and(|s| str_at(&s, &["type"]) == Some("running"));
     if !busy {
         for ev in mapper.on_idle_detected() {
             api.out.event(ev);
@@ -928,19 +940,9 @@ impl LineParser for ListenParser {
 // Control
 // ---------------------------------------------------------------------------
 
-struct PromptDefaults {
-    /// The custom agent the session runs as.
-    agent: Option<String>,
-    model: Option<(String, String)>,
-    variant: Option<String>,
-    system: Option<String>,
-    format: Option<Value>,
-}
-
 struct Inner {
     api: Api,
     session_id: String,
-    defaults: PromptDefaults,
     stop: Arc<watch::Sender<()>>,
     sse: Arc<Mutex<Option<JoinHandle<()>>>>,
     proc: Option<Arc<ProcessHandle>>,
@@ -969,45 +971,20 @@ impl fmt::Debug for OpencodeControl {
 }
 
 impl OpencodeControl {
-    fn prompt_body(&self, text: &str) -> Value {
-        let d = &self.inner.defaults;
-        let mut body = Map::new();
-        if let Some(a) = &d.agent {
-            body.insert("agent".into(), json!(a));
-        }
-        if let Some((provider, model)) = &d.model {
-            body.insert(
-                "model".into(),
-                json!({"providerID": provider, "modelID": model}),
-            );
-        }
-        if let Some(v) = &d.variant {
-            body.insert("variant".into(), json!(v));
-        }
-        if let Some(s) = &d.system {
-            body.insert("system".into(), json!(s));
-        }
-        if let Some(f) = &d.format {
-            body.insert("format".into(), f.clone());
-        }
-        body.insert("parts".into(), json!([{"type": "text", "text": text}]));
-        Value::Object(body)
-    }
-
-    /// Queues a user message (`prompt_async`, 204).
+    /// Sends a user message (`POST /api/session/{id}/prompt`, 200).
     pub async fn send(&self, text: &str) -> Result<(), DriverError> {
-        let path = format!("/session/{}/prompt_async", self.inner.session_id);
+        let path = format!("/api/session/{}/prompt", self.inner.session_id);
         self.inner
             .api
-            .call(reqwest::Method::POST, &path, Some(&self.prompt_body(text)))
+            .call(reqwest::Method::POST, &path, Some(&json!({ "text": text })))
             .await
             .map(|_| ())
     }
 
-    /// Aborts the running turn (`POST /session/{id}/abort`); the session
+    /// Interrupts the running turn (`POST /api/session/{id}/interrupt`); the session
     /// stays usable.
     pub async fn interrupt(&self) -> Result<(), DriverError> {
-        let path = format!("/session/{}/abort", self.inner.session_id);
+        let path = format!("/api/session/{}/interrupt", self.inner.session_id);
         self.inner
             .api
             .call(reqwest::Method::POST, &path, None)
@@ -1063,15 +1040,7 @@ impl Driver for OpencodeDriver {
             spec.resume.as_deref(),
         )?;
         create_private_dir(&spec.run_dir)?;
-        let defaults = PromptDefaults {
-            agent: spec.agent.agent_name.clone(),
-            model: spec.model.as_deref().map(split_model).transpose()?,
-            variant: spec.effort.clone(),
-            system: Some(spec.system_addendum.clone()).filter(|s| !s.is_empty()),
-            format: spec.output_schema.as_ref().map(|schema| {
-                json!({"type": "json_schema", "schema": schema, "retryCount": STRUCTURED_RETRIES})
-            }),
-        };
+        let model = spec.model.as_deref().map(split_model).transpose()?;
         let (tx, events) = mpsc::unbounded_channel();
         // One budget for the URL and the health check.
         let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
@@ -1208,7 +1177,14 @@ impl Driver for OpencodeDriver {
         }
 
         let started = self
-            .start_session(&spec, &api, &out, (stop_rx, &proc), &sse_slot)
+            .start_session(
+                &spec,
+                model.as_ref(),
+                &api,
+                &out,
+                (stop_rx, &proc),
+                &sse_slot,
+            )
             .await;
         let session_id = match started {
             Ok(id) => id,
@@ -1228,13 +1204,17 @@ impl Driver for OpencodeDriver {
             inner: Arc::new(Inner {
                 api: api.clone(),
                 session_id: session_id.clone(),
-                defaults,
                 stop,
                 sse: sse_slot,
                 proc,
             }),
         };
-        if let Err(e) = control.send(&spec.prompt).await {
+        let initial_prompt = if spec.resume.is_none() && !spec.system_addendum.is_empty() {
+            format!("{}\n\n{}", spec.system_addendum, spec.prompt)
+        } else {
+            spec.prompt.clone()
+        };
+        if let Err(e) = control.send(&initial_prompt).await {
             let _ = control.shutdown(Duration::ZERO).await;
             return Err(e);
         }
@@ -1301,41 +1281,70 @@ impl OpencodeDriver {
     async fn start_session(
         &self,
         spec: &LaunchSpec,
+        model: Option<&(String, String)>,
         api: &Api,
         out: &Arc<Out>,
         (stop_rx, proc): (watch::Receiver<()>, &Option<Arc<ProcessHandle>>),
         sse_slot: &Arc<Mutex<Option<JoinHandle<()>>>>,
     ) -> Result<String, DriverError> {
         let resp = api.open_events().await?;
-        out.emit(Dir::Out, Channel::Http, "GET /event", vec![]);
+        out.emit(Dir::Out, Channel::Http, "GET /api/event", vec![]);
 
         let session_id = match &spec.resume {
             Some(id) if spec.fork => {
                 let text = api
                     .call(
                         reqwest::Method::POST,
-                        &format!("/session/{id}/fork"),
+                        &format!("/api/session/{id}/fork"),
                         Some(&json!({})),
                     )
                     .await?;
                 serde_json::from_str::<Value>(&text)
                     .ok()
-                    .and_then(|v| v.get("id").and_then(Value::as_str).map(String::from))
+                    .and_then(|v| {
+                        v.pointer("/data/id")
+                            .and_then(Value::as_str)
+                            .map(String::from)
+                    })
                     .ok_or_else(|| {
-                        DriverError::Other("opencode session fork: response has no id".into())
+                        DriverError::Other("opencode session fork: response has no data.id".into())
                     })?
             }
             Some(id) => id.clone(),
             None => {
-                let body = json!({"title": spec.run_id});
+                let mut body = Map::new();
+                body.insert("title".into(), json!(spec.run_id));
+                body.insert("location".into(), json!({"directory": spec.cwd}));
+                if let Some(a) = &spec.agent.agent_name {
+                    body.insert("agent".into(), json!(a));
+                }
+                if let Some((provider, model_id)) = model {
+                    let mut m = Map::new();
+                    m.insert("providerID".into(), json!(provider));
+                    m.insert("id".into(), json!(model_id));
+                    if let Some(v) = &spec.effort {
+                        m.insert("variant".into(), json!(v));
+                    }
+                    body.insert("model".into(), Value::Object(m));
+                }
                 let text = api
-                    .call(reqwest::Method::POST, "/session", Some(&body))
+                    .call(
+                        reqwest::Method::POST,
+                        "/api/session",
+                        Some(&Value::Object(body)),
+                    )
                     .await?;
                 serde_json::from_str::<Value>(&text)
                     .ok()
-                    .and_then(|v| v.get("id").and_then(Value::as_str).map(String::from))
+                    .and_then(|v| {
+                        v.pointer("/data/id")
+                            .and_then(Value::as_str)
+                            .map(String::from)
+                    })
                     .ok_or_else(|| {
-                        DriverError::Other("opencode POST /session: response has no id".into())
+                        DriverError::Other(
+                            "opencode POST /api/session: response has no data.id".into(),
+                        )
                     })?
             }
         };
@@ -1365,58 +1374,51 @@ mod tests {
         v.to_string()
     }
 
-    fn text_part(msg: &str, id: &str, text: &str) -> String {
-        ev(
-            json!({"type":"message.part.updated","properties":{"sessionID":SID,"part":{
-            "id":id,"type":"text","messageID":msg,"sessionID":SID,"text":text,
-            "time":{"start":1,"end":2}}}}),
-        )
-    }
-
-    fn role(msg: &str, role: &str) -> String {
-        ev(
-            json!({"type":"message.updated","properties":{"sessionID":SID,
-            "info":{"id":msg,"role":role,"sessionID":SID,"time":{"created":1}}}}),
-        )
+    fn text_part(msg: &str, ordinal: u64, text: &str) -> String {
+        ev(json!({
+            "type": "session.text.ended",
+            "data": {"sessionID": SID, "assistantMessageID": msg, "ordinal": ordinal, "text": text}
+        }))
     }
 
     fn busy() -> String {
-        ev(json!({"type":"session.status","properties":{"sessionID":SID,"status":{"type":"busy"}}}))
+        ev(json!({"type": "session.execution.started", "data": {"sessionID": SID}}))
     }
 
     fn idle() -> String {
-        ev(json!({"type":"session.idle","properties":{"sessionID":SID}}))
+        ev(json!({"type": "session.idle", "data": {"sessionID": SID}}))
     }
 
     #[test]
-    fn text_before_role_is_held_until_the_role_is_known() {
+    fn text_is_emitted_once_per_message_and_ordinal() {
         let mut m = EventMapper::new(SID, false);
         assert_eq!(m.map_line(&busy()), vec![HarnessEvent::TurnStarted]);
-        assert!(m.map_line(&text_part("msg_a", "p1", "hello")).is_empty());
         assert_eq!(
-            m.map_line(&role("msg_a", "assistant")),
+            m.map_line(&text_part("msg_a", 0, "hello")),
             vec![HarnessEvent::AssistantMessage {
                 text: "hello".into()
             }]
         );
-        // A user message's finished text part never becomes an assistant message.
-        assert!(m.map_line(&text_part("msg_u", "p2", "prompt")).is_empty());
-        assert!(m.map_line(&role("msg_u", "user")).is_empty());
-        // Re-sending the same part is not a second message.
-        assert!(m.map_line(&text_part("msg_a", "p1", "hello")).is_empty());
+        // Re-sending the same (message, ordinal) is not a second message.
+        assert!(m.map_line(&text_part("msg_a", 0, "hello")).is_empty());
+        // Different session's event is ignored.
+        let other = ev(json!({
+            "type": "session.text.ended",
+            "data": {"sessionID": "ses_other", "assistantMessageID": "msg_x", "ordinal": 0, "text": "hi"}
+        }));
+        assert!(m.map_line(&other).is_empty());
     }
 
     #[test]
     fn idle_ends_a_turn_once_whichever_form_comes_first() {
-        let status_idle = ev(
-            json!({"type":"session.status","properties":{"sessionID":SID,"status":{"type":"idle"}}}),
-        );
+        let succeeded =
+            ev(json!({"type": "session.execution.succeeded", "data": {"sessionID": SID}}));
         let mut m = EventMapper::new(SID, false);
         // Idle without a turn is noise.
         assert!(m.map_line(&idle()).is_empty());
-        assert!(m.map_line(&status_idle).is_empty());
+        assert!(m.map_line(&succeeded).is_empty());
         m.map_line(&busy());
-        let first = m.map_line(&status_idle);
+        let first = m.map_line(&succeeded);
         assert!(matches!(
             first.as_slice(),
             [HarnessEvent::TurnFinished {
@@ -1425,7 +1427,7 @@ mod tests {
             }]
         ));
         assert!(m.map_line(&idle()).is_empty());
-        assert!(m.map_line(&status_idle).is_empty());
+        assert!(m.map_line(&succeeded).is_empty());
         // And a second turn works again.
         m.map_line(&busy());
         assert!(matches!(
@@ -1436,8 +1438,8 @@ mod tests {
 
     #[test]
     fn session_error_without_session_id_belongs_to_the_active_turn() {
-        let err = ev(json!({"type":"session.error","properties":{
-            "error":{"name":"APIError","data":{"message":"boom","statusCode":429}}}}));
+        let err = ev(json!({"type": "session.execution.failed", "data": {
+            "error": {"type": "provider.rate-limit", "message": "boom", "status": 429}}}));
         let mut m = EventMapper::new(SID, false);
         assert!(m.map_line(&err).is_empty(), "no turn: not ours");
         m.map_line(&busy());
@@ -1452,10 +1454,9 @@ mod tests {
         ));
         // Another session's error is never ours.
         m.map_line(&busy());
-        let other = ev(
-            json!({"type":"session.error","properties":{"sessionID":"ses_x",
-            "error":{"name":"APIError","data":{"message":"x"}}}}),
-        );
+        let other = ev(json!({"type": "session.execution.failed", "data": {
+            "sessionID": "ses_x",
+            "error": {"type": "provider.api-error", "message": "x"}}}));
         assert!(m.map_line(&other).is_empty());
     }
 
@@ -1489,7 +1490,7 @@ mod tests {
         let mut f = SseFramer::new(1024);
         let frames = f.feed(
             format!(
-                "data: {{\"type\":\"session.status\",\ndata:  \"properties\":{{\"sessionID\":\"{SID}\",\ndata: \"status\":{{\"type\":\"busy\"}}}}}}\n\n"
+                "data: {{\"type\":\"session.execution.started\",\ndata:  \"data\":{{\"sessionID\":\ndata: \"{SID}\"}}}}\n\n"
             )
             .as_bytes(),
         );

@@ -1,0 +1,96 @@
+data: {"id":"evt_234961dce0012nMWcz3GA90BCc","type":"server.connected","data":{}}
+
+: heartbeat
+
+data: {"id":"evt_2349621c2001VZ5FCkmsJ1idqe","created":1796178584002,"type":"session.created","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","slug":"calm-eagle","version":"2.4.2","projectID":"967056380b9339eefd09b474aea470e076fb8857","location":{"directory":"/work/spike"},"subpath":"","title":"rec","model":{"id":"deepseek-v4.1-flash-free","providerID":"opencode"}},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":0,"version":1}}
+
+data: {"id":"evt_2349621e9001Skw7ROKuX0Fq6s","created":1796178584041,"type":"project.updated","location":{"directory":"/work/spike"},"data":{"id":"967056380b9339eefd09b474aea470e076fb8857","canonical":"/work/spike","time":{"created":1796178584000,"updated":1796178584000,"active":1796178584040},"sandboxes":[]}}
+
+data: {"id":"evt_2349627a4001MLnxy15oWusOCd","created":1796178585508,"type":"integration.updated","location":{"directory":"/work/spike"},"data":{}}
+
+data: {"id":"evt_2349627b1001KPv5r9gVfL8jZh","created":1796178585521,"type":"provider.updated","location":{"directory":"/work/spike"},"data":{}}
+
+data: {"id":"evt_2349627c50015rsNhs9mwE2ghv","created":1796178585541,"type":"model.updated","location":{"directory":"/work/spike"},"data":{}}
+
+data: {"id":"evt_2349627cf0017EL7vRC030Uvqo","created":1796178585551,"type":"integration.updated","location":{"directory":"/work/spike"},"data":{}}
+
+data: {"id":"evt_2349627d30012T6u3rg256qsP2","created":1796178585555,"type":"mcp.status.changed","location":{"directory":"/work/spike"},"data":{"server":"context7"}}
+
+data: {"id":"evt_2349627d40013SKFWhvlyjZYBT","created":1796178585556,"type":"mcp.status.changed","location":{"directory":"/work/spike"},"data":{"server":"headroom"}}
+
+data: {"id":"evt_2349627d40029ewj32tyujDy7W","created":1796178585556,"type":"mcp.status.changed","location":{"directory":"/work/spike"},"data":{"server":"so"}}
+
+data: {"id":"evt_2349627d9001vxaFisxh7aqQ3h","created":1796178585561,"type":"agent.updated","location":{"directory":"/work/spike"},"data":{}}
+
+data: {"id":"evt_2349627d900223zrwnbB18iiVl","created":1796178585561,"type":"command.updated","location":{"directory":"/work/spike"},"data":{}}
+
+data: {"id":"evt_2349627dd001KQSFsTHWVq0guV","created":1796178585565,"type":"skill.updated","location":{"directory":"/work/spike"},"data":{}}
+
+data: {"id":"evt_234962832001rR0LBpixhpR3zA","created":1796178585651,"type":"artifact.updated","location":{"directory":"/work/spike"},"data":{}}
+
+data: {"id":"evt_234962863001JQD368o67K85is","created":1796178585699,"type":"websearch.updated","location":{"directory":"/work/spike"},"data":{}}
+
+data: {"id":"evt_234962864002ojR7206GT8I4qj","created":1796178585700,"type":"reference.updated","location":{"directory":"/work/spike"},"data":{}}
+
+data: {"id":"evt_234962887001U6H1DjbZ3QwUdj","created":1796178585735,"type":"plugin.updated","location":{"directory":"/work/spike"},"data":{}}
+
+data: {"id":"evt_23496288a001JfhqXlANNwchEV","created":1796178585738,"type":"session.inbox.enqueued","location":{"directory":"/work/spike"},"data":{"inboxID":"msg_234962247001UsumXW1dEUZubV","sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","item":{"type":"user","payload":{"text":"Create a file hello.txt containing hi using your write tool, then reply with the single word: done"},"delivery":"steer"}},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":1,"version":1}}
+
+data: {"id":"evt_2349628b8001Q1tNxxqLoBCMbu","created":1796178585784,"type":"session.execution.started","data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB"},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":2,"version":1}}
+
+data: {"id":"evt_2349628c3001Of8XzhJ6z7GEEC","created":1796178585795,"type":"mcp.status.changed","location":{"directory":"/work/spike"},"data":{"server":"headroom"}}
+
+data: {"id":"evt_2349628d6002zqdHd71qLZq9w5","created":1796178585814,"type":"mcp.resources.changed","location":{"directory":"/work/spike"},"data":{"server":"so"}}
+
+data: {"id":"evt_2349628da001ipZZkr025iyQTt","created":1796178585818,"type":"mcp.status.changed","location":{"directory":"/work/spike"},"data":{"server":"so"}}
+
+data: {"id":"evt_234962d530017xNICCRdNAb8Gn","created":1796178586963,"type":"mcp.resources.changed","location":{"directory":"/work/spike"},"data":{"server":"context7"}}
+
+data: {"id":"evt_234962d59001TGQo25DZ03r7P5","created":1796178586969,"type":"mcp.status.changed","location":{"directory":"/work/spike"},"data":{"server":"context7"}}
+
+data: {"id":"evt_234962d9b001TFsKEKtAba69FT","created":1796178587035,"metadata":{"instructions":{"initial":true}},"type":"session.instructions.updated","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","delta":{"core/codemode":"99a0536faf84989cfad0a6be82bcc7b7f60d5d856d0902f56f46e5af2038bcb7","core/mcp-guidance":"a5c83d5522c452ad88d14f19b01591df232e8009acd634e69cad88a5637e50e0","core/skill-guidance":"e54c79c6108236580344466541e46c32f9bd73e37423f0c46e987d16e7972ed0","core/instructions":"55355dcfe3497cc92b800cbc7fc43b728fe20eb070f99634d19b1ad6475b22c1","core/date":"28484ce394dd08ccb444d7fc5f1c31ff0fa1867e8a0dae9199707f04e54aef01","core/environment":"25ba56c78f7ee7084429077c80cb1ef205d7cb26938ff8edfee167e3d4c3ae91"}},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":3,"version":2}}
+
+data: {"id":"evt_234962da1001U12huQWOR26hMr","created":1796178587041,"type":"session.inbox.delivered","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","inboxID":"msg_234962247001UsumXW1dEUZubV"},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":4,"version":1}}
+
+data: {"id":"evt_234963dc40012yH3jmCD2XhwRs","created":1796178591172,"type":"session.step.started","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","agent":"build","model":{"id":"deepseek-v4.1-flash-free","providerID":"opencode","variant":"default"},"assistantMessageID":"msg_234962db60013oIcSshdcUfkt0","started":1796178587072},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":5,"version":1}}
+
+data: {"id":"evt_234963dcf001HPqV1YnPvrFcMp","created":1796178591183,"type":"session.step.first-token","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","assistantMessageID":"msg_234962db60013oIcSshdcUfkt0"},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":6,"version":1}}
+
+data: {"id":"evt_234963dd5001eUN0pRquvssfZi","created":1796178591189,"type":"session.tool.input.started","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","assistantMessageID":"msg_234962db60013oIcSshdcUfkt0","id":"call_fcf5c892fd564dfab0eec5ef","name":"write"},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":7,"version":1}}
+
+data: {"id":"evt_234963eff001DiWqZEJh36TtxQ","created":1796178591487,"type":"session.tool.input.ended","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","assistantMessageID":"msg_234962db60013oIcSshdcUfkt0","id":"call_fcf5c892fd564dfab0eec5ef","text":"{\"path\":\"hello.txt\",\"content\":\"hi\"}"},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":8,"version":1}}
+
+data: {"id":"evt_234963f040014jemtEuvl4S39U","created":1796178591493,"type":"session.tool.called","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","assistantMessageID":"msg_234962db60013oIcSshdcUfkt0","id":"call_fcf5c892fd564dfab0eec5ef","input":{"path":"hello.txt","content":"hi"},"executed":false},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":9,"version":1}}
+
+data: {"id":"evt_234963f0c001s35MVmIVLGhJgp","created":1796178591501,"type":"session.step.streamed","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","assistantMessageID":"msg_234962db60013oIcSshdcUfkt0"},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":10,"version":1}}
+
+data: {"id":"evt_234963f22001Lfn67L3ERP6d4j","created":1796178591522,"type":"session.tool.success","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","assistantMessageID":"msg_234962db60013oIcSshdcUfkt0","id":"call_fcf5c892fd564dfab0eec5ef","content":[{"type":"text","text":"Created file successfully: hello.txt"}],"metadata":{"truncated":false},"executed":false},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":11,"version":2}}
+
+data: {"id":"evt_234963f27001e58BXs47btBDHB","created":1796178591527,"type":"session.step.ended","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","assistantMessageID":"msg_234962db60013oIcSshdcUfkt0","finish":"tool-calls","rawFinish":"tool_calls","tokens":{"input":10099,"output":55,"reasoning":0,"cache":{"read":2688,"write":0}},"cost":0},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":12,"version":1}}
+
+data: {"id":"evt_234963f2d0019aoOHgnYLyMss9","created":1796178591533,"type":"session.usage.updated","data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","cost":0,"tokens":{"input":10099,"output":55,"reasoning":0,"cache":{"read":2688,"write":0}}}}
+
+data: {"id":"evt_234964510001O9FlAQtXcWo9e6","created":1796178593040,"type":"session.step.started","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","agent":"build","model":{"id":"deepseek-v4.1-flash-free","providerID":"opencode","variant":"default"},"assistantMessageID":"msg_234963f55001hcCDBmuiuqjLHk","started":1796178591584},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":13,"version":1}}
+
+data: {"id":"evt_2349645170012OnXGQ1CfcWWA9","created":1796178593048,"type":"session.step.first-token","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","assistantMessageID":"msg_234963f55001hcCDBmuiuqjLHk"},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":14,"version":1}}
+
+data: {"id":"evt_23496451c001N0ktSlOQ01WwC4","created":1796178593052,"type":"session.text.started","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","assistantMessageID":"msg_234963f55001hcCDBmuiuqjLHk","ordinal":0},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":15,"version":1}}
+
+data: {"id":"evt_234964523001DniEdK68kRyxU6","created":1796178593059,"type":"session.text.delta","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","assistantMessageID":"msg_234963f55001hcCDBmuiuqjLHk","ordinal":0,"delta":"done"}}
+
+data: {"id":"evt_234964523002OpCXMt8pZHqbLc","created":1796178593060,"type":"session.text.ended","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","assistantMessageID":"msg_234963f55001hcCDBmuiuqjLHk","ordinal":0,"text":"done"},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":16,"version":1}}
+
+data: {"id":"evt_234964527001fErY99lt7tuyJe","created":1796178593063,"type":"session.step.streamed","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","assistantMessageID":"msg_234963f55001hcCDBmuiuqjLHk"},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":17,"version":1}}
+
+data: {"id":"evt_23496452a001NL4PMI421fmDxf","created":1796178593066,"type":"session.step.ended","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","assistantMessageID":"msg_234963f55001hcCDBmuiuqjLHk","finish":"stop","rawFinish":"stop","tokens":{"input":10812,"output":2,"reasoning":0,"cache":{"read":2048,"write":0}},"cost":0},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":18,"version":1}}
+
+data: {"id":"evt_23496452f001KehO6HxiQf8tlS","created":1796178593071,"type":"session.usage.updated","data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","cost":0,"tokens":{"input":20911,"output":57,"reasoning":0,"cache":{"read":4736,"write":0}}}}
+
+data: {"id":"evt_234964538001cDfh8N7Xsyes2G","created":1796178593080,"type":"session.execution.succeeded","data":{"sessionID":"ses_dcb69de46ffeUhxQNhOg3GAqhB"},"durable":{"aggregateID":"ses_dcb69de46ffeUhxQNhOg3GAqhB","seq":19,"version":1}}
+
+: heartbeat
+
+: heartbeat
+
+: heartbeat
+
