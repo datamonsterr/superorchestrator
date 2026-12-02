@@ -1066,8 +1066,8 @@ with open({log:?}, "a") as f:
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def _do(self):
-        if self.path.startswith("/global/health"):
-            code, body = 200, b'{{"healthy":true}}'
+        if self.path.startswith("/api/info"):
+            code, body = 200, b'{{"version":"2.4.2"}}'
         else:
             code, body = 429, b'{{"error":"too many requests"}}'
         self.send_response(code)
@@ -1467,24 +1467,40 @@ async fn agy_thinking_variant_model_with_an_effort_is_refused_before_launch() {
 }
 
 const OC_SESSION: &str =
-    include_str!("../../so-harness/tests/fixtures/opencode/session-create.response.json");
-const OC_MODEL_NOT_FOUND: &str =
-    include_str!("../../so-harness/tests/fixtures/opencode/error-model-not-found.sse");
+    include_str!("../../so-harness/tests/fixtures/opencode/v2/session-create.response.json");
 
-/// An `opencode serve` that takes the prompt and then reports the recorded "Model not
-/// found" `session.error` on its event stream, as opencode does for a model it lacks.
+/// An `opencode serve` that takes the prompt and then reports a `provider.no-route`
+/// `session.execution.failed` on its event stream, as opencode v2 does for a model it lacks.
 fn model_missing_opencode(env: &Env, name: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
-    let session_id = serde_json::from_str::<Value>(OC_SESSION).unwrap()["id"]
+    let session_id = serde_json::from_str::<Value>(OC_SESSION).unwrap()["data"]["id"]
         .as_str()
         .unwrap()
         .to_string();
-    let fixture_id = "ses_e9d0c9735ffeANTApp10GZgEp6";
-    let events: Vec<String> = OC_MODEL_NOT_FOUND
-        .lines()
-        .filter(|l| l.starts_with("data:"))
-        .map(|l| l.replace(fixture_id, &session_id))
-        .collect();
+    let events: Vec<String> = vec![
+        format!(
+            "data: {}",
+            serde_json::json!({
+                "id": "evt_1",
+                "type": "session.execution.started",
+                "data": {"sessionID": session_id}
+            })
+        ),
+        format!(
+            "data: {}",
+            serde_json::json!({
+                "id": "evt_2",
+                "type": "session.execution.failed",
+                "data": {
+                    "sessionID": session_id,
+                    "error": {
+                        "type": "provider.no-route",
+                        "message": "Model unavailable: opencode/missing"
+                    }
+                }
+            })
+        ),
+    ];
     let path = env.dir.path().join(format!("{name}-opencode.py"));
     let body = format!(
         r#"#!/usr/bin/python3
@@ -1504,29 +1520,29 @@ class H(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def do_GET(self):
-        if self.path.startswith("/event"):
+        if self.path.startswith("/api/event"):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
-            self.wfile.write(b'data: {{"type":"server.connected","properties":{{}}}}\n\n')
+            self.wfile.write(b'data: {{"type":"server.connected","data":{{}}}}\n\n')
             self.wfile.flush()
             prompted.wait()
             for e in EVENTS:
                 self.wfile.write(e.encode() + b"\n\n")
                 self.wfile.flush()
             time.sleep(60)
-        elif self.path.startswith("/session/status"):
-            self._send(200, b"{{}}")
+        elif self.path.startswith("/api/session/active"):
+            self._send(200, b'{{"data":{{}}}}')
         else:
-            self._send(200, b'{{"healthy":true}}')
+            self._send(200, b'{{"version":"2.4.2"}}')
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
         self.rfile.read(n)
-        if self.path == "/session":
+        if self.path == "/api/session":
             self._send(200, SESSION.encode())
         else:
             prompted.set()
-            self._send(204)
+            self._send(200, b'{{"data":{{}}}}')
     do_PUT = do_PATCH = do_DELETE = do_POST
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
 srv.daemon_threads = True

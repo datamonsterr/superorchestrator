@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
-//! opencode driver against an in-process axum server that replays the
-//! recorded fixtures.
+//! opencode v2 driver against an in-process axum server that replays the
+//! recorded v2 fixtures (and constructed v2 SSE fixtures where free models
+//! were rate-limited).
 
 use std::convert::Infallible;
 use std::os::unix::fs::PermissionsExt;
@@ -27,13 +28,16 @@ use so_harness::{
 };
 use tokio::sync::mpsc;
 
-const TASK: &str = include_str!("fixtures/opencode/task.sse");
-const ABORT: &str = include_str!("fixtures/opencode/abort.sse");
-const QUOTA: &str = include_str!("fixtures/opencode/error-402.sse");
-const MODEL_MISSING: &str = include_str!("fixtures/opencode/error-model-not-found.sse");
-const SESSION: &str = include_str!("fixtures/opencode/session-create.response.json");
-const SESSION_ID: &str = "ses_e9d0e831fffejyPMluk5gnwrFx";
-const FIXTURE_ID: &str = "ses_e9d0c9735ffeANTApp10GZgEp6";
+const TASK: &str = include_str!("fixtures/opencode/v2/constructed-task.sse");
+const INTERRUPT: &str = include_str!("fixtures/opencode/v2/constructed-interrupt.sse");
+const ERROR_429: &str = include_str!("fixtures/opencode/v2/error-429.sse");
+const INFO: &str = include_str!("fixtures/opencode/v2/info.response.json");
+const SESSION: &str = include_str!("fixtures/opencode/v2/session-create.response.json");
+const FORK: &str = include_str!("fixtures/opencode/v2/fork.response.json");
+const PROMPT_RESP: &str = include_str!("fixtures/opencode/v2/prompt.response.json");
+const INTERRUPT_RESP: &str = include_str!("fixtures/opencode/v2/interrupt.response.json");
+const SESSION_ID: &str = "ses_dcb76832dffeBWDd7MjUlWHoMu";
+const FORK_ID: &str = "ses_dcb766bd6ffeeLojRhO7NCYEI8";
 const PROMPT: &str =
     "Create a file hello.txt containing the word hi, then reply with exactly: done";
 
@@ -79,18 +83,21 @@ impl Stream for Rx {
 struct Fake {
     /// `Some`: reject other credentials with 401.
     expected_auth: Option<String>,
+    /// Override `GET /api/info` version or return HTML (simulating v1).
+    info_override: Option<(StatusCode, &'static str, String)>,
     on_prompt: Vec<String>,
     on_abort: Vec<String>,
     auth_seen: Mutex<Vec<String>>,
     dirs_seen: Mutex<Vec<(String, String)>>,
     prompts: Mutex<Vec<Value>>,
     session_bodies: Mutex<Vec<Value>>,
+    fork_calls: Mutex<Vec<String>>,
     aborts: Mutex<u32>,
     subscribers: Mutex<Vec<mpsc::UnboundedSender<Vec<u8>>>>,
-    /// `/event` answers 503 while set.
+    /// `/api/event` answers 503 while set.
     refuse_event: std::sync::atomic::AtomicBool,
-    /// Body of `GET /session/status`.
-    status: Mutex<Option<Value>>,
+    /// Body of `GET /api/session/active`.
+    active: Mutex<Option<Value>>,
     /// Send events one byte per chunk.
     byte_chunks: bool,
 }
@@ -122,12 +129,11 @@ impl Fake {
     }
 }
 
-/// Event lines of a fixture (without `server.connected`), recorded session
-/// id replaced.
+/// Event lines of a fixture (without `server.connected`).
 fn fixture_lines(sse: &str) -> Vec<String> {
     sse.lines()
         .filter(|l| l.starts_with("data:") && !l.contains("\"server.connected\""))
-        .map(|l| l.replace(FIXTURE_ID, SESSION_ID))
+        .map(String::from)
         .collect()
 }
 
@@ -143,7 +149,7 @@ async fn guard(State(f): State<Arc<Fake>>, req: Request, next: Next) -> Response
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let path = req.uri().path().to_string();
-    if path != "/global/health" {
+    if path != "/api/info" {
         let dir = req
             .headers()
             .get("x-opencode-directory")
@@ -160,11 +166,19 @@ async fn serve(fake: Fake) -> (String, Arc<Fake>) {
     let fake = Arc::new(fake);
     let app = Router::new()
         .route(
-            "/global/health",
-            get(|| async { Json(json!({"healthy": true, "version": "test"})) }),
+            "/api/info",
+            get(|State(f): State<Arc<Fake>>| async move {
+                if let Some((status, ctype, body)) = &f.info_override {
+                    return (*status, [(header::CONTENT_TYPE, *ctype)], body.clone())
+                        .into_response();
+                }
+                ([(header::CONTENT_TYPE, "application/json")], INFO.to_string()).into_response()
+            }),
         )
+        // v1 path returns 405 on opencode v2.4.2 (web UI fallback).
+        .route("/session", post(|| async { StatusCode::METHOD_NOT_ALLOWED }))
         .route(
-            "/session",
+            "/api/session",
             post(
                 |State(f): State<Arc<Fake>>, Json(b): Json<Value>| async move {
                     f.session_bodies.lock().unwrap().push(b);
@@ -176,14 +190,26 @@ async fn serve(fake: Fake) -> (String, Arc<Fake>) {
             ),
         )
         .route(
-            "/event",
+            "/api/session/{id}/fork",
+            post(
+                |State(f): State<Arc<Fake>>, Path(id): Path<String>, Json(_b): Json<Value>| async move {
+                    f.fork_calls.lock().unwrap().push(id);
+                    (
+                        [(header::CONTENT_TYPE, "application/json")],
+                        FORK.to_string(),
+                    )
+                },
+            ),
+        )
+        .route(
+            "/api/event",
             get(|State(f): State<Arc<Fake>>| async move {
                 if f.refuse_event.load(std::sync::atomic::Ordering::SeqCst) {
                     return StatusCode::SERVICE_UNAVAILABLE.into_response();
                 }
                 let (tx, rx) = mpsc::unbounded_channel();
                 let _ = tx.send(
-                    b"data: {\"id\": \"evt_0\", \"type\": \"server.connected\", \"properties\": {}}\n\n"
+                    b"data: {\"id\":\"evt_0\",\"type\":\"server.connected\",\"data\":{}}\n\n"
                         .to_vec(),
                 );
                 f.subscribers.lock().unwrap().push(tx);
@@ -194,13 +220,19 @@ async fn serve(fake: Fake) -> (String, Arc<Fake>) {
             }),
         )
         .route(
-            "/session/status",
+            "/api/session/active",
             get(|State(f): State<Arc<Fake>>| async move {
-                Json(f.status.lock().unwrap().clone().unwrap_or(json!({})))
+                Json(
+                    f.active
+                        .lock()
+                        .unwrap()
+                        .clone()
+                        .unwrap_or_else(|| json!({"data": {}})),
+                )
             }),
         )
         .route(
-            "/session/{id}/prompt_async",
+            "/api/session/{id}/prompt",
             post(
                 |State(f): State<Arc<Fake>>,
                  Path(_id): Path<String>,
@@ -208,17 +240,23 @@ async fn serve(fake: Fake) -> (String, Arc<Fake>) {
                  Json(b): Json<Value>| async move {
                     f.prompts.lock().unwrap().push(b);
                     f.push(&f.on_prompt);
-                    StatusCode::NO_CONTENT
+                    (
+                        [(header::CONTENT_TYPE, "application/json")],
+                        PROMPT_RESP.to_string(),
+                    )
                 },
             ),
         )
         .route(
-            "/session/{id}/abort",
+            "/api/session/{id}/interrupt",
             post(
                 |State(f): State<Arc<Fake>>, Path(_id): Path<String>| async move {
                     *f.aborts.lock().unwrap() += 1;
                     f.push(&f.on_abort);
-                    Json(json!(true))
+                    (
+                        [(header::CONTENT_TYPE, "application/json")],
+                        INTERRUPT_RESP.to_string(),
+                    )
                 },
             ),
         )
@@ -267,7 +305,7 @@ impl Rig {
                 argv_prefix: vec![],
                 extra_args: vec![],
             },
-            model: Some("opencode/glm-5.3-flash-free".into()),
+            model: Some("opencode/deepseek-v4.1-flash-free".into()),
             effort: Some("high".into()),
             prompt: PROMPT.into(),
             system_addendum: "You are a worker.".into(),
@@ -356,8 +394,8 @@ async fn task_fixture_event_order_and_requests() {
             ok: true,
         },
         HarnessEvent::Usage {
-            input_tokens: 13753,
-            output_tokens: 69,
+            input_tokens: 1200,
+            output_tokens: 60,
             cost: Some(0.0),
             rate_limits: None,
         },
@@ -365,7 +403,7 @@ async fn task_fixture_event_order_and_requests() {
             text: "done".into(),
         },
         HarnessEvent::Usage {
-            input_tokens: 775 + 13056,
+            input_tokens: 600,
             output_tokens: 3,
             cost: Some(0.0),
             rate_limits: None,
@@ -380,24 +418,31 @@ async fn task_fixture_event_order_and_requests() {
     ];
     assert_eq!(events, want);
 
-    // The duplicate trailing session.idle of the fixture must not add a turn.
     let rig_cwd = rig.cwd().display().to_string();
+    let sessions = fake.session_bodies.lock().unwrap().clone();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(
+        sessions[0],
+        json!({
+            "title": "run-1",
+            "model": {"providerID": "opencode", "id": "deepseek-v4.1-flash-free", "variant": "high"},
+            "location": {"directory": rig_cwd},
+        })
+    );
+
     let prompts = fake.prompts.lock().unwrap().clone();
     assert_eq!(prompts.len(), 1);
     assert_eq!(
         prompts[0],
         json!({
-            "model": {"providerID": "opencode", "modelID": "glm-5.3-flash-free"},
-            "variant": "high",
-            "system": "You are a worker.",
-            "parts": [{"type": "text", "text": PROMPT}],
+            "text": format!("You are a worker.\n\n{PROMPT}"),
         })
     );
     // Every call carried the directory header (and valid credentials).
     let dirs = fake.dirs_seen.lock().unwrap().clone();
     let paths: Vec<_> = dirs.iter().map(|(p, _)| p.as_str()).collect();
-    assert!(paths.contains(&"/event") && paths.contains(&"/session"));
-    assert!(paths.contains(&format!("/session/{SESSION_ID}/prompt_async").as_str()));
+    assert!(paths.contains(&"/api/event") && paths.contains(&"/api/session"));
+    assert!(paths.contains(&format!("/api/session/{SESSION_ID}/prompt").as_str()));
     assert!(dirs.iter().all(|(_, d)| *d == rig_cwd), "{dirs:?}");
     assert!(
         fake.auth_seen
@@ -420,7 +465,7 @@ async fn task_fixture_event_order_and_requests() {
         .collect();
     assert!(channels.iter().any(|c| c == "sse"));
     assert!(channels.iter().any(|c| c == "http"));
-    assert!(t.contains("POST /session") && t.contains("prompt_async"));
+    assert!(t.contains("POST /api/session") && t.contains("/prompt"));
     for leaked in ["pw-1", &basic("pw-1"), "Authorization", "authorization"] {
         assert!(!t.contains(leaked), "{leaked} leaked into the transcript");
     }
@@ -460,9 +505,11 @@ async fn task_fixture_event_order_and_requests() {
         assert!(!dbg.contains("pw-1"), "{dbg}");
     }
 
-    // A follow-up goes through prompt_async too; shutdown ends the stream.
+    // A follow-up prompt does not repeat system_addendum; shutdown ends the stream.
     h.control.send("again").await.unwrap();
-    assert_eq!(fake.prompts.lock().unwrap().len(), 2);
+    let prompts = fake.prompts.lock().unwrap().clone();
+    assert_eq!(prompts.len(), 2);
+    assert_eq!(prompts[1], json!({"text": "again"}));
     assert_eq!(
         h.control.shutdown(Duration::from_secs(1)).await.unwrap(),
         ShutdownOutcome::Exited(None)
@@ -475,19 +522,66 @@ async fn task_fixture_event_order_and_requests() {
 }
 
 #[tokio::test]
-async fn structured_output_uses_format_and_returns_structured() {
+async fn resume_and_fork_do_not_prepend_system_addendum() {
+    let (url, fake) = serve(Fake {
+        on_prompt: fixture_lines(TASK),
+        ..Fake::default()
+    })
+    .await;
+    let rig = Rig::new();
+    let mut spec = rig.spec();
+    spec.resume = Some(SESSION_ID.into());
+    spec.fork = true;
+    let h = driver(&url, "pw").launch(spec).await.unwrap();
+    assert_eq!(h.native_session_id.as_deref(), Some(FORK_ID));
+    assert_eq!(*fake.fork_calls.lock().unwrap(), vec![SESSION_ID]);
+    let prompts = fake.prompts.lock().unwrap().clone();
+    assert_eq!(prompts[0], json!({"text": PROMPT}));
+}
+
+#[tokio::test]
+async fn non_v2_server_is_rejected_clearly() {
+    let (url, _fake) = serve(Fake {
+        info_override: Some((
+            StatusCode::OK,
+            "application/json",
+            r#"{"version":"1.18.35"}"#.into(),
+        )),
+        ..Fake::default()
+    })
+    .await;
+    let rig = Rig::new();
+    let err = driver(&url, "pw").launch(rig.spec()).await.unwrap_err();
+    let msg = err.to_string();
+    assert!(
+        msg.contains("opencode v2 or later is required") && msg.contains("1.18.35"),
+        "{msg}"
+    );
+
+    // A v1 server serving HTML on unknown routes is also rejected.
+    let (url_html, _fake) = serve(Fake {
+        info_override: Some((StatusCode::OK, "text/html", "<html>opencode</html>".into())),
+        ..Fake::default()
+    })
+    .await;
+    let err = driver(&url_html, "pw")
+        .launch(rig.spec())
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("opencode v2 or later is required"),
+        "{err}"
+    );
+}
+
+#[tokio::test]
+async fn structured_output_parses_result_text_json() {
     let sid = SESSION_ID;
-    let msg = "msg_aaa";
     let lines: Vec<String> = [
-        json!({"type":"session.status","properties":{"sessionID":sid,"status":{"type":"busy"}}}),
-        json!({"type":"message.updated","properties":{"sessionID":sid,"info":{
-            "id":msg,"role":"assistant","sessionID":sid,"time":{"created":1,"completed":2},
-            "tokens":{"input":10,"output":2,"reasoning":0,"cache":{"read":0,"write":0}},
-            "cost":0.5,"structured":{"answer":42}}}}),
-        json!({"type":"message.part.updated","properties":{"sessionID":sid,"part":{
-            "id":"prt_1","type":"text","messageID":msg,"sessionID":sid,
-            "text":"{\"answer\":42}","time":{"start":1,"end":2}}}}),
-        json!({"type":"session.idle","properties":{"sessionID":sid}}),
+        json!({"id":"e1","created":1,"type":"session.execution.started","data":{"sessionID":sid}}),
+        json!({"id":"e2","created":2,"type":"session.text.ended","data":{"sessionID":sid,"assistantMessageID":"m1","ordinal":0,"text":"{\"answer\":42}"}}),
+        json!({"id":"e3","created":3,"type":"session.step.ended","data":{"sessionID":sid,"assistantMessageID":"m1","finish":"stop","cost":0.5,"tokens":{"input":10,"output":2,"reasoning":0,"cache":{"read":0,"write":0}}}}),
+        json!({"id":"e4","created":4,"type":"session.execution.succeeded","data":{"sessionID":sid}}),
     ]
     .iter()
     .map(|v| format!("data: {v}"))
@@ -500,7 +594,7 @@ async fn structured_output_uses_format_and_returns_structured() {
     let rig = Rig::new();
     let schema = json!({"type":"object","properties":{"answer":{"type":"number"}}});
     let mut spec = rig.spec();
-    spec.output_schema = Some(schema.clone());
+    spec.output_schema = Some(schema);
     let mut h = driver(&url, "pw").launch(spec).await.unwrap();
     let events = until(&mut h, is_turn).await;
     assert_eq!(
@@ -519,19 +613,17 @@ async fn structured_output_uses_format_and_returns_structured() {
         cost: Some(0.5),
         rate_limits: None,
     }));
+    // v2 prompt endpoint has additionalProperties: false and does not accept format.
     let body = fake.prompts.lock().unwrap()[0].clone();
-    assert_eq!(
-        body["format"],
-        json!({"type":"json_schema","schema":schema,"retryCount":2})
-    );
+    assert!(body.get("format").is_none());
 }
 
 #[tokio::test]
-async fn interrupt_posts_abort_and_ends_turn() {
-    let all = fixture_lines(ABORT);
+async fn interrupt_posts_interrupt_and_ends_turn() {
+    let all = fixture_lines(INTERRUPT);
     let split = all
         .iter()
-        .position(|l| l.contains("session.error"))
+        .position(|l| l.contains("session.execution.interrupted"))
         .unwrap();
     let (url, fake) = serve(Fake {
         on_prompt: all[..split].to_vec(),
@@ -556,15 +648,55 @@ async fn interrupt_posts_abort_and_ends_turn() {
             error_text: Some("turn aborted".into()),
         }
     );
-    // The abort ack and the trailing idle events do not start another turn.
     let t = rig.transcript();
-    assert!(t.contains(&format!("POST /session/{SESSION_ID}/abort")));
+    assert!(t.contains(&format!("POST /api/session/{SESSION_ID}/interrupt")));
+}
+
+#[tokio::test]
+async fn live_error_429_is_rate_limit() {
+    let (url, _fake) = serve(Fake {
+        on_prompt: fixture_lines(ERROR_429),
+        ..Fake::default()
+    })
+    .await;
+    let rig = Rig::new();
+    let d = driver(&url, "pw");
+    let mut h = d.launch(rig.spec()).await.unwrap();
+    let events = until(&mut h, is_turn).await;
+    let Some(HarnessEvent::TurnFinished {
+        is_error,
+        error_kind,
+        error_text,
+        ..
+    }) = events.last()
+    else {
+        panic!("no turn end");
+    };
+    assert!(is_error);
+    assert_eq!(*error_kind, Some(ErrorKind::RateLimit));
+    let text = error_text.clone().unwrap();
+    assert!(
+        text.contains("429") && text.contains("Free usage limit reached"),
+        "{text}"
+    );
 }
 
 #[tokio::test]
 async fn insufficient_funds_is_quota() {
+    let sid = SESSION_ID;
+    let lines = vec![
+        line(
+            json!({"id":"e1","created":1,"type":"session.execution.started","data":{"sessionID":sid}}),
+        ),
+        line(
+            json!({"id":"e2","created":2,"type":"session.execution.failed","data":{
+                "sessionID":sid,
+                "error":{"type":"provider.api-error","message":"Insufficient account funds","status":402}
+            }}),
+        ),
+    ];
     let (url, _fake) = serve(Fake {
-        on_prompt: fixture_lines(QUOTA),
+        on_prompt: lines,
         ..Fake::default()
     })
     .await;
@@ -590,8 +722,20 @@ async fn insufficient_funds_is_quota() {
 
 #[tokio::test]
 async fn model_not_found_is_a_config_error() {
+    let sid = SESSION_ID;
+    let lines = vec![
+        line(
+            json!({"id":"e1","created":1,"type":"session.execution.started","data":{"sessionID":sid}}),
+        ),
+        line(
+            json!({"id":"e2","created":2,"type":"session.execution.failed","data":{
+                "sessionID":sid,
+                "error":{"type":"provider.no-route","message":"Model unavailable: opencode/bad-model"}
+            }}),
+        ),
+    ];
     let (url, _fake) = serve(Fake {
-        on_prompt: fixture_lines(MODEL_MISSING),
+        on_prompt: lines,
         ..Fake::default()
     })
     .await;
@@ -611,9 +755,8 @@ async fn model_not_found_is_a_config_error() {
     assert!(is_error);
     assert_eq!(*error_kind, Some(ErrorKind::Config));
     let text = error_text.clone().unwrap();
-    assert!(text.contains("Model not found"));
+    assert!(text.contains("Model unavailable"));
     assert_eq!(d.classify_error(&text), ErrorKind::Config);
-    // The message carries a "did you mean" list; the plain text path agrees.
     assert_eq!(
         d.classify_error("quota: Model not found: x"),
         ErrorKind::Config
@@ -671,7 +814,7 @@ async fn spawned_server_gets_password_and_config_via_env_and_file() {
         &script,
         format!(
             "printf '%s\\n' \"$@\" > {out}/argv\nenv > {out}/env\n\
-             echo \"opencode server listening on {url}\"\nexec sleep 30\n",
+             echo \"server listening on {url}\"\nexec sleep 30\n",
             out = out.display()
         ),
     )
@@ -767,8 +910,6 @@ async fn spawned_server_gets_password_and_config_via_env_and_file() {
     assert!(p, "server process {pid} survived");
 }
 
-/// Gone = no such process. Linux also treats an unreaped zombie as gone;
-/// /proc is absent elsewhere, where kill(0) alone decides.
 fn rustix_gone(pid: u32) -> bool {
     let p = rustix::process::Pid::from_raw(pid as i32).unwrap();
     if rustix::process::test_kill_process(p).is_err() {
@@ -815,10 +956,9 @@ async fn server_that_exits_with_an_auth_or_quota_line_is_classified() {
 async fn server_that_prints_its_url_but_dies_before_health_is_classified() {
     let rig = Rig::new();
     let mut spec = rig.spec();
-    // Prints a URL nothing listens on, then fails the way a signed-out server would.
     spec.launch.argv_prefix = vec![
         "-c".into(),
-        "echo 'opencode server listening on http://127.0.0.1:9'; sleep 0.5; \
+        "echo 'server listening on http://127.0.0.1:9'; sleep 0.5; \
          echo 'insufficient funds: out of quota' >&2; exit 4"
             .into(),
     ];
@@ -838,12 +978,14 @@ fn line(v: Value) -> String {
 
 fn busy_line() -> String {
     line(
-        json!({"type":"session.status","properties":{"sessionID":SESSION_ID,"status":{"type":"busy"}}}),
+        json!({"id":"e_b","created":1,"type":"session.execution.started","data":{"sessionID":SESSION_ID}}),
     )
 }
 
 fn idle_line() -> String {
-    line(json!({"type":"session.idle","properties":{"sessionID":SESSION_ID}}))
+    line(
+        json!({"id":"e_i","created":2,"type":"session.execution.succeeded","data":{"sessionID":SESSION_ID}}),
+    )
 }
 
 async fn wait_streams(fake: &Fake, n: usize) {
@@ -858,19 +1000,13 @@ async fn wait_streams(fake: &Fake, n: usize) {
 
 #[tokio::test]
 async fn events_split_into_single_byte_chunks_still_map() {
-    let msg = "msg_u8";
     let text = "caf\u{e9} \u{1f600} done";
     let lines = vec![
         busy_line(),
-        line(
-            json!({"type":"message.updated","properties":{"sessionID":SESSION_ID,"info":{
-            "id":msg,"role":"assistant","sessionID":SESSION_ID,"time":{"created":1}}}}),
-        ),
-        line(
-            json!({"type":"message.part.updated","properties":{"sessionID":SESSION_ID,"part":{
-            "id":"prt_1","type":"text","messageID":msg,"sessionID":SESSION_ID,
-            "text":text,"time":{"start":1,"end":2}}}}),
-        ),
+        line(json!({
+            "id":"e2","created":2,"type":"session.text.ended",
+            "data":{"sessionID":SESSION_ID,"assistantMessageID":"msg_u8","ordinal":0,"text":text}
+        })),
         idle_line(),
     ];
     let (url, _fake) = serve(Fake {
@@ -892,7 +1028,7 @@ async fn dropped_stream_reconnects_and_the_turn_continues() {
         ..Fake::default()
     })
     .await;
-    *fake.status.lock().unwrap() = Some(json!({SESSION_ID: {"type": "busy"}}));
+    *fake.active.lock().unwrap() = Some(json!({"data": {SESSION_ID: {"type": "running"}}}));
     let rig = Rig::new();
     let mut h = driver(&url, "pw").launch(rig.spec()).await.unwrap();
     until(&mut h, |e| matches!(e, HarnessEvent::TurnStarted)).await;
@@ -911,7 +1047,6 @@ async fn dropped_stream_reconnects_and_the_turn_continues() {
 
 #[tokio::test]
 async fn idle_session_after_reconnect_closes_the_open_turn() {
-    // The idle event was lost while the stream was down.
     let (url, fake) = serve(Fake {
         on_prompt: vec![busy_line()],
         ..Fake::default()
@@ -955,6 +1090,5 @@ async fn failed_reconnect_fails_the_turn_and_exits() {
         })
         .collect();
     assert_eq!(kinds, ["turn_error", "error", "exited"], "{events:?}");
-    // The channel closes after Exited.
     assert!(h.events.recv().await.is_none());
 }
