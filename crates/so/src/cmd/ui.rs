@@ -104,6 +104,14 @@ fn service_argv(exe: &Path, config_dir: &Path) -> Vec<String> {
     ]
 }
 
+fn format_env_file_line(env_file: &Path) -> Option<String> {
+    let raw = env_file.to_string_lossy();
+    if raw.contains(['\n', '\r']) {
+        return None;
+    }
+    Some(format!("EnvironmentFile=-{}\n", raw.replace('%', "%%")))
+}
+
 pub fn systemd_unit(argv: &[String], env_file: &Path, path: Option<&str>) -> String {
     let exec = argv
         .iter()
@@ -114,10 +122,7 @@ pub fn systemd_unit(argv: &[String], env_file: &Path, path: Option<&str>) -> Str
         Some(p) => format!("Environment={}\n", quote_systemd(&format!("PATH={p}"))),
         None => String::new(),
     };
-    let env_file_line = format!(
-        "EnvironmentFile={}\n",
-        quote_systemd(&format!("-{}", env_file.display()))
-    );
+    let env_file_line = format_env_file_line(env_file).unwrap_or_default();
     format!(
         "[Unit]\nDescription=SO supervisor and web UI\nAfter=network.target\n\n\
          [Service]\n{env_line}{env_file_line}ExecStart={exec}\nRestart=always\nRestartSec=5\n\n\
@@ -241,6 +246,12 @@ fn install_service(ctx: &Ctx, args: &UiArgs) -> Result<()> {
     let (path, text): (PathBuf, String) = match host.platform {
         Platform::Linux => {
             let env_file = ctx.paths.config_dir.join("supervisor.env");
+            if format_env_file_line(&env_file).is_none() {
+                eprintln!(
+                    "warning: omitted EnvironmentFile because {} contains a newline",
+                    env_file.display()
+                );
+            }
             (
                 host.home.join(SYSTEMD_UNIT),
                 systemd_unit(&argv, &env_file, path_env.as_deref()),
@@ -340,13 +351,17 @@ mod tests {
             .find("Environment=\"PATH=/opt/my tools/bin:/usr/100%%/bin:/usr/bin\"\n")
             .expect("Environment=PATH= missing");
         let env_file_pos = unit
-            .find("EnvironmentFile=\"-/home/u/my config/100%%/supervisor.env\"\n")
+            .find("EnvironmentFile=-/home/u/my config/100%%/supervisor.env\n")
             .expect("EnvironmentFile= missing");
         assert!(
             env_file_pos > env_pos,
             "EnvironmentFile= must come after Environment= so file values win:\n{unit}"
         );
         assert!(!systemd_unit(&argv, env_file, Some("")).contains("Environment="));
+        assert!(
+            !systemd_unit(&argv, Path::new("/home/u/bad\npath/supervisor.env"), None)
+                .contains("EnvironmentFile=")
+        );
 
         let plist = launchd_plist(
             &argv,
