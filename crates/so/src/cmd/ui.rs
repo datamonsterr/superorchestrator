@@ -102,30 +102,41 @@ fn service_argv(exe: &Path, config_dir: &Path) -> Vec<String> {
     ]
 }
 
-pub fn systemd_unit(argv: &[String]) -> String {
+pub fn systemd_unit(argv: &[String], path: Option<&str>) -> String {
     let exec = argv
         .iter()
         .map(|a| quote_systemd(a))
         .collect::<Vec<_>>()
         .join(" ");
+    let env_line = match path.filter(|p| !p.is_empty()) {
+        Some(p) => format!("Environment={}\n", quote_systemd(&format!("PATH={p}"))),
+        None => String::new(),
+    };
     format!(
         "[Unit]\nDescription=SO supervisor and web UI\nAfter=network.target\n\n\
-         [Service]\nExecStart={exec}\nRestart=always\nRestartSec=5\n\n\
+         [Service]\n{env_line}ExecStart={exec}\nRestart=always\nRestartSec=5\n\n\
          [Install]\nWantedBy=default.target\n"
     )
 }
 
-pub fn launchd_plist(argv: &[String], log: &Path) -> String {
+pub fn launchd_plist(argv: &[String], log: &Path, path: Option<&str>) -> String {
     let args: String = argv
         .iter()
         .map(|a| format!("    <string>{}</string>\n", xml_escape(a)))
         .collect();
+    let env_dict = match path.filter(|p| !p.is_empty()) {
+        Some(p) => format!(
+            "  <key>EnvironmentVariables</key>\n  <dict>\n    <key>PATH</key>\n    <string>{}</string>\n  </dict>\n",
+            xml_escape(p)
+        ),
+        None => String::new(),
+    };
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
          <plist version=\"1.0\">\n<dict>\n  <key>Label</key>\n  <string>dev.so</string>\n\
          \x20 <key>ProgramArguments</key>\n  <array>\n{args}  </array>\n\
-         \x20 <key>RunAtLoad</key>\n  <true/>\n  <key>KeepAlive</key>\n  <true/>\n\
+         {env_dict}\x20 <key>RunAtLoad</key>\n  <true/>\n  <key>KeepAlive</key>\n  <true/>\n\
          \x20 <key>StandardErrorPath</key>\n  <string>{}</string>\n</dict>\n</plist>\n",
         xml_escape(&log.to_string_lossy())
     )
@@ -183,11 +194,20 @@ fn install_service(ctx: &Ctx, args: &UiArgs) -> Result<()> {
     let host = ctx.host()?;
     let exe = std::env::current_exe().context("could not find this executable")?;
     let argv = service_argv(&exe, &ctx.paths.config_dir);
+    let path_env = std::env::var_os("PATH")
+        .map(|p| p.to_string_lossy().into_owned())
+        .filter(|p| !p.is_empty());
     let (path, text): (PathBuf, String) = match host.platform {
-        Platform::Linux => (host.home.join(SYSTEMD_UNIT), systemd_unit(&argv)),
+        Platform::Linux => (
+            host.home.join(SYSTEMD_UNIT),
+            systemd_unit(&argv, path_env.as_deref()),
+        ),
         Platform::MacOs => {
             let log = ctx.paths.logs_dir().join("supervisor.log");
-            (host.home.join(LAUNCHD_PLIST), launchd_plist(&argv, &log))
+            (
+                host.home.join(LAUNCHD_PLIST),
+                launchd_plist(&argv, &log, path_env.as_deref()),
+            )
         }
     };
     std::fs::create_dir_all(path.parent().context("no parent directory")?)
@@ -218,6 +238,12 @@ fn install_service(ctx: &Ctx, args: &UiArgs) -> Result<()> {
                 )?;
             }
             writeln!(w, "wrote {}", path.display())?;
+            if let Some(p) = &path_env {
+                writeln!(
+                    w,
+                    "baked PATH={p} into service (re-run `so ui --install-service` to refresh)"
+                )?;
+            }
             writeln!(
                 w,
                 "set ui.enabled = true in {}",
@@ -235,16 +261,46 @@ mod tests {
     #[test]
     fn unit_and_plist_run_the_foreground_daemon() {
         let argv = service_argv(Path::new("/opt/my app/so"), Path::new("/home/u/.config/so"));
-        let unit = systemd_unit(&argv);
+        let unit = systemd_unit(&argv, None);
         assert!(unit.contains("Description=SO supervisor and web UI"));
         assert!(unit.contains(
             "ExecStart=\"/opt/my app/so\" --config-dir /home/u/.config/so daemon --foreground"
         ));
         assert!(unit.contains("WantedBy=default.target"));
+        assert!(!unit.contains("Environment="));
         assert_eq!(quote_systemd("/opt/100%/so"), "/opt/100%%/so");
-        let plist = launchd_plist(&argv, Path::new("/tmp/a&b.log"));
+        let plist = launchd_plist(&argv, Path::new("/tmp/a&b.log"), None);
         assert!(plist.contains("<string>dev.so</string>"));
         assert!(plist.contains("<string>--foreground</string>") && plist.contains("a&amp;b.log"));
+        assert!(!plist.contains("EnvironmentVariables"));
+    }
+
+    #[test]
+    fn unit_and_plist_include_path_when_present_and_omit_when_empty() {
+        let argv = service_argv(Path::new("/usr/bin/so"), Path::new("/home/u/.config/so"));
+
+        let unit = systemd_unit(&argv, Some("/opt/my tools/bin:/usr/100%/bin:/usr/bin"));
+        assert!(
+            unit.contains("Environment=\"PATH=/opt/my tools/bin:/usr/100%%/bin:/usr/bin\"\n"),
+            "{unit}"
+        );
+        assert!(!systemd_unit(&argv, Some("")).contains("Environment="));
+
+        let plist = launchd_plist(
+            &argv,
+            Path::new("/tmp/so.log"),
+            Some("/opt/my tools/bin:/usr/100%/bin&more"),
+        );
+        assert!(
+            plist.contains(
+                "<key>EnvironmentVariables</key>\n  <dict>\n    <key>PATH</key>\n    <string>/opt/my tools/bin:/usr/100%/bin&amp;more</string>\n  </dict>"
+            ),
+            "{plist}"
+        );
+        assert!(
+            !launchd_plist(&argv, Path::new("/tmp/so.log"), Some(""))
+                .contains("EnvironmentVariables")
+        );
     }
 
     #[test]

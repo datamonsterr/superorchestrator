@@ -9,12 +9,18 @@ use common::Env;
 fn install_service_writes_a_unit_and_enables_the_ui_in_config() {
     let e = Env::new();
     e.init();
+    let test_path = format!("{}:/custom/tool/bin:/usr/bin:/bin", e.bin.display());
     let out = e
         .cmd()
+        .env("PATH", &test_path)
         .args(["ui", "--install-service", "--port", "7999"])
         .assert()
         .success();
     let text = common::stdout(&out);
+    assert!(
+        text.contains(&test_path) && text.contains("so ui --install-service"),
+        "{text}"
+    );
     if cfg!(target_os = "macos") {
         assert!(
             text.contains("launchctl load -w") && text.contains("dev.so.plist"),
@@ -40,9 +46,18 @@ fn install_service_writes_a_unit_and_enables_the_ui_in_config() {
     let body = std::fs::read_to_string(&unit).unwrap();
     if cfg!(target_os = "macos") {
         assert!(body.contains("<string>dev.so</string>"), "{body}");
+        assert!(
+            body.contains("<key>EnvironmentVariables</key>")
+                && body.contains(&format!("<string>{test_path}</string>")),
+            "{body}"
+        );
     } else {
         assert!(
             body.contains("Description=SO supervisor and web UI"),
+            "{body}"
+        );
+        assert!(
+            body.contains(&format!("Environment=PATH={test_path}")),
             "{body}"
         );
     }
