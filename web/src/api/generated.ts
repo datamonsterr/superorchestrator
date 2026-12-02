@@ -159,6 +159,7 @@ export interface Config {
   accounts?: AccountsCfg;
   context_tools?: ContextTools;
   defaults?: Defaults;
+  disk?: Disk;
   limits?: Limits;
   notifications?: Notifications;
   orchestrator?: Orchestrator;
@@ -269,6 +270,13 @@ export interface Defaults {
   effort?: string | null;
   harness?: Harness | null;
   model?: string | null;
+}
+
+export interface Disk {
+  /** Refuse `spawn_agent` and fail `doctor` when free space is below this many GiB. */
+  min_free_gb?: number;
+  /** Warn in `doctor` when free space on the SO data dir filesystem is below this many GiB. */
+  warn_free_gb?: number;
 }
 
 export interface DoctorReport {
@@ -1024,4 +1032,6 @@ export interface WorktreeView {
 export interface Worktrees {
   branch_prefix?: string;
   dir?: string;
+  /** Keep per-run cargo target dirs (read from `.cargo/config.toml`) when runs end. */
+  keep_target_dirs?: boolean;
 }
