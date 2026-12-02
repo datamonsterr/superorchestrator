@@ -608,6 +608,8 @@ pub struct AgyParser {
     in_turn: bool,
     /// Text of agent_response steps still streaming, by step index.
     text: HashMap<u64, String>,
+    /// Text of the most recent completed non-empty agent_response step in the current turn.
+    last_agent_response: Option<String>,
     tools: HashMap<u64, String>,
     started_tools: HashSet<u64>,
     /// Highest cumulative `(input, output)` seen so far.
@@ -629,6 +631,7 @@ impl AgyParser {
             id_tx,
             in_turn: false,
             text: HashMap::new(),
+            last_agent_response: None,
             tools: HashMap::new(),
             started_tools: HashSet::new(),
             reported: (0, 0),
@@ -692,6 +695,7 @@ impl AgyParser {
                 if done && let Some(t) = self.text.remove(&index) {
                     let t = t.trim_end();
                     if !t.is_empty() {
+                        self.last_agent_response = Some(t.to_string());
                         out.push(HarnessEvent::AssistantMessage { text: t.into() });
                     }
                 }
@@ -728,6 +732,7 @@ impl AgyParser {
         self.begin_turn(&mut out);
         self.in_turn = false;
         self.text.clear();
+        let last_agent_response = self.last_agent_response.take();
         self.tools.clear();
         self.started_tools.clear();
 
@@ -756,7 +761,7 @@ impl AgyParser {
             });
         }
 
-        let result_text = r["response"].as_str().map(String::from);
+        let mut result_text = r["response"].as_str().map(String::from);
         // agy ends a turn blocked by the Gemini safety filter as a `SUCCESS` result whose
         // response is the refusal (issue #13). No structured signal is known, so match
         // the known phrase at the start of the response.
@@ -777,13 +782,27 @@ impl AgyParser {
         } else {
             error_text.as_deref().map(classify_agy)
         };
-        let structured = (self.expect_structured && !is_error)
-            .then(|| {
-                result_text
-                    .as_deref()
-                    .and_then(|t| serde_json::from_str::<Value>(t.trim()).ok())
-            })
-            .flatten();
+        let structured = if self.expect_structured && !is_error {
+            match result_text.as_deref() {
+                Some(resp) => {
+                    if let Some((v, src)) =
+                        parse_structured_response(resp, last_agent_response.as_deref())
+                    {
+                        result_text = Some(src);
+                        Some(v)
+                    } else {
+                        None
+                    }
+                }
+                None => last_agent_response.and_then(|last| {
+                    let v = so_core::report::parse_json_result(&last)?;
+                    result_text = Some(last);
+                    Some(v)
+                }),
+            }
+        } else {
+            None
+        };
         out.push(HarnessEvent::TurnFinished {
             result_text,
             structured,
@@ -799,6 +818,30 @@ impl LineParser for AgyParser {
     fn parse_line(&mut self, line: &str) -> Vec<HarnessEvent> {
         AgyParser::parse_line(self, line)
     }
+}
+
+/// Extract a structured JSON value and its source text from an agy turn result:
+/// 1. the whole `response` (tolerating a Markdown code fence);
+/// 2. else the last completed `agent_response` step of the turn;
+/// 3. else the last non-empty line in `response` that parses as JSON.
+fn parse_structured_response(
+    response: &str,
+    last_agent_response: Option<&str>,
+) -> Option<(Value, String)> {
+    if let Some(v) = so_core::report::parse_json_result(response) {
+        return Some((v, response.to_string()));
+    }
+    if let Some(last) = last_agent_response
+        && let Some(v) = so_core::report::parse_json_result(last)
+    {
+        return Some((v, last.to_string()));
+    }
+    response
+        .lines()
+        .rev()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .find_map(|line| so_core::report::parse_json_result(line).map(|v| (v, line.to_string())))
 }
 
 #[cfg(test)]
@@ -954,6 +997,113 @@ mod tests {
             Some(HarnessEvent::TurnFinished { structured: Some(s), .. }) if s["a"] == 1
         ));
         assert!(p.parse_line("agy: not json").is_empty());
+    }
+
+    #[test]
+    fn schema_finish_fixture_parses_both_turns_as_structured() {
+        let fixture = include_str!("../tests/fixtures/agy/schema-finish.jsonl");
+        let mut p = AgyParser::standalone(true);
+        let turns: Vec<_> = fixture
+            .lines()
+            .flat_map(|l| p.parse_line(l))
+            .filter_map(|e| match e {
+                HarnessEvent::TurnFinished {
+                    structured,
+                    result_text,
+                    is_error,
+                    ..
+                } => Some((is_error, structured, result_text)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(turns.len(), 2);
+        for (i, (is_error, structured, result_text)) in turns.iter().enumerate() {
+            assert!(!is_error, "turn {i} should not be error");
+            let v = structured
+                .as_ref()
+                .unwrap_or_else(|| panic!("turn {i} missing structured output"));
+            assert_eq!(v["status"], "DONE", "turn {i} status");
+            let rt = result_text.as_deref().expect("result_text");
+            assert_eq!(
+                so_core::report::parse_json_result(rt).as_ref(),
+                Some(v),
+                "turn {i} result_text should match structured"
+            );
+        }
+    }
+
+    #[test]
+    fn structured_result_handles_prose_duplicates_fences_and_errors() {
+        let result_line = |status: &str, response: &str| {
+            serde_json::json!({
+                "event": "result",
+                "result": { "status": status, "response": response }
+            })
+            .to_string()
+        };
+        let finish_event = |events: Vec<HarnessEvent>| -> (Option<Value>, Option<String>, bool) {
+            events
+                .into_iter()
+                .find_map(|e| match e {
+                    HarnessEvent::TurnFinished {
+                        structured,
+                        result_text,
+                        is_error,
+                        ..
+                    } => Some((structured, result_text, is_error)),
+                    _ => None,
+                })
+                .expect("TurnFinished event")
+        };
+
+        // 1. Single JSON (and Markdown code fence) still works.
+        let mut p = AgyParser::standalone(true);
+        let (s, rt, err) = finish_event(p.parse_line(&result_line("SUCCESS", r#"{"ok":1}"#)));
+        assert!(!err);
+        assert_eq!(s, Some(serde_json::json!({"ok": 1})));
+        assert_eq!(rt.as_deref(), Some(r#"{"ok":1}"#));
+
+        let fenced = "```json\n{\"ok\":2}\n```";
+        let (s, rt, _) = finish_event(p.parse_line(&result_line("SUCCESS", fenced)));
+        assert_eq!(s, Some(serde_json::json!({"ok": 2})));
+        assert_eq!(rt.as_deref(), Some(fenced));
+
+        // 2. Prose-then-JSON in response (no agent_response steps).
+        let prose_json = "Checking files...\nAll good.\n{\"ok\":3}\n";
+        let (s, rt, _) = finish_event(p.parse_line(&result_line("SUCCESS", prose_json)));
+        assert_eq!(s, Some(serde_json::json!({"ok": 3})));
+        assert_eq!(rt.as_deref(), Some(r#"{"ok":3}"#));
+
+        // 3. Two JSON values in response (last wins).
+        let two_json = "{\"ok\":10}\n{\"ok\":20}\n";
+        let (s, rt, _) = finish_event(p.parse_line(&result_line("SUCCESS", two_json)));
+        assert_eq!(s, Some(serde_json::json!({"ok": 20})));
+        assert_eq!(rt.as_deref(), Some(r#"{"ok":20}"#));
+
+        // 4. Last agent_response step wins even if it is multi-line JSON after prose step.
+        p.parse_line(
+            r#"{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"Working on it...\n"}}"#,
+        );
+        p.parse_line(
+            r#"{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"agent_response","text_delta":"{\n  \"ok\": 4\n}\n"}}"#,
+        );
+        let (s, rt, _) = finish_event(p.parse_line(&result_line(
+            "SUCCESS",
+            "Working on it...\n{\n  \"ok\": 4\n}\n",
+        )));
+        assert_eq!(s, Some(serde_json::json!({"ok": 4})));
+        assert_eq!(rt.as_deref(), Some("{\n  \"ok\": 4\n}"));
+
+        // 5. Prose only -> structured is None, full response kept in result_text.
+        let prose_only = "Just some prose without JSON.\nSecond line.\n";
+        let (s, rt, _) = finish_event(p.parse_line(&result_line("SUCCESS", prose_only)));
+        assert_eq!(s, None);
+        assert_eq!(rt.as_deref(), Some(prose_only));
+
+        // 6. Error turn -> structured is None even when response is valid JSON.
+        let (s, _rt, err) = finish_event(p.parse_line(&result_line("ERROR", r#"{"ok":5}"#)));
+        assert!(err);
+        assert_eq!(s, None);
     }
 
     #[test]
