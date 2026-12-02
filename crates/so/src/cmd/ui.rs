@@ -104,6 +104,14 @@ fn service_argv(exe: &Path, config_dir: &Path) -> Vec<String> {
     ]
 }
 
+fn format_env_path_line(path: Option<&str>) -> Option<String> {
+    let p = path.filter(|p| !p.is_empty() && !p.contains(['\n', '\r']))?;
+    Some(format!(
+        "Environment={}\n",
+        quote_systemd(&format!("PATH={p}"))
+    ))
+}
+
 fn format_env_file_line(env_file: &Path) -> Option<String> {
     let raw = env_file.to_string_lossy();
     if raw.contains(['\n', '\r']) {
@@ -118,10 +126,7 @@ pub fn systemd_unit(argv: &[String], env_file: &Path, path: Option<&str>) -> Str
         .map(|a| quote_systemd(a))
         .collect::<Vec<_>>()
         .join(" ");
-    let env_line = match path.filter(|p| !p.is_empty()) {
-        Some(p) => format!("Environment={}\n", quote_systemd(&format!("PATH={p}"))),
-        None => String::new(),
-    };
+    let env_line = format_env_path_line(path).unwrap_or_default();
     let env_file_line = format_env_file_line(env_file).unwrap_or_default();
     format!(
         "[Unit]\nDescription=SO supervisor and web UI\nAfter=network.target\n\n\
@@ -165,6 +170,8 @@ fn remove_if_exists(path: &Path) -> Result<bool> {
 
 struct LegacyMigration {
     migrated: Vec<PathBuf>,
+    removed_units: Vec<PathBuf>,
+    moved_dropin: Option<(PathBuf, PathBuf)>,
     warnings: Vec<String>,
     enable: String,
 }
@@ -194,12 +201,15 @@ fn migrate_legacy_service(
     };
 
     let mut migrated = Vec::new();
+    let mut removed_units = Vec::new();
     for old in legacy_paths {
         if remove_if_exists(&old)? {
-            migrated.push(old);
+            migrated.push(old.clone());
+            removed_units.push(old);
         }
     }
 
+    let mut moved_dropin = None;
     let mut warnings = Vec::new();
     if platform == Platform::Linux {
         let old_dropin = home.join(LEGACY_SYSTEMD_DROPIN_DIR);
@@ -219,7 +229,8 @@ fn migrate_legacy_service(
                         new_dropin.display()
                     )
                 })?;
-                migrated.push(old_dropin);
+                migrated.push(old_dropin.clone());
+                moved_dropin = Some((old_dropin, new_dropin));
             }
         }
     }
@@ -231,6 +242,8 @@ fn migrate_legacy_service(
     };
     Ok(LegacyMigration {
         migrated,
+        removed_units,
+        moved_dropin,
         warnings,
         enable,
     })
@@ -243,6 +256,9 @@ fn install_service(ctx: &Ctx, args: &UiArgs) -> Result<()> {
     let path_env = std::env::var_os("PATH")
         .map(|p| p.to_string_lossy().into_owned())
         .filter(|p| !p.is_empty());
+    let path_has_newline = path_env
+        .as_deref()
+        .is_some_and(|p| p.contains(['\n', '\r']));
     let (path, text): (PathBuf, String) = match host.platform {
         Platform::Linux => {
             let env_file = ctx.paths.config_dir.join("supervisor.env");
@@ -251,6 +267,9 @@ fn install_service(ctx: &Ctx, args: &UiArgs) -> Result<()> {
                     "warning: omitted EnvironmentFile because {} contains a newline",
                     env_file.display()
                 );
+            }
+            if path_has_newline {
+                eprintln!("warning: omitted Environment=PATH because PATH contains a newline");
             }
             (
                 host.home.join(SYSTEMD_UNIT),
@@ -273,8 +292,6 @@ fn install_service(ctx: &Ctx, args: &UiArgs) -> Result<()> {
     for w in &migration.warnings {
         eprintln!("warning: {w}");
     }
-    let migrated = migration.migrated;
-    let enable = migration.enable;
 
     // The service runs the plain supervisor, so the UI must be switched on in config.
     Config::set_in_file(&ctx.paths, "ui.enabled", "true")?;
@@ -288,17 +305,33 @@ fn install_service(ctx: &Ctx, args: &UiArgs) -> Result<()> {
         Config::set_in_file(&ctx.paths, "ui.token", &json!(t).to_string())?;
     }
     ctx.emit(
-        &json!({"ok": true, "service": path, "enable": enable, "migrated": migrated}),
+        &json!({
+            "ok": true,
+            "service": path,
+            "enable": migration.enable,
+            "migrated": migration.migrated,
+        }),
         |w| {
-            for old in &migrated {
+            for old in &migration.removed_units {
                 writeln!(
                     w,
                     "removed legacy unit {} (stop the running legacy service with the command below)",
                     old.display()
                 )?;
             }
+            if let Some((old, new)) = &migration.moved_dropin {
+                writeln!(
+                    w,
+                    "moved legacy drop-in directory {} to {}",
+                    old.display(),
+                    new.display()
+                )?;
+            }
             writeln!(w, "wrote {}", path.display())?;
-            if let Some(p) = &path_env {
+            if let Some(p) = path_env
+                .as_deref()
+                .filter(|_| !(host.platform == Platform::Linux && path_has_newline))
+            {
                 writeln!(
                     w,
                     "baked PATH={p} into service (re-run `so ui --install-service` to refresh)"
@@ -309,7 +342,7 @@ fn install_service(ctx: &Ctx, args: &UiArgs) -> Result<()> {
                 "set ui.enabled = true in {}",
                 ctx.paths.config_toml().display()
             )?;
-            writeln!(w, "enable it with:\n  {enable}")
+            writeln!(w, "enable it with:\n  {}", migration.enable)
         },
     )
 }
@@ -358,6 +391,8 @@ mod tests {
             "EnvironmentFile= must come after Environment= so file values win:\n{unit}"
         );
         assert!(!systemd_unit(&argv, env_file, Some("")).contains("Environment="));
+        assert!(!systemd_unit(&argv, env_file, Some("/usr/bin\n/bin")).contains("Environment="));
+        assert!(!systemd_unit(&argv, env_file, Some("/usr/bin\r/bin")).contains("Environment="));
         assert!(
             !systemd_unit(&argv, Path::new("/home/u/bad\npath/supervisor.env"), None)
                 .contains("EnvironmentFile=")
@@ -438,6 +473,11 @@ mod tests {
         std::fs::write(old_dropin.join("env.conf"), "[Service]\n").unwrap();
         let res = migrate_legacy_service(Platform::Linux, home, &new_path).unwrap();
         assert_eq!(res.migrated, vec![old_dropin.clone()]);
+        assert!(res.removed_units.is_empty());
+        assert_eq!(
+            res.moved_dropin,
+            Some((old_dropin.clone(), new_dropin.clone()))
+        );
         assert!(res.warnings.is_empty());
         assert!(!old_dropin.exists());
         assert!(new_dropin.join("env.conf").exists());
