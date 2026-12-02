@@ -15,18 +15,37 @@ fn install_service_writes_a_unit_and_enables_the_ui_in_config() {
         .assert()
         .success();
     let text = common::stdout(&out);
-    assert!(
-        text.contains("systemctl --user") || text.contains("launchctl"),
-        "{text}"
-    );
-    let unit = if cfg!(target_os = "macos") {
-        e.home
-            .join("Library/LaunchAgents/dev.superorchestrator.plist")
+    if cfg!(target_os = "macos") {
+        assert!(
+            text.contains("launchctl load -w") && text.contains("dev.so.plist"),
+            "{text}"
+        );
     } else {
-        e.home
-            .join(".config/systemd/user/superorchestrator.service")
+        assert!(
+            text.contains(
+                "systemctl --user daemon-reload && systemctl --user enable --now so.service"
+            ),
+            "{text}"
+        );
+        assert!(
+            !text.contains("superorchestrator"),
+            "fresh install should not mention legacy unit: {text}"
+        );
+    }
+    let unit = if cfg!(target_os = "macos") {
+        e.home.join("Library/LaunchAgents/dev.so.plist")
+    } else {
+        e.home.join(".config/systemd/user/so.service")
     };
     let body = std::fs::read_to_string(&unit).unwrap();
+    if cfg!(target_os = "macos") {
+        assert!(body.contains("<string>dev.so</string>"), "{body}");
+    } else {
+        assert!(
+            body.contains("Description=SO supervisor and web UI"),
+            "{body}"
+        );
+    }
     assert!(
         body.contains("daemon") && body.contains("--foreground"),
         "{body}"
@@ -36,6 +55,87 @@ fn install_service_writes_a_unit_and_enables_the_ui_in_config() {
     assert!(
         cfg.contains("enabled = true") && cfg.contains("port = 7999"),
         "{cfg}"
+    );
+}
+
+#[test]
+fn install_service_migrates_legacy_unit() {
+    let e = Env::new();
+    e.init();
+    let old_unit = if cfg!(target_os = "macos") {
+        let p = e
+            .home
+            .join("Library/LaunchAgents/dev.superorchestrator.plist");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, "<plist/>").unwrap();
+        p
+    } else {
+        let p = e
+            .home
+            .join(".config/systemd/user/superorchestrator.service");
+        let wants = e
+            .home
+            .join(".config/systemd/user/default.target.wants/superorchestrator.service");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(wants.parent().unwrap()).unwrap();
+        std::fs::write(&p, "[Unit]\n").unwrap();
+        std::os::unix::fs::symlink(&p, &wants).unwrap();
+        p
+    };
+
+    let out = e.cmd().args(["ui", "--install-service"]).assert().success();
+    let text = common::stdout(&out);
+    assert!(!old_unit.exists(), "legacy unit should be removed");
+    if cfg!(target_os = "macos") {
+        let new_unit = e.home.join("Library/LaunchAgents/dev.so.plist");
+        assert!(new_unit.exists(), "new plist should exist");
+        assert!(
+            text.contains(
+                "launchctl bootout gui/$(id -u)/dev.superorchestrator; launchctl load -w"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("dev.so.plist"), "{text}");
+    } else {
+        let old_wants = e
+            .home
+            .join(".config/systemd/user/default.target.wants/superorchestrator.service");
+        assert!(
+            old_wants.symlink_metadata().is_err(),
+            "legacy wants symlink should be removed"
+        );
+        let new_unit = e.home.join(".config/systemd/user/so.service");
+        assert!(new_unit.exists(), "new unit should exist");
+        assert!(
+            text.contains("systemctl --user stop superorchestrator.service; systemctl --user daemon-reload && systemctl --user enable --now so.service"),
+            "{text}"
+        );
+        assert!(
+            text.contains("removed") && text.contains("stop"),
+            "output should explain old unit was removed and must be stopped: {text}"
+        );
+    }
+
+    // Re-running with --json when no legacy unit remains reports an empty migrated array.
+    let out_clean = e
+        .cmd()
+        .args(["--json", "ui", "--install-service"])
+        .assert()
+        .success();
+    let v_clean: serde_json::Value = serde_json::from_str(&common::stdout(&out_clean)).unwrap();
+    assert_eq!(v_clean["migrated"], serde_json::json!([]));
+
+    // Re-creating the legacy unit and running with --json reports it in migrated.
+    std::fs::write(&old_unit, "legacy").unwrap();
+    let out_mig = e
+        .cmd()
+        .args(["--json", "ui", "--install-service"])
+        .assert()
+        .success();
+    let v_mig: serde_json::Value = serde_json::from_str(&common::stdout(&out_mig)).unwrap();
+    assert_eq!(
+        v_mig["migrated"],
+        serde_json::json!([old_unit.to_string_lossy()])
     );
 }
 

@@ -17,8 +17,15 @@ use super::runs::{connect, runtime};
 use crate::cli::UiArgs;
 use crate::ctx::Ctx;
 
-pub const SYSTEMD_UNIT: &str = ".config/systemd/user/superorchestrator.service";
-pub const LAUNCHD_PLIST: &str = "Library/LaunchAgents/dev.superorchestrator.plist";
+pub const SYSTEMD_UNIT: &str = ".config/systemd/user/so.service";
+pub const LAUNCHD_PLIST: &str = "Library/LaunchAgents/dev.so.plist";
+
+const LEGACY_SYSTEMD_UNIT: &str = ".config/systemd/user/superorchestrator.service";
+const LEGACY_SYSTEMD_WANTS: &str =
+    ".config/systemd/user/default.target.wants/superorchestrator.service";
+const LEGACY_SYSTEMD_SERVICE: &str = "superorchestrator.service";
+const LEGACY_LAUNCHD_PLIST: &str = "Library/LaunchAgents/dev.superorchestrator.plist";
+const LEGACY_LAUNCHD_LABEL: &str = "dev.superorchestrator";
 
 pub fn run(ctx: &Ctx, args: UiArgs) -> Result<()> {
     if args.install_service {
@@ -102,7 +109,7 @@ pub fn systemd_unit(argv: &[String]) -> String {
         .collect::<Vec<_>>()
         .join(" ");
     format!(
-        "[Unit]\nDescription=Superorchestrator supervisor and web UI\nAfter=network.target\n\n\
+        "[Unit]\nDescription=SO supervisor and web UI\nAfter=network.target\n\n\
          [Service]\nExecStart={exec}\nRestart=always\nRestartSec=5\n\n\
          [Install]\nWantedBy=default.target\n"
     )
@@ -116,7 +123,7 @@ pub fn launchd_plist(argv: &[String], log: &Path) -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
-         <plist version=\"1.0\">\n<dict>\n  <key>Label</key>\n  <string>dev.superorchestrator</string>\n\
+         <plist version=\"1.0\">\n<dict>\n  <key>Label</key>\n  <string>dev.so</string>\n\
          \x20 <key>ProgramArguments</key>\n  <array>\n{args}  </array>\n\
          \x20 <key>RunAtLoad</key>\n  <true/>\n  <key>KeepAlive</key>\n  <true/>\n\
          \x20 <key>StandardErrorPath</key>\n  <string>{}</string>\n</dict>\n</plist>\n",
@@ -124,23 +131,50 @@ pub fn launchd_plist(argv: &[String], log: &Path) -> String {
     )
 }
 
+/// Removes a legacy service file if present, returning whether it existed.
+fn remove_if_exists(path: &Path) -> Result<bool> {
+    if path.symlink_metadata().is_err() {
+        return Ok(false);
+    }
+    std::fs::remove_file(path)
+        .with_context(|| format!("could not remove legacy service file {}", path.display()))?;
+    Ok(true)
+}
+
 fn install_service(ctx: &Ctx, args: &UiArgs) -> Result<()> {
     let host = ctx.host()?;
     let exe = std::env::current_exe().context("could not find this executable")?;
     let argv = service_argv(&exe, &ctx.paths.config_dir);
+    let mut migrated: Vec<PathBuf> = Vec::new();
     let (path, text, enable): (PathBuf, String, String) = match host.platform {
         Platform::Linux => {
+            let old_unit = host.home.join(LEGACY_SYSTEMD_UNIT);
+            let old_wants = host.home.join(LEGACY_SYSTEMD_WANTS);
+            let enable = if remove_if_exists(&old_unit)? {
+                let _ = remove_if_exists(&old_wants)?;
+                migrated.push(old_unit);
+                format!(
+                    "systemctl --user stop {LEGACY_SYSTEMD_SERVICE}; systemctl --user daemon-reload && systemctl --user enable --now so.service"
+                )
+            } else {
+                "systemctl --user daemon-reload && systemctl --user enable --now so.service".into()
+            };
             let p = host.home.join(SYSTEMD_UNIT);
-            (
-                p,
-                systemd_unit(&argv),
-                "systemctl --user daemon-reload && systemctl --user enable --now superorchestrator.service".into(),
-            )
+            (p, systemd_unit(&argv), enable)
         }
         Platform::MacOs => {
             let p = host.home.join(LAUNCHD_PLIST);
             let log = ctx.paths.logs_dir().join("supervisor.log");
-            let enable = format!("launchctl load -w {}", p.display());
+            let old_plist = host.home.join(LEGACY_LAUNCHD_PLIST);
+            let enable = if remove_if_exists(&old_plist)? {
+                migrated.push(old_plist);
+                format!(
+                    "launchctl bootout gui/$(id -u)/{LEGACY_LAUNCHD_LABEL}; launchctl load -w {}",
+                    p.display()
+                )
+            } else {
+                format!("launchctl load -w {}", p.display())
+            };
             (p, launchd_plist(&argv, &log), enable)
         }
     };
@@ -160,8 +194,15 @@ fn install_service(ctx: &Ctx, args: &UiArgs) -> Result<()> {
         Config::set_in_file(&ctx.paths, "ui.token", &json!(t).to_string())?;
     }
     ctx.emit(
-        &json!({"ok": true, "service": path, "enable": enable}),
+        &json!({"ok": true, "service": path, "enable": enable, "migrated": migrated}),
         |w| {
+            for old in &migrated {
+                writeln!(
+                    w,
+                    "removed legacy unit {} (stop the running legacy service with the command below)",
+                    old.display()
+                )?;
+            }
             writeln!(w, "wrote {}", path.display())?;
             writeln!(
                 w,
@@ -181,12 +222,14 @@ mod tests {
     fn unit_and_plist_run_the_foreground_daemon() {
         let argv = service_argv(Path::new("/opt/my app/so"), Path::new("/home/u/.config/so"));
         let unit = systemd_unit(&argv);
+        assert!(unit.contains("Description=SO supervisor and web UI"));
         assert!(unit.contains(
             "ExecStart=\"/opt/my app/so\" --config-dir /home/u/.config/so daemon --foreground"
         ));
         assert!(unit.contains("WantedBy=default.target"));
         assert_eq!(quote_systemd("/opt/100%/so"), "/opt/100%%/so");
         let plist = launchd_plist(&argv, Path::new("/tmp/a&b.log"));
+        assert!(plist.contains("<string>dev.so</string>"));
         assert!(plist.contains("<string>--foreground</string>") && plist.contains("a&amp;b.log"));
     }
 }

@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `so ui --install-service` now writes `so.service` (systemd) and `dev.so` / `dev.so.plist` (launchd) instead of `superorchestrator.service` / `dev.superorchestrator.plist`, and removes any legacy unit on disk while printing the stop/bootout command.
 - Model exclusions apply to pinned and fallback routes. Live routing evals require a decider score for every case.
 - Routing record prompt excerpts now contain a redacted, whitespace-collapsed excerpt of the run prompt (up to 160 characters).
 
