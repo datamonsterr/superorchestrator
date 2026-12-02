@@ -783,23 +783,12 @@ impl AgyParser {
             error_text.as_deref().map(classify_agy)
         };
         let structured = if self.expect_structured && !is_error {
-            match result_text.as_deref() {
-                Some(resp) => {
-                    if let Some((v, src)) =
-                        parse_structured_response(resp, last_agent_response.as_deref())
-                    {
-                        result_text = Some(src);
-                        Some(v)
-                    } else {
-                        None
-                    }
-                }
-                None => last_agent_response.and_then(|last| {
-                    let v = so_core::report::parse_json_result(&last)?;
-                    result_text = Some(last);
-                    Some(v)
-                }),
-            }
+            parse_structured_response(result_text.as_deref(), last_agent_response.as_deref()).map(
+                |(v, src)| {
+                    result_text = Some(src);
+                    v
+                },
+            )
         } else {
             None
         };
@@ -820,28 +809,43 @@ impl LineParser for AgyParser {
     }
 }
 
+/// Extract the outermost trailing JSON object or array from `text` (only whitespace after it).
+fn extract_trailing_json(text: &str) -> Option<(Value, String)> {
+    let trimmed = text.trim_end();
+    for (idx, _) in trimmed.match_indices(['{', '[']) {
+        let suffix = &trimmed[idx..];
+        let mut iter = serde_json::Deserializer::from_str(suffix).into_iter::<Value>();
+        if let Some(Ok(v)) = iter.next()
+            && iter.next().is_none()
+        {
+            return Some((v, suffix.to_string()));
+        }
+    }
+    None
+}
+
 /// Extract a structured JSON value and its source text from an agy turn result:
 /// 1. the whole `response` (tolerating a Markdown code fence);
-/// 2. else the last completed `agent_response` step of the turn;
-/// 3. else the last non-empty line in `response` that parses as JSON.
+/// 2. else the last completed `agent_response` step of the turn (whole or trailing JSON value);
+/// 3. else the trailing JSON value of `response`.
 fn parse_structured_response(
-    response: &str,
+    response: Option<&str>,
     last_agent_response: Option<&str>,
 ) -> Option<(Value, String)> {
-    if let Some(v) = so_core::report::parse_json_result(response) {
-        return Some((v, response.to_string()));
-    }
-    if let Some(last) = last_agent_response
-        && let Some(v) = so_core::report::parse_json_result(last)
+    if let Some(resp) = response
+        && let Some(v) = so_core::report::parse_json_result(resp)
     {
-        return Some((v, last.to_string()));
+        return Some((v, resp.to_string()));
     }
-    response
-        .lines()
-        .rev()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .find_map(|line| so_core::report::parse_json_result(line).map(|v| (v, line.to_string())))
+    if let Some(last) = last_agent_response {
+        if let Some(v) = so_core::report::parse_json_result(last) {
+            return Some((v, last.to_string()));
+        }
+        if let Some(found) = extract_trailing_json(last) {
+            return Some(found);
+        }
+    }
+    response.and_then(extract_trailing_json)
 }
 
 #[cfg(test)]
@@ -1030,6 +1034,70 @@ mod tests {
                 "turn {i} result_text should match structured"
             );
         }
+    }
+
+    #[test]
+    fn schema_inline_json_fixture_parses_as_structured() {
+        let fixture = include_str!("../tests/fixtures/agy/schema-inline-json.jsonl");
+        let mut p = AgyParser::standalone(true);
+        let turns: Vec<_> = fixture
+            .lines()
+            .flat_map(|l| p.parse_line(l))
+            .filter_map(|e| match e {
+                HarnessEvent::TurnFinished {
+                    structured,
+                    result_text,
+                    is_error,
+                    ..
+                } => Some((is_error, structured, result_text)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(turns.len(), 1);
+        let (is_error, structured, result_text) = &turns[0];
+        assert!(!is_error);
+        let v = structured
+            .as_ref()
+            .expect("turn should have structured output");
+        assert_eq!(v["status"], "DONE");
+        assert_eq!(v["files"], serde_json::json!(["a.txt", "b.txt"]));
+        let rt = result_text.as_deref().expect("result_text");
+        assert_eq!(so_core::report::parse_json_result(rt).as_ref(), Some(v));
+    }
+
+    #[test]
+    fn trailing_json_value_cases() {
+        // Prose + JSON on one line
+        let (v, raw) = extract_trailing_json(r#"I found two files: {"a":1,"b":[2]}"#).unwrap();
+        assert_eq!(v, serde_json::json!({"a": 1, "b": [2]}));
+        assert_eq!(raw, r#"{"a":1,"b":[2]}"#);
+
+        // Prose containing braces before the JSON
+        let (v, raw) = extract_trailing_json(r#"use {x} and [y] then {"ok":true}  "#).unwrap();
+        assert_eq!(v, serde_json::json!({"ok": true}));
+        assert_eq!(raw, r#"{"ok":true}"#);
+
+        // JSON followed by trailing prose -> None (must END the text)
+        assert!(extract_trailing_json(r#"{"ok":true} and then more text"#).is_none());
+
+        // Nested objects pick the outermost
+        let (v, raw) = extract_trailing_json(r#"prefix {"outer":{"inner":1}}"#).unwrap();
+        assert_eq!(v, serde_json::json!({"outer": {"inner": 1}}));
+        assert_eq!(raw, r#"{"outer":{"inner":1}}"#);
+
+        // Two JSON values on one line -> the last
+        let (v, raw) = extract_trailing_json(r#"{"a":1}{"a":2}"#).unwrap();
+        assert_eq!(v, serde_json::json!({"a": 2}));
+        assert_eq!(raw, r#"{"a":2}"#);
+
+        // Bare numbers/strings do not count
+        assert!(extract_trailing_json("answer is 42").is_none());
+        assert!(extract_trailing_json(r#"answer is "done""#).is_none());
+
+        // Trailing array also works
+        let (v, raw) = extract_trailing_json(r#"items: [1, 2, 3]"#).unwrap();
+        assert_eq!(v, serde_json::json!([1, 2, 3]));
+        assert_eq!(raw, "[1, 2, 3]");
     }
 
     #[test]
