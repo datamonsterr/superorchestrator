@@ -614,10 +614,83 @@ async fn unfinished_steps_are_cancelled_when_the_script_returns() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+const TEST_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn step_states(store: &Store, run_id: &str) -> Vec<String> {
+    store
+        .list_workflow_steps(run_id)
+        .unwrap()
+        .into_iter()
+        .map(|s| s.state)
+        .collect()
+}
+
+async fn wait_until<T: std::fmt::Debug, E: std::fmt::Debug>(
+    what: &str,
+    task: &mut tokio::task::JoinHandle<Result<T, E>>,
+    host: &FakeHost,
+    store: &Store,
+    run_id: &str,
+    mut cond: impl FnMut() -> bool,
+) {
+    let deadline = std::time::Instant::now() + TEST_WAIT_TIMEOUT;
+    loop {
+        if cond() {
+            return;
+        }
+        if task.is_finished() {
+            let res = task.await;
+            panic!(
+                "engine task finished unexpectedly while waiting for {what}: {res:?}; \
+                 statuses={:?}, steps={:?}",
+                host.statuses(),
+                step_states(store, run_id)
+            );
+        }
+        if std::time::Instant::now() >= deadline {
+            panic!(
+                "timed out after {TEST_WAIT_TIMEOUT:?} waiting for {what}; \
+                 statuses={:?}, steps={:?}",
+                host.statuses(),
+                step_states(store, run_id)
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+}
+
+async fn await_task<T, E>(
+    what: &str,
+    task: tokio::task::JoinHandle<Result<T, E>>,
+    host: &FakeHost,
+    store: &Store,
+    run_id: &str,
+) -> Result<T, E> {
+    match tokio::time::timeout(TEST_WAIT_TIMEOUT, task).await {
+        Ok(joined) => joined.unwrap_or_else(|e| {
+            panic!(
+                "engine task panicked while waiting for {what}: {e}; \
+                 statuses={:?}, steps={:?}",
+                host.statuses(),
+                step_states(store, run_id)
+            )
+        }),
+        Err(_) => panic!(
+            "timed out after {TEST_WAIT_TIMEOUT:?} waiting for {what}; \
+             statuses={:?}, steps={:?}",
+            host.statuses(),
+            step_states(store, run_id)
+        ),
+    }
+}
+
+#[tokio::test]
 async fn a_step_waiting_for_a_permit_is_queued_without_an_event() {
     let host = FakeHost::echo();
+    // Hang both steps so whichever acquires the single permit first holds it while the
+    // other remains queued.
     host.hang_on("a");
+    host.hang_on("b");
     let store = Store::open_in_memory().unwrap();
     let eng = WorkflowEngine::with_options(
         store.clone(),
@@ -633,33 +706,33 @@ async fn a_step_waiting_for_a_permit_is_queued_without_an_event() {
         ..Default::default()
     };
     let h = host.clone();
-    let task = tokio::spawn(async move {
+    let mut task = tokio::spawn(async move {
         eng.run_with(opts, "agent('a'); await agent('b');", "wf", Value::Null, h)
             .await
     });
-    while !host.statuses().contains(&(0, "running".to_string())) {
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
-    let states: Vec<_> = store
-        .list_workflow_steps("wf-q")
-        .unwrap()
-        .into_iter()
-        .map(|s| s.state)
-        .collect();
-    assert_eq!(states, ["running", "queued"]);
-    assert!(
-        host.statuses().iter().all(|(i, _)| *i == 0),
-        "no event for the queued step"
+    wait_until(
+        "one step to start running",
+        &mut task,
+        &host,
+        &store,
+        "wf-q",
+        || host.statuses().iter().any(|(_, s)| s == "running"),
+    )
+    .await;
+    let mut states = step_states(&store, "wf-q");
+    states.sort();
+    assert_eq!(states, ["queued", "running"]);
+    let statuses = host.statuses();
+    assert_eq!(
+        statuses.len(),
+        1,
+        "no event for the queued step: {statuses:?}"
     );
+    assert_eq!(statuses[0].1, "running");
     cancel.cancel();
-    assert!(task.await.unwrap().is_err());
-    let states: Vec<_> = store
-        .list_workflow_steps("wf-q")
-        .unwrap()
-        .into_iter()
-        .map(|s| s.state)
-        .collect();
-    assert_eq!(states, ["cancelled", "cancelled"]);
+    let res = await_task("cancelled workflow to finish", task, &host, &store, "wf-q").await;
+    assert!(res.is_err(), "expected cancellation error, got {res:?}");
+    assert_eq!(step_states(&store, "wf-q"), ["cancelled", "cancelled"]);
 }
 
 #[tokio::test(start_paused = true)]
