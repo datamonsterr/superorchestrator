@@ -7,6 +7,7 @@ use serde_json::json;
 use so_core::{Event, EventType, new_id};
 use so_store::{RunRow, SessionFilter, Store};
 
+use crate::runs::target_dir;
 use crate::runs::worktree::{Created, remove};
 
 const LIMIT: usize = 100_000;
@@ -53,8 +54,21 @@ pub fn prune_targets(rows: Vec<RunRow>) -> Vec<(RunRow, Created)> {
 }
 
 /// Removes one worktree and its branch (even unmerged) and records `worktree_removed`.
-pub fn prune_one(store: &Store, run: &RunRow, c: &Created) -> Result<(), String> {
+pub fn prune_one(
+    store: &Store,
+    run: &RunRow,
+    c: &Created,
+    keep_target_dirs: bool,
+) -> Result<(), String> {
+    let target = if keep_target_dirs {
+        None
+    } else {
+        target_dir::read_target_dir(&c.path)
+    };
     remove(c, true)?;
+    if let Some(target) = target {
+        target_dir::delete_target_dir(&target);
+    }
     store
         .append_event(&Event {
             id: new_id(),

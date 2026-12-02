@@ -1170,8 +1170,20 @@ impl RunManager {
             base,
             repo: PathBuf::from(repo),
         };
+        let keep_target_dirs = self.config().worktrees.keep_target_dirs;
         match self
-            .blocking(move || worktree::remove_if_unchanged(&created))
+            .blocking(move || {
+                let target_dir = if keep_target_dirs {
+                    None
+                } else {
+                    super::target_dir::read_target_dir(&created.path)
+                };
+                let res = worktree::remove_if_unchanged(&created);
+                if let Some(target) = target_dir {
+                    super::target_dir::delete_target_dir(&target);
+                }
+                res
+            })
             .await
         {
             Ok(Ok(())) => {
