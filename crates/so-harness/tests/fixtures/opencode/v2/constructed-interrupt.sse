@@ -1,7 +1,0 @@
-data: {"id":"evt_20","created":1796178001001,"type":"session.execution.started","data":{"sessionID":"ses_dcb76832dffeBWDd7MjUlWHoMu"},"durable":{"aggregateID":"ses_dcb76832dffeBWDd7MjUlWHoMu","seq":1,"version":1}}
-
-data: {"id":"evt_21","created":1796178001002,"type":"session.step.started","location":{"directory":"/work/spike"},"data":{"sessionID":"ses_dcb76832dffeBWDd7MjUlWHoMu","agent":"build","model":{"id":"deepseek-v4.1-flash-free","providerID":"opencode","variant":"default"},"assistantMessageID":"msg_v2_int","started":1796178001002},"durable":{"aggregateID":"ses_dcb76832dffeBWDd7MjUlWHoMu","seq":2,"version":1}}
-
-data: {"id":"evt_22","created":1796178001003,"type":"session.execution.interrupted","data":{"sessionID":"ses_dcb76832dffeBWDd7MjUlWHoMu"},"durable":{"aggregateID":"ses_dcb76832dffeBWDd7MjUlWHoMu","seq":3,"version":1}}
-
-data: {"id":"evt_23","created":1796178001004,"type":"session.idle","data":{"sessionID":"ses_dcb76832dffeBWDd7MjUlWHoMu"},"durable":{"aggregateID":"ses_dcb76832dffeBWDd7MjUlWHoMu","seq":4,"version":1}}

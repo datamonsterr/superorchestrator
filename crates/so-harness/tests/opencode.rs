@@ -1,7 +1,6 @@
 #![allow(clippy::unwrap_used)]
 //! opencode v2 driver against an in-process axum server that replays the
-//! recorded v2 fixtures (and constructed v2 SSE fixtures where free models
-//! were rate-limited).
+//! live-recorded opencode v2.4.2 fixtures.
 
 use std::convert::Infallible;
 use std::os::unix::fs::PermissionsExt;
@@ -28,8 +27,8 @@ use so_harness::{
 };
 use tokio::sync::mpsc;
 
-const TASK: &str = include_str!("fixtures/opencode/v2/constructed-task.sse");
-const INTERRUPT: &str = include_str!("fixtures/opencode/v2/constructed-interrupt.sse");
+const TASK: &str = include_str!("fixtures/opencode/v2/live-task.sse");
+const INTERRUPT: &str = include_str!("fixtures/opencode/v2/live-interrupt.sse");
 const ERROR_429: &str = include_str!("fixtures/opencode/v2/error-429.sse");
 const INFO: &str = include_str!("fixtures/opencode/v2/info.response.json");
 const SESSION: &str = include_str!("fixtures/opencode/v2/session-create.response.json");
@@ -37,6 +36,8 @@ const FORK: &str = include_str!("fixtures/opencode/v2/fork.response.json");
 const PROMPT_RESP: &str = include_str!("fixtures/opencode/v2/prompt.response.json");
 const INTERRUPT_RESP: &str = include_str!("fixtures/opencode/v2/interrupt.response.json");
 const SESSION_ID: &str = "ses_dcb76832dffeBWDd7MjUlWHoMu";
+const LIVE_TASK_SID: &str = "ses_dcb69de46ffeUhxQNhOg3GAqhB";
+const LIVE_INTERRUPT_SID: &str = "ses_dcb697d66ffe5VxgNoqrNDuz7q";
 const FORK_ID: &str = "ses_dcb766bd6ffeeLojRhO7NCYEI8";
 const PROMPT: &str =
     "Create a file hello.txt containing the word hi, then reply with exactly: done";
@@ -129,11 +130,15 @@ impl Fake {
     }
 }
 
-/// Event lines of a fixture (without `server.connected`).
+/// Event lines of a fixture (without `server.connected`), keeping global
+/// non-session events and rewriting any recorded session id to `SESSION_ID`.
 fn fixture_lines(sse: &str) -> Vec<String> {
     sse.lines()
         .filter(|l| l.starts_with("data:") && !l.contains("\"server.connected\""))
-        .map(String::from)
+        .map(|l| {
+            l.replace(LIVE_TASK_SID, SESSION_ID)
+                .replace(LIVE_INTERRUPT_SID, SESSION_ID)
+        })
         .collect()
 }
 
@@ -394,8 +399,8 @@ async fn task_fixture_event_order_and_requests() {
             ok: true,
         },
         HarnessEvent::Usage {
-            input_tokens: 1200,
-            output_tokens: 60,
+            input_tokens: 10099 + 2688,
+            output_tokens: 55,
             cost: Some(0.0),
             rate_limits: None,
         },
@@ -403,8 +408,8 @@ async fn task_fixture_event_order_and_requests() {
             text: "done".into(),
         },
         HarnessEvent::Usage {
-            input_tokens: 600,
-            output_tokens: 3,
+            input_tokens: 10812 + 2048,
+            output_tokens: 2,
             cost: Some(0.0),
             rate_limits: None,
         },
@@ -639,14 +644,14 @@ async fn interrupt_posts_interrupt_and_ends_turn() {
     assert_eq!(*fake.aborts.lock().unwrap(), 1);
     let events = until(&mut h, is_turn).await;
     assert_eq!(
-        events.last().unwrap(),
-        &HarnessEvent::TurnFinished {
+        events,
+        vec![HarnessEvent::TurnFinished {
             result_text: None,
             structured: None,
             is_error: true,
             error_kind: Some(ErrorKind::Other),
             error_text: Some("turn aborted".into()),
-        }
+        }]
     );
     let t = rig.transcript();
     assert!(t.contains(&format!("POST /api/session/{SESSION_ID}/interrupt")));
