@@ -222,6 +222,13 @@ impl RunManager {
             .await?
             .ok_or_else(|| rpc(NOT_FOUND, format!("session not found: {session_id}")))?;
         let cwd = self.caller_cwd(ctx, session.cwd, p.cwd.clone()).await?;
+        let min_free_gb = self.config().disk.min_free_gb;
+        if min_free_gb > 0 {
+            let data_dir = self.inner.paths.config_dir.clone();
+            let spawn_cwd = cwd.clone();
+            self.blocking(move || check_disk_space(&[&data_dir, &spawn_cwd], min_free_gb))
+                .await??;
+        }
 
         // The agent, if any, supplies defaults the call can override (SPEC 7.2: call
         // argument, then agent file, then config, then the router).
@@ -670,4 +677,134 @@ fn inspect_isolation(cwd: &std::path::Path, want: Isolation) -> (Vec<String>, Is
         }
     }
     (warnings, isolation)
+}
+
+fn check_disk_space(paths: &[&std::path::Path], min_free_gb: u64) -> R<()> {
+    let min_bytes = crate::disk::gib_to_bytes(min_free_gb);
+    for path in paths {
+        let Ok(free) = crate::disk::free_bytes(path) else {
+            continue;
+        };
+        if u128::from(free) < min_bytes {
+            return Err(rpc(
+                UNAVAILABLE,
+                format!(
+                    "not enough disk space: {} GiB free on {} (disk.min_free_gb = {min_free_gb}); free space or lower disk.min_free_gb",
+                    crate::disk::format_gib(free),
+                    path.display(),
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use so_core::proto::SpawnParams;
+    use so_core::{Config, Paths};
+    use so_store::{SessionRow, Store};
+
+    use super::*;
+    use crate::dispatch::ConnCtx;
+
+    #[tokio::test]
+    async fn spawn_refuses_when_free_space_below_min_free_gb() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::from_dir(dir.path().to_path_buf());
+        so_core::AccountFile::new("claude-t", Harness::Claude, "~/.claude-t", "claude")
+            .unwrap()
+            .save(&paths)
+            .unwrap();
+        let mut cfg = Config::default();
+        cfg.disk.min_free_gb = 1_000_000_000;
+        let m = RunManager::new(
+            Store::open_in_memory().unwrap(),
+            cfg,
+            paths,
+            None,
+            dir.path().join("s.sock"),
+            None,
+            Default::default(),
+        );
+        let session = SessionRow {
+            id: new_id(),
+            kind: so_core::SessionKind::Orchestrator,
+            client: "t".into(),
+            cwd: Some(dir.path().to_string_lossy().into_owned()),
+            account: None,
+            pid: None,
+            started_at: Utc::now(),
+            ended_at: None,
+            status: "active".into(),
+        };
+        m.store().insert_session(&session).unwrap();
+        let ctx = ConnCtx::acting_in(&session.id);
+        let p = SpawnParams {
+            prompt: Some("hello".into()),
+            account: Some("claude-t".into()),
+            harness: Some("claude".into()),
+            isolation: Some(Isolation::None),
+            ..Default::default()
+        };
+        let err = m.spawn(&ctx, p).await.unwrap_err();
+        assert!(
+            err.message.contains("not enough disk space"),
+            "{}",
+            err.message
+        );
+        assert!(
+            err.message.contains("disk.min_free_gb = 1000000000"),
+            "{}",
+            err.message
+        );
+    }
+
+    #[tokio::test]
+    async fn spawn_allows_when_min_free_gb_is_zero() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::from_dir(dir.path().to_path_buf());
+        so_core::AccountFile::new("claude-t", Harness::Claude, "~/.claude-t", "claude")
+            .unwrap()
+            .save(&paths)
+            .unwrap();
+        let mut cfg = Config::default();
+        cfg.disk.min_free_gb = 0;
+        let m = RunManager::new(
+            Store::open_in_memory().unwrap(),
+            cfg,
+            paths,
+            None,
+            dir.path().join("s.sock"),
+            None,
+            Default::default(),
+        );
+        let session = SessionRow {
+            id: new_id(),
+            kind: so_core::SessionKind::Orchestrator,
+            client: "t".into(),
+            cwd: Some(dir.path().to_string_lossy().into_owned()),
+            account: None,
+            pid: None,
+            started_at: Utc::now(),
+            ended_at: None,
+            status: "active".into(),
+        };
+        m.store().insert_session(&session).unwrap();
+        let ctx = ConnCtx::acting_in(&session.id);
+        let p = SpawnParams {
+            prompt: Some("hello".into()),
+            account: Some("claude-t".into()),
+            harness: Some("claude".into()),
+            isolation: Some(Isolation::None),
+            ..Default::default()
+        };
+        // Fails later on missing HostEnv, not on disk space.
+        let err = m.spawn(&ctx, p).await.unwrap_err();
+        assert!(
+            !err.message.contains("not enough disk space"),
+            "{}",
+            err.message
+        );
+    }
 }

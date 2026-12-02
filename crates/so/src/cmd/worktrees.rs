@@ -84,9 +84,12 @@ fn prune(ctx: &Ctx) -> Result<()> {
             return Ok(());
         }
     }
+    let keep_target_dirs = so_core::Config::load(&ctx.paths)
+        .map(|c| c.worktrees.keep_target_dirs)
+        .unwrap_or(false);
     let mut removed = Vec::new();
     for (run, c) in &targets {
-        match prune_one(&store, run, c) {
+        match prune_one(&store, run, c, keep_target_dirs) {
             Ok(()) => removed.push(run.id.clone()),
             Err(e) => eprintln!("could not remove {}: {e}", c.path.display()),
         }
