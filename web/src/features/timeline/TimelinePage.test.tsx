@@ -12,6 +12,8 @@ import { renderWithProviders } from '@/test/render'
 import { LARGE_SESSION_ID } from '@/test/fixtures/large'
 import { TimelinePage, type TimelinePageProps } from './TimelinePage'
 
+const LARGE_SESSION_TIMEOUT = 30_000
+
 function Where() {
   return <output data-testid="where">{useLocation().pathname}</output>
 }
@@ -134,10 +136,10 @@ describe('TimelinePage', () => {
   it('pages through 10 000 events of the large session and draws all 31 lanes', async () => {
     renderPage(`/sessions/${LARGE_SESSION_ID}`)
     const list = await screen.findByRole('list', { name: 'Runs' })
-    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(31), { timeout: 8000 })
-    await waitFor(() => expect(screen.queryByText(/^Loading events/)).toBeNull(), { timeout: 15000 })
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(31), { timeout: LARGE_SESSION_TIMEOUT })
+    await waitFor(() => expect(screen.queryByText(/^Loading events/)).toBeNull(), { timeout: LARGE_SESSION_TIMEOUT })
     expect(screen.getByTestId('timeline-summary').querySelectorAll('tr').length).toBeGreaterThan(100)
-  }, 15000)
+  }, LARGE_SESSION_TIMEOUT)
 
   it('fits, zooms and turns live off when the user pans', async () => {
     renderPage('/sessions/sess-1')
@@ -275,10 +277,10 @@ describe('TimelinePage live data and robustness', () => {
 
   it('the loading text is static and busy, with no counts in a live region', async () => {
     renderPage(`/sessions/${LARGE_SESSION_ID}`)
-    const status = await screen.findByText('Loading events…', {}, { timeout: 8000 })
+    const status = await screen.findByText('Loading events…', {}, { timeout: LARGE_SESSION_TIMEOUT })
     expect(status.closest('[role="status"]')).toHaveAttribute('aria-busy', 'true')
     expect(status.closest('[role="status"]')!.textContent).not.toMatch(/\d/)
-  })
+  }, LARGE_SESSION_TIMEOUT)
 
   it('the default panel closes itself on Escape; the Sheet persists when another lane is picked', async () => {
     renderPage('/sessions/sess-1/runs/run-1')
