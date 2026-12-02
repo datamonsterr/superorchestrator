@@ -768,6 +768,11 @@ min_margin = 0.15                       # deprecated, ignored
 [worktrees]
 dir = "{repo_parent}/{repo}-worktrees"
 branch_prefix = "so/"
+keep_target_dirs = false                # keep per-run cargo target dirs from .cargo/config.toml
+
+[disk]
+warn_free_gb = 10                       # doctor warns below this free GiB on data dir
+min_free_gb = 2                         # doctor fails and spawn refuses below this free GiB
 
 [accounts]
 wrapper_dir = "~/.local/bin"

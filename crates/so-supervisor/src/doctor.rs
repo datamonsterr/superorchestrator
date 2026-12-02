@@ -99,6 +99,7 @@ pub fn run_checks(paths: &Paths, host: &HostEnv) -> DoctorReport {
     check_ui_port(&mut c, cfg.as_ref(), supervisor_up);
     check_accounts(&mut c, host, &accounts);
     check_context_tools(&mut c, host, cfg.as_ref(), &accounts);
+    check_disk(&mut c, paths, cfg.as_ref());
     let report = DoctorReport {
         ok: false,
         checks: c.0,
@@ -106,6 +107,37 @@ pub fn run_checks(paths: &Paths, host: &HostEnv) -> DoctorReport {
     DoctorReport {
         ok: report.failures() == 0,
         ..report
+    }
+}
+
+fn check_disk(c: &mut Checks, paths: &Paths, cfg: Option<&Config>) {
+    let disk = cfg.map(|c| c.disk.clone()).unwrap_or_default();
+    check_disk_with(c, &paths.config_dir, &disk, &crate::disk::free_bytes);
+}
+
+fn check_disk_with(
+    c: &mut Checks,
+    path: &std::path::Path,
+    disk: &so_core::config::Disk,
+    probe: &dyn Fn(&std::path::Path) -> std::io::Result<u64>,
+) {
+    match probe(path) {
+        Ok(bytes) => {
+            let gib = crate::disk::format_gib(bytes);
+            let detail = format!("{gib} GiB free on {}", path.display());
+            let b = u128::from(bytes);
+            if b < crate::disk::gib_to_bytes(disk.min_free_gb) {
+                c.fail("disk", detail);
+            } else if b < crate::disk::gib_to_bytes(disk.warn_free_gb) {
+                c.warn("disk", detail);
+            } else {
+                c.ok("disk", detail);
+            }
+        }
+        Err(e) => c.warn(
+            "disk",
+            format!("could not check free space on {}: {e}", path.display()),
+        ),
     }
 }
 
@@ -721,5 +753,31 @@ mod tests {
         assert_eq!(c.0[0].name, "context tools codex-default");
         assert_eq!(c.0[0].status, Status::Ok);
         assert!(c.0[0].detail.contains("unmanaged"), "{}", c.0[0].detail);
+    }
+
+    #[test]
+    fn disk_check_classifies_ok_warn_and_fail() {
+        let disk = so_core::config::Disk {
+            warn_free_gb: 10,
+            min_free_gb: 2,
+        };
+        let path = std::path::Path::new("/var/lib/so");
+        let gib = 1024_u64 * 1024 * 1024;
+
+        let mut c = Checks::default();
+        check_disk_with(&mut c, path, &disk, &|_| Ok(15 * gib));
+        assert_eq!(c.0.len(), 1);
+        assert_eq!(c.0[0].name, "disk");
+        assert_eq!(c.0[0].status, Status::Ok);
+        assert!(c.0[0].detail.contains("15.0 GiB"), "{}", c.0[0].detail);
+        assert!(c.0[0].detail.contains("/var/lib/so"), "{}", c.0[0].detail);
+
+        let mut c = Checks::default();
+        check_disk_with(&mut c, path, &disk, &|_| Ok(5 * gib));
+        assert_eq!(c.0[0].status, Status::Warn);
+
+        let mut c = Checks::default();
+        check_disk_with(&mut c, path, &disk, &|_| Ok(gib));
+        assert_eq!(c.0[0].status, Status::Fail);
     }
 }

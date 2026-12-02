@@ -1006,13 +1006,21 @@ impl RunManager {
             base,
             repo: std::path::PathBuf::from(repo),
         };
+        let keep_target_dirs = self.config().worktrees.keep_target_dirs;
         let removed = self
             .blocking(move || {
-                if !created.path.is_dir() || !worktree::merged_or_pushed(&created) {
-                    return false;
+                let target_dir =
+                    super::target_dir::pending_target_dir(&created.path, keep_target_dirs);
+                let removed = if created.path.is_dir() && worktree::merged_or_pushed(&created) {
+                    // `remove` without force refuses a tree with local changes.
+                    worktree::remove(&created, false).is_ok()
+                } else {
+                    false
+                };
+                if let Some(target) = target_dir {
+                    super::target_dir::delete_target_dir(&target);
                 }
-                // `remove` without force refuses a tree with local changes.
-                worktree::remove(&created, false).is_ok()
+                removed
             })
             .await
             .unwrap_or(false);
