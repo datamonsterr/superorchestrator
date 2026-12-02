@@ -12,6 +12,8 @@ Enable the git hooks once:
 scripts/setup-hooks.sh
 ```
 
+Orca workspaces run `orca.yaml` setup to install web dependencies and isolate the Cargo target; archiving removes its target and stops its workspace processes. Env files are copied from the main checkout when available.
+
 Build and test the workspace and web UI:
 
 ```sh

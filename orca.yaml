@@ -1,0 +1,7 @@
+setupAgentStartupPolicy: start-immediately
+scripts:
+  setup: |
+    set -euo pipefail
+    bash "$ORCA_WORKTREE_PATH/scripts/orca-hooks.sh" setup
+  archive: |
+    bash "$ORCA_WORKTREE_PATH/scripts/orca-hooks.sh" archive || true
