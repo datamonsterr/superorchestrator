@@ -60,6 +60,15 @@ fn install_service_writes_a_unit_and_enables_the_ui_in_config() {
             body.contains(&format!("Environment=PATH={test_path}")),
             "{body}"
         );
+        let env_pos = body.find("Environment=PATH=").unwrap();
+        let env_file_line = format!("EnvironmentFile=-{}/supervisor.env", e.cfg.display());
+        let env_file_pos = body
+            .find(&env_file_line)
+            .unwrap_or_else(|| panic!("missing {env_file_line} in:\n{body}"));
+        assert!(
+            env_file_pos > env_pos,
+            "EnvironmentFile must come after Environment=PATH in:\n{body}"
+        );
     }
     assert!(
         body.contains("daemon") && body.contains("--foreground"),

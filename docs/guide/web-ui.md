@@ -88,7 +88,7 @@ sudo nft add rule inet filter input iifname "tailscale0" tcp dport 7878 accept
 so ui --install-service
 ```
 
-On Linux this writes a systemd user unit. On macOS it writes a launchd agent. The service runs `so daemon --foreground` and keeps the supervisor up. The installer bakes your current `PATH` into the service definition so tools and harnesses resolve; re-run `so ui --install-service` after changing `PATH`. The command also sets `ui.enabled = true`, so the supervisor serves the UI when it starts. It prints the command that enables the service. On Linux:
+On Linux this writes a systemd user unit. On macOS it writes a launchd agent. The service runs `so daemon --foreground` and keeps the supervisor up. The installer bakes your current `PATH` into the service definition so tools and harnesses resolve; re-run `so ui --install-service` after changing `PATH`. On Linux, the unit also includes `EnvironmentFile=-<config dir>/supervisor.env` after `Environment=`, so you can override `PATH` or supply secrets like `OPENROUTER_API_KEY` there (one `KEY=value` per line, mode `0600`) without writing secrets into the unit file; on macOS launchd has no `EnvironmentFile`, so secrets must be set another way. The command also sets `ui.enabled = true`, so the supervisor serves the UI when it starts. It prints the command that enables the service. On Linux:
 
 ```sh
 systemctl --user daemon-reload && systemctl --user enable --now so.service

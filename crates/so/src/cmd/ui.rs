@@ -23,6 +23,8 @@ pub const LAUNCHD_PLIST: &str = "Library/LaunchAgents/dev.so.plist";
 const LEGACY_SYSTEMD_UNIT: &str = ".config/systemd/user/superorchestrator.service";
 const LEGACY_SYSTEMD_WANTS: &str =
     ".config/systemd/user/default.target.wants/superorchestrator.service";
+const LEGACY_SYSTEMD_DROPIN_DIR: &str = ".config/systemd/user/superorchestrator.service.d";
+const SYSTEMD_DROPIN_DIR: &str = ".config/systemd/user/so.service.d";
 const LEGACY_SYSTEMD_SERVICE: &str = "superorchestrator.service";
 const LEGACY_LAUNCHD_PLIST: &str = "Library/LaunchAgents/dev.superorchestrator.plist";
 const LEGACY_LAUNCHD_LABEL: &str = "dev.superorchestrator";
@@ -102,7 +104,7 @@ fn service_argv(exe: &Path, config_dir: &Path) -> Vec<String> {
     ]
 }
 
-pub fn systemd_unit(argv: &[String], path: Option<&str>) -> String {
+pub fn systemd_unit(argv: &[String], env_file: &Path, path: Option<&str>) -> String {
     let exec = argv
         .iter()
         .map(|a| quote_systemd(a))
@@ -112,9 +114,13 @@ pub fn systemd_unit(argv: &[String], path: Option<&str>) -> String {
         Some(p) => format!("Environment={}\n", quote_systemd(&format!("PATH={p}"))),
         None => String::new(),
     };
+    let env_file_line = format!(
+        "EnvironmentFile={}\n",
+        quote_systemd(&format!("-{}", env_file.display()))
+    );
     format!(
         "[Unit]\nDescription=SO supervisor and web UI\nAfter=network.target\n\n\
-         [Service]\n{env_line}ExecStart={exec}\nRestart=always\nRestartSec=5\n\n\
+         [Service]\n{env_line}{env_file_line}ExecStart={exec}\nRestart=always\nRestartSec=5\n\n\
          [Install]\nWantedBy=default.target\n"
     )
 }
@@ -152,13 +158,20 @@ fn remove_if_exists(path: &Path) -> Result<bool> {
     }
 }
 
-/// Removes any legacy service files for `platform` under `home` and returns the
-/// removed paths together with the enable command referencing `new_service_path`.
+struct LegacyMigration {
+    migrated: Vec<PathBuf>,
+    warnings: Vec<String>,
+    enable: String,
+}
+
+/// Removes any legacy service files for `platform` under `home` (and moves any
+/// legacy systemd drop-in directory if the target does not exist yet), returning
+/// the migrated paths, any warnings, and the enable command referencing `new_service_path`.
 fn migrate_legacy_service(
     platform: Platform,
     home: &Path,
     new_service_path: &Path,
-) -> Result<(Vec<PathBuf>, String)> {
+) -> Result<LegacyMigration> {
     let (legacy_paths, stop_prefix, base_enable) = match platform {
         Platform::Linux => (
             vec![
@@ -182,12 +195,40 @@ fn migrate_legacy_service(
         }
     }
 
+    let mut warnings = Vec::new();
+    if platform == Platform::Linux {
+        let old_dropin = home.join(LEGACY_SYSTEMD_DROPIN_DIR);
+        if old_dropin.symlink_metadata().is_ok() {
+            let new_dropin = home.join(SYSTEMD_DROPIN_DIR);
+            if new_dropin.symlink_metadata().is_ok() {
+                warnings.push(format!(
+                    "legacy drop-in directory {} was not moved because {} already exists",
+                    old_dropin.display(),
+                    new_dropin.display()
+                ));
+            } else {
+                std::fs::rename(&old_dropin, &new_dropin).with_context(|| {
+                    format!(
+                        "could not move legacy drop-in directory {} to {}",
+                        old_dropin.display(),
+                        new_dropin.display()
+                    )
+                })?;
+                migrated.push(old_dropin);
+            }
+        }
+    }
+
     let enable = if migrated.is_empty() {
         base_enable
     } else {
         format!("{stop_prefix}{base_enable}")
     };
-    Ok((migrated, enable))
+    Ok(LegacyMigration {
+        migrated,
+        warnings,
+        enable,
+    })
 }
 
 fn install_service(ctx: &Ctx, args: &UiArgs) -> Result<()> {
@@ -198,10 +239,13 @@ fn install_service(ctx: &Ctx, args: &UiArgs) -> Result<()> {
         .map(|p| p.to_string_lossy().into_owned())
         .filter(|p| !p.is_empty());
     let (path, text): (PathBuf, String) = match host.platform {
-        Platform::Linux => (
-            host.home.join(SYSTEMD_UNIT),
-            systemd_unit(&argv, path_env.as_deref()),
-        ),
+        Platform::Linux => {
+            let env_file = ctx.paths.config_dir.join("supervisor.env");
+            (
+                host.home.join(SYSTEMD_UNIT),
+                systemd_unit(&argv, &env_file, path_env.as_deref()),
+            )
+        }
         Platform::MacOs => {
             let log = ctx.paths.logs_dir().join("supervisor.log");
             (
@@ -214,7 +258,12 @@ fn install_service(ctx: &Ctx, args: &UiArgs) -> Result<()> {
         .with_context(|| format!("could not create the directory of {}", path.display()))?;
     std::fs::write(&path, text).with_context(|| format!("could not write {}", path.display()))?;
 
-    let (migrated, enable) = migrate_legacy_service(host.platform, &host.home, &path)?;
+    let migration = migrate_legacy_service(host.platform, &host.home, &path)?;
+    for w in &migration.warnings {
+        eprintln!("warning: {w}");
+    }
+    let migrated = migration.migrated;
+    let enable = migration.enable;
 
     // The service runs the plain supervisor, so the UI must be switched on in config.
     Config::set_in_file(&ctx.paths, "ui.enabled", "true")?;
@@ -261,8 +310,10 @@ mod tests {
     #[test]
     fn unit_and_plist_run_the_foreground_daemon() {
         let argv = service_argv(Path::new("/opt/my app/so"), Path::new("/home/u/.config/so"));
-        let unit = systemd_unit(&argv, None);
+        let env_file = Path::new("/home/u/.config/so/supervisor.env");
+        let unit = systemd_unit(&argv, env_file, None);
         assert!(unit.contains("Description=SO supervisor and web UI"));
+        assert!(unit.contains("EnvironmentFile=-/home/u/.config/so/supervisor.env\n"));
         assert!(unit.contains(
             "ExecStart=\"/opt/my app/so\" --config-dir /home/u/.config/so daemon --foreground"
         ));
@@ -278,13 +329,24 @@ mod tests {
     #[test]
     fn unit_and_plist_include_path_when_present_and_omit_when_empty() {
         let argv = service_argv(Path::new("/usr/bin/so"), Path::new("/home/u/.config/so"));
+        let env_file = Path::new("/home/u/my config/100%/supervisor.env");
 
-        let unit = systemd_unit(&argv, Some("/opt/my tools/bin:/usr/100%/bin:/usr/bin"));
-        assert!(
-            unit.contains("Environment=\"PATH=/opt/my tools/bin:/usr/100%%/bin:/usr/bin\"\n"),
-            "{unit}"
+        let unit = systemd_unit(
+            &argv,
+            env_file,
+            Some("/opt/my tools/bin:/usr/100%/bin:/usr/bin"),
         );
-        assert!(!systemd_unit(&argv, Some("")).contains("Environment="));
+        let env_pos = unit
+            .find("Environment=\"PATH=/opt/my tools/bin:/usr/100%%/bin:/usr/bin\"\n")
+            .expect("Environment=PATH= missing");
+        let env_file_pos = unit
+            .find("EnvironmentFile=\"-/home/u/my config/100%%/supervisor.env\"\n")
+            .expect("EnvironmentFile= missing");
+        assert!(
+            env_file_pos > env_pos,
+            "EnvironmentFile= must come after Environment= so file values win:\n{unit}"
+        );
+        assert!(!systemd_unit(&argv, env_file, Some("")).contains("Environment="));
 
         let plist = launchd_plist(
             &argv,
@@ -310,10 +372,11 @@ mod tests {
         let new_path = home.join(SYSTEMD_UNIT);
 
         // Fresh install: nothing migrated, no stop prefix.
-        let (migrated, enable) = migrate_legacy_service(Platform::Linux, home, &new_path).unwrap();
-        assert!(migrated.is_empty());
+        let res = migrate_legacy_service(Platform::Linux, home, &new_path).unwrap();
+        assert!(res.migrated.is_empty());
+        assert!(res.warnings.is_empty());
         assert_eq!(
-            enable,
+            res.enable,
             "systemctl --user daemon-reload && systemctl --user enable --now so.service"
         );
 
@@ -325,24 +388,58 @@ mod tests {
         std::fs::write(&old_unit, "[Unit]\n").unwrap();
         std::os::unix::fs::symlink(&old_unit, &old_wants).unwrap();
 
-        let (migrated, enable) = migrate_legacy_service(Platform::Linux, home, &new_path).unwrap();
-        assert_eq!(migrated, vec![old_unit.clone(), old_wants.clone()]);
+        let res = migrate_legacy_service(Platform::Linux, home, &new_path).unwrap();
+        assert_eq!(res.migrated, vec![old_unit.clone(), old_wants.clone()]);
+        assert!(res.warnings.is_empty());
         assert!(!old_unit.exists());
         assert!(old_wants.symlink_metadata().is_err());
         assert_eq!(
-            enable,
+            res.enable,
             "systemctl --user stop superorchestrator.service; systemctl --user daemon-reload && systemctl --user enable --now so.service"
         );
 
         // Dangling wants symlink alone (old unit already missing) is still cleaned up.
         std::os::unix::fs::symlink(&old_unit, &old_wants).unwrap();
-        let (migrated, enable) = migrate_legacy_service(Platform::Linux, home, &new_path).unwrap();
-        assert_eq!(migrated, vec![old_wants.clone()]);
+        let res = migrate_legacy_service(Platform::Linux, home, &new_path).unwrap();
+        assert_eq!(res.migrated, vec![old_wants.clone()]);
+        assert!(res.warnings.is_empty());
         assert!(old_wants.symlink_metadata().is_err());
         assert_eq!(
-            enable,
+            res.enable,
             "systemctl --user stop superorchestrator.service; systemctl --user daemon-reload && systemctl --user enable --now so.service"
         );
+    }
+
+    #[test]
+    fn migrate_legacy_service_linux_moves_dropin_dir_and_warns_on_conflict() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let new_path = home.join(SYSTEMD_UNIT);
+        let old_dropin = home.join(LEGACY_SYSTEMD_DROPIN_DIR);
+        let new_dropin = home.join(SYSTEMD_DROPIN_DIR);
+
+        // Legacy drop-in dir present, target absent: moved and listed in migrated.
+        std::fs::create_dir_all(&old_dropin).unwrap();
+        std::fs::write(old_dropin.join("env.conf"), "[Service]\n").unwrap();
+        let res = migrate_legacy_service(Platform::Linux, home, &new_path).unwrap();
+        assert_eq!(res.migrated, vec![old_dropin.clone()]);
+        assert!(res.warnings.is_empty());
+        assert!(!old_dropin.exists());
+        assert!(new_dropin.join("env.conf").exists());
+
+        // Legacy drop-in dir present, target already exists: both left untouched and warning emitted.
+        std::fs::create_dir_all(&old_dropin).unwrap();
+        std::fs::write(old_dropin.join("legacy.conf"), "[Service]\n").unwrap();
+        let res = migrate_legacy_service(Platform::Linux, home, &new_path).unwrap();
+        assert!(res.migrated.is_empty());
+        assert_eq!(res.warnings.len(), 1);
+        assert!(
+            res.warnings[0].contains("superorchestrator.service.d"),
+            "{:?}",
+            res.warnings
+        );
+        assert!(old_dropin.join("legacy.conf").exists());
+        assert!(new_dropin.join("env.conf").exists());
     }
 
     #[test]
@@ -352,20 +449,25 @@ mod tests {
         let new_path = home.join(LAUNCHD_PLIST);
 
         // Fresh install: nothing migrated.
-        let (migrated, enable) = migrate_legacy_service(Platform::MacOs, home, &new_path).unwrap();
-        assert!(migrated.is_empty());
-        assert_eq!(enable, format!("launchctl load -w {}", new_path.display()));
+        let res = migrate_legacy_service(Platform::MacOs, home, &new_path).unwrap();
+        assert!(res.migrated.is_empty());
+        assert!(res.warnings.is_empty());
+        assert_eq!(
+            res.enable,
+            format!("launchctl load -w {}", new_path.display())
+        );
 
         // Legacy plist present: removed and bootout prefix added.
         let old_plist = home.join(LEGACY_LAUNCHD_PLIST);
         std::fs::create_dir_all(old_plist.parent().unwrap()).unwrap();
         std::fs::write(&old_plist, "<plist/>").unwrap();
 
-        let (migrated, enable) = migrate_legacy_service(Platform::MacOs, home, &new_path).unwrap();
-        assert_eq!(migrated, vec![old_plist.clone()]);
+        let res = migrate_legacy_service(Platform::MacOs, home, &new_path).unwrap();
+        assert_eq!(res.migrated, vec![old_plist.clone()]);
+        assert!(res.warnings.is_empty());
         assert!(!old_plist.exists());
         assert_eq!(
-            enable,
+            res.enable,
             format!(
                 "launchctl bootout gui/$(id -u)/dev.superorchestrator; launchctl load -w {}",
                 new_path.display()
