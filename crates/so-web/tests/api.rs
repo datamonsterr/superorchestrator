@@ -2839,6 +2839,16 @@ async fn pasted_decider_key_leaks_nowhere() {
     )
     .unwrap();
     let f = fx().await;
+    // Isolate from any OPENROUTER_API_KEY in the test runner's shell; an env var
+    // takes precedence over a pasted key file when reporting key.source/masked.
+    let (status, init) = send_json(
+        &f.app,
+        "PATCH",
+        "/api/v1/decider",
+        json!({"key": {"env": "SO_TEST_DECIDER_KEY_UNSET"}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{init}");
     let secret = "sk-or-LEAKTEST-abcdef-7391";
     let (status, patched) = send_json(
         &f.app,
