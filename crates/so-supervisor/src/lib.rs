@@ -3,6 +3,7 @@
 
 mod catalog;
 pub mod client;
+mod disk;
 pub mod dispatch;
 pub mod doctor;
 pub mod error;

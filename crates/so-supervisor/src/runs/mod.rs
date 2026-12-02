@@ -22,6 +22,7 @@ mod resume;
 mod review;
 mod routing;
 mod spawn;
+pub(crate) mod target_dir;
 mod view;
 mod workflow;
 pub mod worktree;

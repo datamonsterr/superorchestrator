@@ -738,6 +738,8 @@ impl Default for Router {
 pub struct Worktrees {
     pub dir: String,
     pub branch_prefix: String,
+    /// Keep per-run cargo target dirs (read from `.cargo/config.toml`) when runs end.
+    pub keep_target_dirs: bool,
 }
 
 impl Default for Worktrees {
@@ -745,6 +747,25 @@ impl Default for Worktrees {
         Self {
             dir: "{repo_parent}/{repo}-worktrees".to_string(),
             branch_prefix: "so/".to_string(),
+            keep_target_dirs: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Disk {
+    /// Warn in `doctor` when free space on the SO data dir filesystem is below this many GiB.
+    pub warn_free_gb: u64,
+    /// Refuse `spawn_agent` and fail `doctor` when free space is below this many GiB.
+    pub min_free_gb: u64,
+}
+
+impl Default for Disk {
+    fn default() -> Self {
+        Self {
+            warn_free_gb: 10,
+            min_free_gb: 2,
         }
     }
 }
@@ -1009,6 +1030,7 @@ pub struct Config {
     pub usage: Usage,
     pub router: Router,
     pub worktrees: Worktrees,
+    pub disk: Disk,
     pub accounts: AccountsCfg,
     pub ui: Ui,
     pub supervisor: Supervisor,
@@ -1533,6 +1555,8 @@ mod tests {
         );
         assert_eq!(c.worktrees.dir, "{repo_parent}/{repo}-worktrees");
         assert_eq!(c.worktrees.branch_prefix, "so/");
+        assert!(!c.worktrees.keep_target_dirs);
+        assert_eq!((c.disk.warn_free_gb, c.disk.min_free_gb), (10, 2));
         assert_eq!(c.accounts.wrapper_dir, "~/.local/bin");
         assert!(c.accounts.pass_env.is_empty());
         assert_eq!(
@@ -1553,6 +1577,28 @@ mod tests {
         );
         assert_eq!(c.defaults, Defaults::default());
         assert!(c.choices().is_empty());
+    }
+
+    #[test]
+    fn disk_and_worktrees_keep_target_dirs_parse_and_get_set() {
+        let path = std::path::Path::new("config.toml");
+        let mut c = Config::parse(
+            "[worktrees]\nkeep_target_dirs = true\n[disk]\nwarn_free_gb = 20\nmin_free_gb = 5\n",
+            path,
+        )
+        .unwrap();
+        assert!(c.worktrees.keep_target_dirs);
+        assert_eq!(c.disk.warn_free_gb, 20);
+        assert_eq!(c.disk.min_free_gb, 5);
+        assert_eq!(
+            c.get("worktrees.keep_target_dirs").unwrap().as_deref(),
+            Some("true")
+        );
+        assert_eq!(c.get("disk.warn_free_gb").unwrap().as_deref(), Some("20"));
+        assert_eq!(c.get("disk.min_free_gb").unwrap().as_deref(), Some("5"));
+        c.set("disk.min_free_gb", "0").unwrap();
+        assert_eq!(c.disk.min_free_gb, 0);
+        assert!(Config::parse("[disk]\nunknown = 1\n", path).is_err());
     }
 
     #[test]

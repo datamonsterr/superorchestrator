@@ -1170,8 +1170,22 @@ impl RunManager {
             base,
             repo: PathBuf::from(repo),
         };
+        let keep_target_dirs = self.config().worktrees.keep_target_dirs;
+        // Only delete the target dir when the freshly loaded row is terminal: `finish()` can
+        // call `cleanup_worktree` in `Step::Lost` when a concurrent resume won.
+        let is_terminal = row.state.is_terminal();
         match self
-            .blocking(move || worktree::remove_if_unchanged(&created))
+            .blocking(move || {
+                let target_dir = super::target_dir::pending_target_dir(
+                    &created.path,
+                    keep_target_dirs || !is_terminal,
+                );
+                let res = worktree::remove_if_unchanged(&created);
+                if let Some(target) = target_dir {
+                    super::target_dir::delete_target_dir(&target);
+                }
+                res
+            })
             .await
         {
             Ok(Ok(())) => {
@@ -1428,5 +1442,79 @@ mod tests {
         assert!(m.busy());
         assert!(!m.finish(&done.id, Outcome::cancelled()).await);
         assert!(!m.busy());
+    }
+
+    #[tokio::test]
+    async fn cleanup_worktree_only_deletes_target_dir_when_terminal() {
+        use super::super::testutil::manager;
+        let (m, dir) = manager();
+        let wt = dir.path().join("wt-1234");
+        let target = dir.path().join("cache").join("wt-1234");
+        std::fs::create_dir_all(wt.join(".cargo")).unwrap();
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(
+            wt.join(".cargo/config.toml"),
+            format!("[build]\ntarget-dir = {:?}\n", target.display().to_string()),
+        )
+        .unwrap();
+
+        let session = so_store::SessionRow {
+            id: so_core::new_id(),
+            kind: so_core::SessionKind::Orchestrator,
+            client: "t".into(),
+            cwd: None,
+            account: None,
+            pid: None,
+            started_at: chrono::Utc::now(),
+            ended_at: None,
+            status: "active".into(),
+        };
+        m.store().insert_session(&session).unwrap();
+        let mut row = so_store::RunRow {
+            id: so_core::new_id(),
+            session_id: session.id,
+            parent_run_id: None,
+            depth: 1,
+            name: None,
+            agent: None,
+            choice_id: None,
+            harness: so_core::Harness::Claude,
+            account: Some("claude-t".into()),
+            model: None,
+            effort: None,
+            cwd: Some(dir.path().to_string_lossy().into_owned()),
+            worktree_path: Some(wt.to_string_lossy().into_owned()),
+            branch: Some("so/wt-1234".into()),
+            native_session_id: None,
+            state: RunState::Running,
+            review: false,
+            output_schema: None,
+            result_json: None,
+            checkpoints_json: None,
+            report_json: None,
+            error_kind: None,
+            prompt: None,
+            created_at: chrono::Utc::now(),
+            started_at: None,
+            finished_at: None,
+            isolation: so_core::Isolation::Worktree,
+            max_turns: None,
+            worktree_base: Some("HEAD".into()),
+            worktree_repo: Some(dir.path().to_string_lossy().into_owned()),
+            timeout_ms: None,
+        };
+        m.store().insert_run(&row).unwrap();
+
+        // Non-terminal run (e.g. concurrent resume won) keeps its target dir.
+        m.cleanup_worktree(&row.id).await;
+        assert!(target.exists(), "non-terminal run must keep its target dir");
+
+        // Terminal run deletes its target dir even when the worktree itself is kept.
+        row.state = RunState::Succeeded;
+        m.store()
+            .update_run_state(&row.id, RunState::Running, RunState::Succeeded)
+            .unwrap();
+        m.cleanup_worktree(&row.id).await;
+        assert!(!target.exists(), "terminal run must delete its target dir");
     }
 }

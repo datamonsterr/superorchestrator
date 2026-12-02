@@ -170,6 +170,14 @@ The file is refused at load when:
 |---|---|---|
 | `dir` | `"{repo_parent}/{repo}-worktrees"` | Where run worktrees go. `{repo_parent}` and `{repo}` expand. |
 | `branch_prefix` | `"so/"` | Prefix of run branches |
+| `keep_target_dirs` | `false` | Keep per-run cargo target dirs (from `.cargo/config.toml`) when runs end |
+
+### `[disk]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `warn_free_gb` | `10` | `doctor` warns when free space on the SO data directory filesystem is below this many GiB |
+| `min_free_gb` | `2` | `doctor` fails and `spawn_agent` refuses new runs when free space on the SO data directory or spawn `cwd` filesystem is below this many GiB (`0` disables) |
 
 ### `[accounts]`
 

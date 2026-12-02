@@ -411,6 +411,7 @@ pub async fn worktrees_prune(
     OptionalJson(b): OptionalJson<PruneRequest>,
 ) -> ApiResult<Json<PruneResult>> {
     let store = st.sup.store.clone();
+    let keep_target_dirs = st.sup.config.worktrees.keep_target_dirs;
     st.blocking(move || {
         let mut targets = wt::prune_targets(wt::runs_with_worktree(&store)?);
         let mut skipped = Vec::new();
@@ -428,7 +429,7 @@ pub async fn worktrees_prune(
             if b.dry_run {
                 removed.push(run.id.clone());
             } else {
-                match wt::prune_one(&store, run, c) {
+                match wt::prune_one(&store, run, c, keep_target_dirs) {
                     Ok(()) => removed.push(run.id.clone()),
                     Err(e) => {
                         tracing::warn!(path = %c.path.display(), "could not prune: {e}");
