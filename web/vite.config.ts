@@ -62,6 +62,8 @@ export default defineConfig({
     globals: false,
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // Generous headroom for async Testing Library / MSW tests when workers contend under load.
+    testTimeout: 15_000,
     // Playwright specs run with `pnpm e2e`.
     exclude: [...configDefaults.exclude, 'e2e/**'],
   },

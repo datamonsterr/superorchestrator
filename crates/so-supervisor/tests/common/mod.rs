@@ -26,6 +26,30 @@ use tempfile::TempDir;
 pub const TRANSCRIPT: &str =
     include_str!("../../../so-harness/tests/fixtures/claude/transcript.jsonl");
 pub const PROMPT: &str = "do the task";
+/// Generous safety-net timeout for supervisor integration test waits under heavy machine load.
+pub const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
+pub const WAIT_TIMEOUT_MS: u64 = 60_000;
+
+/// Polls `cond` at `interval` until it returns `Some(T)` or `WAIT_TIMEOUT` elapses,
+/// panicking with `msg()` if the deadline is reached.
+pub async fn poll_until<T, F, Fut>(
+    interval: Duration,
+    mut cond: F,
+    msg: impl FnOnce() -> String,
+) -> T
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Option<T>>,
+{
+    let deadline = tokio::time::Instant::now() + WAIT_TIMEOUT;
+    loop {
+        if let Some(v) = cond().await {
+            return v;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{}", msg());
+        tokio::time::sleep(interval).await;
+    }
+}
 
 /// Builds a `test-support` binary of `so-harness` and returns the executable path Cargo
 /// reports for it. Reading Cargo's JSON output is target-aware: integration tests can run
@@ -293,17 +317,20 @@ impl Env {
     /// lines, then returns them. The harness writes its log after the run is already
     /// `Running`, so a read right after a state change can come up empty.
     pub async fn wait_stdin_lines(&self, name: &str, min: usize) -> Vec<String> {
-        for _ in 0..400 {
-            let said = self.stdin_lines(name);
-            if said.len() >= min {
-                return said;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        panic!(
-            "{name} never read {min} stdin line(s): {:?}",
-            self.stdin_lines(name)
-        );
+        poll_until(
+            Duration::from_millis(25),
+            || async {
+                let said = self.stdin_lines(name);
+                (said.len() >= min).then_some(said)
+            },
+            || {
+                format!(
+                    "{name} never read {min} stdin line(s) within {WAIT_TIMEOUT:?}: {:?}",
+                    self.stdin_lines(name)
+                )
+            },
+        )
+        .await
     }
 
     /// The complete JSON lines of the launch log; a partial trailing line (the fake
@@ -409,7 +436,7 @@ pub async fn wait_for(c: &SupervisorClient, run: &str) -> WaitResult {
         METHOD_WAIT_AGENT,
         WaitParams {
             runs: vec![run.into()],
-            timeout_ms: Some(20_000),
+            timeout_ms: Some(WAIT_TIMEOUT_MS),
             include_progress: true,
             verbose: false,
         },
@@ -424,14 +451,16 @@ pub async fn view(c: &SupervisorClient, run: &str) -> RunView {
         .unwrap()
 }
 
-pub async fn wait_state(c: &SupervisorClient, run: &str, want: RunState) {
-    for _ in 0..400 {
-        if view(c, run).await.state == want {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("run {run} never reached {want}");
+pub async fn wait_state(c: &SupervisorClient, run: &str, want: RunState) -> RunView {
+    poll_until(
+        Duration::from_millis(25),
+        || async {
+            let v = view(c, run).await;
+            (v.state == want).then_some(v)
+        },
+        || format!("run {run} never reached {want} within {WAIT_TIMEOUT:?}"),
+    )
+    .await
 }
 
 pub fn types(v: &RunView) -> Vec<&'static str> {

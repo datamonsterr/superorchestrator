@@ -160,13 +160,15 @@ async fn canonical_flow_report() {
                    "isolation": "none"}),
         )
         .await;
-    r.call(
-        "wait_agent",
-        &c,
-        METHOD_WAIT_AGENT,
-        json!({"runs": [second["run_id"]], "timeout_ms": 20000}),
-    )
-    .await;
+    let waited = r
+        .call(
+            "wait_agent",
+            &c,
+            METHOD_WAIT_AGENT,
+            json!({"runs": [second["run_id"]], "timeout_ms": WAIT_TIMEOUT_MS}),
+        )
+        .await;
+    assert_eq!(waited["timed_out"], false, "wait_agent timed out: {waited}");
     r.call(
         "accept_run (merge)",
         &c,

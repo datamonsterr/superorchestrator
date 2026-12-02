@@ -283,32 +283,27 @@ async fn view(c: &SupervisorClient, run: &str) -> RunView {
 }
 
 async fn wait_state(c: &SupervisorClient, run: &str, want: RunState) -> RunView {
-    for _ in 0..400 {
-        let v = view(c, run).await;
-        if v.state == want {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!(
-        "run {run} never reached {want}; it is {}",
-        view(c, run).await.state
-    );
+    common::wait_state(c, run, want).await
 }
 
 /// Reads the orchestrator's messages until the run's `result` message has arrived: it is
 /// stored just after the run's state changes to `pending_review`.
 async fn read_until_result(c: &SupervisorClient) -> ReadMessagesResult {
     let mut all = ReadMessagesResult::default();
-    for _ in 0..200 {
+    let deadline = tokio::time::Instant::now() + common::WAIT_TIMEOUT;
+    loop {
         let r: ReadMessagesResult = c.call(METHOD_READ_MESSAGES, json!({})).await.unwrap();
         all.messages.extend(r.messages);
         if all.messages.iter().any(|m| m.kind == MessageKind::Result) {
-            break;
+            return all;
         }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "orchestrator never received a Result message within {:?}",
+            common::WAIT_TIMEOUT
+        );
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    all
 }
 
 async fn send(c: &SupervisorClient, run: &str, text: &str, kind: Option<MessageKind>) {
@@ -349,7 +344,7 @@ async fn send_message_reaches_a_live_run() {
     wait_state(&c, &id, RunState::Running).await;
     send(&c, &id, "hello child", None).await;
     // The harness only finishes once it read the text from stdin.
-    let w = wait_for(&c, &[&id], 20_000).await;
+    let w = wait_for(&c, &[&id], common::WAIT_TIMEOUT_MS).await;
     assert_eq!(w.finished, std::slice::from_ref(&id));
     let v = wait_state(&c, &id, RunState::Succeeded).await;
     assert_eq!(count(&v, EventType::MessageSent), 1);
@@ -404,7 +399,7 @@ async fn send_message_to_a_finished_run_resumes_its_session() {
     let h = env.start().await;
     let c = env.client(&h).await;
     let id = spawn(&c, env.params("claude-a")).await;
-    wait_for(&c, &[&id], 20_000).await;
+    wait_for(&c, &[&id], common::WAIT_TIMEOUT_MS).await;
     wait_state(&c, &id, RunState::Succeeded).await;
     let native = env
         .store()
@@ -420,19 +415,32 @@ async fn send_message_to_a_finished_run_resumes_its_session() {
         std::fs::read_to_string(env.paths.run_dir(&id).join("rpc-token")).unwrap() != old_token
     );
     // Back to running, then finished again by the resumed session's turn.
-    for _ in 0..200 {
-        if env.launches("claude-a").len() == 2 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    let v = loop {
-        let v = view(&c, &id).await;
-        if v.state == RunState::Succeeded && count(&v, EventType::AttemptStarted) == 2 {
-            break v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
+    common::poll_until(
+        Duration::from_millis(25),
+        || async { (env.launches("claude-a").len() == 2).then_some(()) },
+        || {
+            format!(
+                "claude-a never launched a second time within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
+    let v = common::poll_until(
+        Duration::from_millis(25),
+        || async {
+            let v = view(&c, &id).await;
+            (v.state == RunState::Succeeded && count(&v, EventType::AttemptStarted) == 2)
+                .then_some(v)
+        },
+        || {
+            format!(
+                "run {id} never reached Succeeded with 2 attempts within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     let launches = env.launches("claude-a");
     assert_eq!(launches.len(), 2);
     let argv = &launches[1].0;
@@ -475,7 +483,7 @@ async fn send_message_to_a_queued_run_is_delivered_at_start() {
     assert_eq!(view(&c, &queued).await.state, RunState::Queued);
     send(&c, &queued, "queued note", None).await;
     cancel(&c, &blocker).await;
-    let w = wait_for(&c, &[&queued], 20_000).await;
+    let w = wait_for(&c, &[&queued], common::WAIT_TIMEOUT_MS).await;
     assert_eq!(w.finished, std::slice::from_ref(&queued));
     // The prompt the harness read carried the note.
     let launches = env.launches("claude-b");
@@ -541,7 +549,7 @@ async fn report_progress_wakes_wait_agent() {
     let child = env.as_run(&h, &id).await;
     let waiter = {
         let (c, id) = (c.clone(), id.clone());
-        tokio::spawn(async move { wait_for(&c, &[&id], 20_000).await })
+        tokio::spawn(async move { wait_for(&c, &[&id], common::WAIT_TIMEOUT_MS).await })
     };
     // Progress posted before the waiter subscribed is not replayed, so keep reporting
     // until the wait has returned.
@@ -682,14 +690,14 @@ async fn quiet_wait_agent_wakes_on_question() {
         })
     };
 
-    let w = wait_for_quiet(&c, &[&id], 20_000).await;
+    let w = wait_for_quiet(&c, &[&id], common::WAIT_TIMEOUT_MS).await;
     assert!(w.finished.is_empty() && !w.timed_out);
     assert_eq!(w.updates.len(), 1);
     assert_eq!(w.updates[0].event_type, EventType::QuestionAsked);
     assert_eq!(w.updates[0].data["question"], "which color?");
 
     // Standing update: calling quiet wait again while the question is unanswered returns it immediately.
-    let standing = wait_for_quiet(&c, &[&id], 20_000).await;
+    let standing = wait_for_quiet(&c, &[&id], common::WAIT_TIMEOUT_MS).await;
     assert_eq!(standing.updates.len(), 1);
     assert_eq!(standing.updates[0].event_type, EventType::QuestionAsked);
 
@@ -722,14 +730,14 @@ async fn quiet_wait_agent_wakes_on_pending_review_and_finish() {
     let id = spawn(&c, p).await;
 
     // 1. The run proceeds through its turn and checks to pending_review: quiet wait wakes immediately.
-    let w = wait_for_quiet(&c, &[&id], 20_000).await;
+    let w = wait_for_quiet(&c, &[&id], common::WAIT_TIMEOUT_MS).await;
     assert!(w.finished.is_empty() && !w.timed_out);
     assert_eq!(w.updates.len(), 1);
     assert_eq!(w.updates[0].event_type, EventType::StateChanged);
     assert_eq!(w.updates[0].data["to"], "pending_review");
 
     // 2. Standing update: calling quiet wait again when already at pending_review returns immediately.
-    let standing = wait_for_quiet(&c, &[&id], 20_000).await;
+    let standing = wait_for_quiet(&c, &[&id], common::WAIT_TIMEOUT_MS).await;
     assert_eq!(standing.updates.len(), 1);
     assert_eq!(standing.updates[0].data["to"], "pending_review");
 
@@ -743,7 +751,7 @@ async fn quiet_wait_agent_wakes_on_pending_review_and_finish() {
     )
     .await
     .unwrap();
-    let w = wait_for_quiet(&c, &[&id], 20_000).await;
+    let w = wait_for_quiet(&c, &[&id], common::WAIT_TIMEOUT_MS).await;
     assert_eq!(w.finished, vec![id.clone()]);
     assert!(w.updates.is_empty());
 
@@ -760,13 +768,13 @@ async fn quiet_wait_agent_wakes_on_escalation() {
     let id = spawn(&c, env.params("claude-a")).await;
     wait_state(&c, &id, RunState::Running).await;
 
-    let w = wait_for_quiet(&c, &[&id], 20_000).await;
+    let w = wait_for_quiet(&c, &[&id], common::WAIT_TIMEOUT_MS).await;
     assert!(w.finished.is_empty() && !w.timed_out);
     assert_eq!(w.updates.len(), 1);
     assert_eq!(w.updates[0].event_type, EventType::Escalated);
 
     // Standing escalation check:
-    let standing = wait_for_quiet(&c, &[&id], 20_000).await;
+    let standing = wait_for_quiet(&c, &[&id], common::WAIT_TIMEOUT_MS).await;
     assert_eq!(standing.updates.len(), 1);
     assert_eq!(standing.updates[0].event_type, EventType::Escalated);
 
@@ -920,7 +928,7 @@ async fn ask_parent_blocks_until_answered() {
             .await
             .unwrap()
     });
-    let w = wait_for(&c, &[&id], 20_000).await;
+    let w = wait_for(&c, &[&id], common::WAIT_TIMEOUT_MS).await;
     assert_eq!(w.updates.len(), 1);
     assert_eq!(w.updates[0].event_type, EventType::QuestionAsked);
     assert_eq!(w.updates[0].data["question"], "which database?");
@@ -934,7 +942,7 @@ async fn ask_parent_blocks_until_answered() {
     }
     assert!(!asker.is_finished());
     // The unanswered question wakes the next wait at once.
-    let again = wait_for(&c, &[&id], 20_000).await;
+    let again = wait_for(&c, &[&id], common::WAIT_TIMEOUT_MS).await;
     assert_eq!(again.updates[0].event_type, EventType::QuestionAsked);
 
     send(&c, &id, "sqlite", Some(MessageKind::Answer)).await;
@@ -1019,7 +1027,7 @@ async fn a_depth_one_run_spawns_and_waits_for_a_depth_two_child() {
     wait_state(&c, &slow, RunState::Running).await;
     let waiter = {
         let (mine, slow) = (mine.clone(), slow.clone());
-        tokio::spawn(async move { wait_for(&mine, &[&slow], 20_000).await })
+        tokio::spawn(async move { wait_for(&mine, &[&slow], common::WAIT_TIMEOUT_MS).await })
     };
     wait_state(&c, &parent, RunState::Waiting).await;
     // Cancelling the parent covers its subtree.
@@ -1043,7 +1051,7 @@ async fn review_passes_then_accept() {
     p.checks = vec!["cmd:true".into()];
     let id = spawn(&c, p).await;
     // The gate wakes wait_agent.
-    let w = wait_for(&c, &[&id], 20_000).await;
+    let w = wait_for(&c, &[&id], common::WAIT_TIMEOUT_MS).await;
     assert!(w.finished.is_empty());
     assert_eq!(w.updates.len(), 1);
     assert_eq!(w.updates[0].data["to"], "pending_review");
@@ -1655,7 +1663,7 @@ async fn a_dead_process_is_resumed_once() {
     let h = env.start().await;
     let c = env.client(&h).await;
     let id = spawn(&c, env.params("claude-a")).await;
-    let w = wait_for(&c, &[&id], 20_000).await;
+    let w = wait_for(&c, &[&id], common::WAIT_TIMEOUT_MS).await;
     assert_eq!(w.finished, std::slice::from_ref(&id));
     let v = wait_state(&c, &id, RunState::Succeeded).await;
     assert_eq!(count(&v, EventType::AttemptStarted), 2);
@@ -1933,12 +1941,19 @@ async fn a_resumed_worktree_run_gets_its_worktree_back_from_its_branch() {
     assert!(!Path::new(&wt).exists());
 
     send(&c, &id, "again", None).await;
-    for _ in 0..200 {
-        if marker.exists() && view(&c, &id).await.state == RunState::Succeeded {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    common::poll_until(
+        Duration::from_millis(25),
+        || async {
+            (marker.exists() && view(&c, &id).await.state == RunState::Succeeded).then_some(())
+        },
+        || {
+            format!(
+                "resumed run {id} did not finish within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     let ran_in = std::fs::read_to_string(&marker).unwrap();
     assert_eq!(
         Path::new(ran_in.trim()).canonicalize().unwrap(),
@@ -1971,12 +1986,20 @@ async fn an_auto_removed_worktree_is_recreated_at_its_base_for_a_resume() {
     let v = wait_state(&c, &id, RunState::Succeeded).await;
     let (wt, branch) = (v.worktree.clone().unwrap(), v.branch.clone().unwrap());
     // The state is visible a moment before the wrap-up removes the worktree.
-    for _ in 0..200 {
-        if !Path::new(&wt).exists() && git(&env.repo, &["branch", "--list", &branch]).is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    common::poll_until(
+        Duration::from_millis(25),
+        || async {
+            (!Path::new(&wt).exists() && git(&env.repo, &["branch", "--list", &branch]).is_empty())
+                .then_some(())
+        },
+        || {
+            format!(
+                "untouched worktree {wt} and branch {branch} were not removed within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     assert!(
         !Path::new(&wt).exists(),
         "the untouched worktree was removed"
@@ -1984,12 +2007,19 @@ async fn an_auto_removed_worktree_is_recreated_at_its_base_for_a_resume() {
     assert!(git(&env.repo, &["branch", "--list", &branch]).is_empty());
 
     send(&c, &id, "again", None).await;
-    for _ in 0..200 {
-        if marker.exists() && view(&c, &id).await.state == RunState::Succeeded {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    common::poll_until(
+        Duration::from_millis(25),
+        || async {
+            (marker.exists() && view(&c, &id).await.state == RunState::Succeeded).then_some(())
+        },
+        || {
+            format!(
+                "resumed run {id} did not finish within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     let ran_in = std::fs::read_to_string(&marker).unwrap();
     // (It is removed again once this untouched run finishes, so compare the text.)
     assert_eq!(ran_in.trim(), wt);
@@ -2008,12 +2038,17 @@ async fn a_run_that_cannot_be_resumed_keeps_its_state() {
     let v = wait_state(&c, &id, RunState::Succeeded).await;
     // The wrap-up removes the untouched worktree just after the state changes.
     let wt = v.worktree.unwrap();
-    for _ in 0..200 {
-        if !Path::new(&wt).exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    common::poll_until(
+        Duration::from_millis(25),
+        || async { (!Path::new(&wt).exists()).then_some(()) },
+        || {
+            format!(
+                "untouched worktree {wt} was not removed within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     // Worktree and branch are gone, and the base commit cannot be found.
     env.store()
         .patch_run(
@@ -2167,24 +2202,39 @@ async fn a_message_sent_while_the_gate_tears_the_process_down_is_not_lost() {
     p.review = true;
     let id = spawn(&c, p).await;
     // The turn is over once its usage is reported; the process then lingers 1.2 s.
-    for _ in 0..400 {
-        if view(&c, &id)
-            .await
-            .recent_events
-            .iter()
-            .any(|e| e.event_type == EventType::Usage)
-        {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    common::poll_until(
+        Duration::from_millis(10),
+        || async {
+            view(&c, &id)
+                .await
+                .recent_events
+                .iter()
+                .any(|e| e.event_type == EventType::Usage)
+                .then_some(())
+        },
+        || {
+            format!(
+                "run {id} never reported Usage within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     // The gate has taken the process out of service but the run is not yet at the gate.
-    for _ in 0..400 {
-        if view(&c, &id).await.state == RunState::Running && h.state().runs.live_count() == 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    common::poll_until(
+        Duration::from_millis(10),
+        || async {
+            (view(&c, &id).await.state == RunState::Running && h.state().runs.live_count() == 0)
+                .then_some(())
+        },
+        || {
+            format!(
+                "run {id} never entered gate teardown within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     assert_eq!(
         view(&c, &id).await.state,
         RunState::Running,
@@ -2273,16 +2323,22 @@ async fn a_message_sent_while_the_harness_is_launching_is_handed_over_when_it_is
     h.state().runs.set_go_live_open(false);
     let c = env.client(&h).await;
     let id = spawn(&c, env.params("claude-a")).await;
-    for _ in 0..400 {
-        let read = env
-            .launches("claude-a")
-            .first()
-            .is_some_and(|l| !l.1.is_empty());
-        if read {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    common::poll_until(
+        Duration::from_millis(25),
+        || async {
+            env.launches("claude-a")
+                .first()
+                .is_some_and(|l| !l.1.is_empty())
+                .then_some(())
+        },
+        || {
+            format!(
+                "claude-a never read stdin while Starting within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     assert_eq!(view(&c, &id).await.state, RunState::Starting);
     // The prompt is already built; the message misses it and waits for the process.
     send(&c, &id, "late note", None).await;
@@ -2330,12 +2386,17 @@ async fn an_unanswered_question_raises_question_waiting() {
             .await
             .unwrap()
     });
-    for _ in 0..200 {
-        if !sent.lock().unwrap().is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    common::poll_until(
+        Duration::from_millis(25),
+        || async { (!sent.lock().unwrap().is_empty()).then_some(()) },
+        || {
+            format!(
+                "question_waiting notification never fired within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     {
         let sent = sent.lock().unwrap();
         assert_eq!(sent.len(), 1);
@@ -2481,22 +2542,37 @@ async fn a_cancel_during_the_gate_teardown_leaves_a_cancelled_attempt() {
     p.review = true;
     let id = spawn(&c, p).await;
     // In the teardown: still running, but its process was taken out of service.
-    for _ in 0..400 {
-        if view(&c, &id).await.state == RunState::Running && h.state().runs.live_count() == 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    common::poll_until(
+        Duration::from_millis(10),
+        || async {
+            (view(&c, &id).await.state == RunState::Running && h.state().runs.live_count() == 0)
+                .then_some(())
+        },
+        || {
+            format!(
+                "run {id} never entered gate teardown within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     cancel(&c, &id).await;
     wait_state(&c, &id, RunState::Cancelled).await;
     // Give the gate time to finish its (lost) state change.
-    for _ in 0..200 {
-        let a = env.store().list_attempts(&id, 10).unwrap();
-        if a.len() == 1 && a[0].ended_at.is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    common::poll_until(
+        Duration::from_millis(25),
+        || async {
+            let a = env.store().list_attempts(&id, 10).unwrap();
+            (a.len() == 1 && a[0].ended_at.is_some()).then_some(())
+        },
+        || {
+            format!(
+                "run {id} attempt never ended within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     let attempts = env.store().list_attempts(&id, 10).unwrap();
     assert_eq!(attempts.len(), 1);
     assert_eq!(attempts[0].outcome.as_deref(), Some("cancelled"));
@@ -3030,13 +3106,21 @@ async fn accept_and_reject_of_one_run_take_turns() {
         assert!(env.repo.join("b.txt").is_file());
     } else {
         // The rejected run resumes and reaches the gate again, unmerged.
-        let v = loop {
-            let v = view(&c, &id).await;
-            if v.state == RunState::PendingReview && count(&v, EventType::AttemptStarted) == 2 {
-                break v;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        };
+        let v = common::poll_until(
+            Duration::from_millis(25),
+            || async {
+                let v = view(&c, &id).await;
+                (v.state == RunState::PendingReview && count(&v, EventType::AttemptStarted) == 2)
+                    .then_some(v)
+            },
+            || {
+                format!(
+                    "rejected run {id} never reached PendingReview with 2 attempts within {:?}",
+                    common::WAIT_TIMEOUT
+                )
+            },
+        )
+        .await;
         assert_eq!(count(&v, EventType::ReviewAccepted), 0);
         assert!(!env.repo.join("b.txt").exists());
     }
@@ -3166,13 +3250,20 @@ async fn send_message_during_an_accept_merge_waits_for_it() {
     m.unwrap();
     assert!(env.repo.join("b.txt").is_file());
     // The message was handled after the accept: the resume comes after `review_accepted`.
-    let v = loop {
-        let v = view(&c, &id).await;
-        if count(&v, EventType::AttemptStarted) == 2 {
-            break v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
+    let v = common::poll_until(
+        Duration::from_millis(25),
+        || async {
+            let v = view(&c, &id).await;
+            (count(&v, EventType::AttemptStarted) == 2).then_some(v)
+        },
+        || {
+            format!(
+                "run {id} never started attempt 2 within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     assert_eq!(count(&v, EventType::ReviewAccepted), 1);
     let pos = |t: EventType| {
         v.recent_events
