@@ -289,21 +289,28 @@ async fn wait_state(c: &SupervisorClient, run: &str, want: RunState) -> RunView 
 /// Reads the orchestrator's messages until the run's `result` message has arrived: it is
 /// stored just after the run's state changes to `pending_review`.
 async fn read_until_result(c: &SupervisorClient) -> ReadMessagesResult {
-    let mut all = ReadMessagesResult::default();
-    let deadline = tokio::time::Instant::now() + common::WAIT_TIMEOUT;
-    loop {
-        let r: ReadMessagesResult = c.call(METHOD_READ_MESSAGES, json!({})).await.unwrap();
-        all.messages.extend(r.messages);
-        if all.messages.iter().any(|m| m.kind == MessageKind::Result) {
-            return all;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "orchestrator never received a Result message within {:?}",
-            common::WAIT_TIMEOUT
-        );
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let all = std::cell::RefCell::new(ReadMessagesResult::default());
+    common::poll_until(
+        Duration::from_millis(25),
+        || async {
+            let r: ReadMessagesResult = c.call(METHOD_READ_MESSAGES, json!({})).await.unwrap();
+            let mut guard = all.borrow_mut();
+            guard.messages.extend(r.messages);
+            guard
+                .messages
+                .iter()
+                .any(|m| m.kind == MessageKind::Result)
+                .then_some(())
+        },
+        || {
+            format!(
+                "orchestrator never received a Result message within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
+    all.into_inner()
 }
 
 async fn send(c: &SupervisorClient, run: &str, text: &str, kind: Option<MessageKind>) {
@@ -572,7 +579,7 @@ async fn report_progress_wakes_wait_agent() {
             }
         })
     };
-    let w = tokio::time::timeout(Duration::from_secs(10), waiter)
+    let w = tokio::time::timeout(common::WAIT_TIMEOUT, waiter)
         .await
         .unwrap()
         .unwrap();
@@ -622,7 +629,7 @@ async fn quiet_wait_agent_ignores_routine_progress_and_streams_it() {
 
     // The event is streamed as a notification to the client
     let mut received_progress_note = false;
-    let note_check = tokio::time::timeout(Duration::from_secs(2), async {
+    let note_check = tokio::time::timeout(common::WAIT_TIMEOUT, async {
         while let Some(n) = notes.recv().await {
             if n.method == "event" && n.params["type"] == "progress" {
                 received_progress_note = true;
@@ -637,7 +644,7 @@ async fn quiet_wait_agent_ignores_routine_progress_and_streams_it() {
     );
 
     // But the quiet waiter did NOT wake on progress! It waits until the deadline.
-    let w = tokio::time::timeout(Duration::from_secs(3), waiter)
+    let w = tokio::time::timeout(common::WAIT_TIMEOUT, waiter)
         .await
         .unwrap()
         .unwrap();
@@ -946,7 +953,7 @@ async fn ask_parent_blocks_until_answered() {
     assert_eq!(again.updates[0].event_type, EventType::QuestionAsked);
 
     send(&c, &id, "sqlite", Some(MessageKind::Answer)).await;
-    let answer = tokio::time::timeout(Duration::from_secs(10), asker)
+    let answer = tokio::time::timeout(common::WAIT_TIMEOUT, asker)
         .await
         .unwrap()
         .unwrap();
@@ -954,13 +961,20 @@ async fn ask_parent_blocks_until_answered() {
     assert!(!answer.timed_out);
     wait_state(&c, &id, RunState::Running).await;
     // (`question_answered` is recorded just after the run is running again.)
-    let v = loop {
-        let v = view(&c, &id).await;
-        if count(&v, EventType::QuestionAnswered) == 1 {
-            break v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
+    let v = common::poll_until(
+        Duration::from_millis(25),
+        || async {
+            let v = view(&c, &id).await;
+            (count(&v, EventType::QuestionAnswered) == 1).then_some(v)
+        },
+        || {
+            format!(
+                "run {id} never recorded QuestionAnswered within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     assert_eq!(count(&v, EventType::QuestionAsked), 1);
     // Answered: the question no longer wakes a wait.
     let quiet = wait_for(&c, &[&id], 300).await;
@@ -1526,13 +1540,21 @@ async fn reject_sends_feedback_on_the_same_session() {
         .await
         .unwrap();
     // Running again on the resumed session, and at the gate again after its next turn.
-    let v = loop {
-        let v = view(&c, &id).await;
-        if v.state == RunState::PendingReview && count(&v, EventType::AttemptStarted) == 2 {
-            break v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
+    let v = common::poll_until(
+        Duration::from_millis(25),
+        || async {
+            let v = view(&c, &id).await;
+            (v.state == RunState::PendingReview && count(&v, EventType::AttemptStarted) == 2)
+                .then_some(v)
+        },
+        || {
+            format!(
+                "rejected run {id} never reached PendingReview with 2 attempts within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     assert_eq!(count(&v, EventType::ReviewRejected), 1);
     assert!(
         v.recent_events
@@ -1595,13 +1617,20 @@ async fn a_silent_run_is_nudged_three_times_then_escalated_and_recovers() {
     wait_state(&c, &id, RunState::Stalled).await;
     wait_state(&c, &id, RunState::Escalated).await;
     // The `escalated` event and the notification follow the state change.
-    let v = loop {
-        let v = view(&c, &id).await;
-        if count(&v, EventType::Escalated) == 1 && !sent.lock().unwrap().is_empty() {
-            break v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
+    let v = common::poll_until(
+        Duration::from_millis(25),
+        || async {
+            let v = view(&c, &id).await;
+            (count(&v, EventType::Escalated) == 1 && !sent.lock().unwrap().is_empty()).then_some(v)
+        },
+        || {
+            format!(
+                "run {id} never recorded Escalated with notification within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     assert_eq!(count(&v, EventType::StallDetected), 1);
     assert_eq!(count(&v, EventType::NudgeSent), 3);
     assert_eq!(count(&v, EventType::Escalated), 1);
@@ -1849,13 +1878,21 @@ async fn a_message_to_a_run_at_the_gate_counts_as_a_rejection() {
     let id = spawn(&c, p).await;
     wait_state(&c, &id, RunState::PendingReview).await;
     send(&c, &id, "change it", None).await;
-    let v = loop {
-        let v = view(&c, &id).await;
-        if count(&v, EventType::AttemptStarted) == 2 && v.state == RunState::PendingReview {
-            break v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
+    let v = common::poll_until(
+        Duration::from_millis(25),
+        || async {
+            let v = view(&c, &id).await;
+            (count(&v, EventType::AttemptStarted) == 2 && v.state == RunState::PendingReview)
+                .then_some(v)
+        },
+        || {
+            format!(
+                "run {id} never resumed to PendingReview with 2 attempts within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     assert_eq!(count(&v, EventType::ReviewRejected), 1);
     h.shutdown().await;
 }
@@ -2287,13 +2324,21 @@ async fn a_message_to_a_finished_run_waits_in_the_queue_when_the_account_is_full
     assert_eq!(v.state, RunState::Queued, "no free slot");
     // Cancelling the blocker frees the slot: the queue resumes the finished run.
     cancel(&c, &blocker).await;
-    let v = loop {
-        let v = view(&c, &done).await;
-        if v.state == RunState::Succeeded && count(&v, EventType::AttemptStarted) == 2 {
-            break v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
+    let v = common::poll_until(
+        Duration::from_millis(25),
+        || async {
+            let v = view(&c, &done).await;
+            (v.state == RunState::Succeeded && count(&v, EventType::AttemptStarted) == 2)
+                .then_some(v)
+        },
+        || {
+            format!(
+                "queued resume run {done} never reached Succeeded with 2 attempts within {:?}",
+                common::WAIT_TIMEOUT
+            )
+        },
+    )
+    .await;
     assert!(
         std::fs::read_to_string(env.paths.run_dir(&done).join("rpc-token")).unwrap() != old_token
     );
