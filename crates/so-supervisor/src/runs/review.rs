@@ -1009,11 +1009,8 @@ impl RunManager {
         let keep_target_dirs = self.config().worktrees.keep_target_dirs;
         let removed = self
             .blocking(move || {
-                let target_dir = if keep_target_dirs {
-                    None
-                } else {
-                    super::target_dir::read_target_dir(&created.path)
-                };
+                let target_dir =
+                    super::target_dir::pending_target_dir(&created.path, keep_target_dirs);
                 let removed = if created.path.is_dir() && worktree::merged_or_pushed(&created) {
                     // `remove` without force refuses a tree with local changes.
                     worktree::remove(&created, false).is_ok()

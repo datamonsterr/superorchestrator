@@ -1,6 +1,6 @@
 //! Per-run cargo target dir cleanup.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -24,6 +24,17 @@ fn is_safe_target_dir(worktree: &Path, target: &Path) -> bool {
         );
         return false;
     }
+    if target
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        tracing::debug!(
+            worktree = %worktree.display(),
+            target = %target.display(),
+            "refusing cargo target-dir containing `..`"
+        );
+        return false;
+    }
     let Some(wt_name) = worktree.file_name() else {
         return false;
     };
@@ -43,23 +54,43 @@ fn is_safe_target_dir(worktree: &Path, target: &Path) -> bool {
         );
         return false;
     }
-    if let (Ok(canon_wt), Ok(canon_target)) = (
-        std::fs::canonicalize(worktree),
-        std::fs::canonicalize(target),
-    ) && canon_wt.starts_with(&canon_target)
+    if let Ok(meta) = std::fs::symlink_metadata(target)
+        && meta.file_type().is_symlink()
     {
         tracing::debug!(
             worktree = %worktree.display(),
             target = %target.display(),
-            "refusing canonical cargo target-dir that is the worktree or an ancestor"
+            "refusing symlink cargo target-dir"
         );
         return false;
+    }
+    if let Ok(canon_target) = std::fs::canonicalize(target) {
+        if canon_target.file_name() != Some(wt_name) {
+            tracing::debug!(
+                worktree = %worktree.display(),
+                target = %target.display(),
+                "refusing canonical cargo target-dir whose last component does not match worktree name"
+            );
+            return false;
+        }
+        let canon_wt = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.to_path_buf());
+        if canon_wt.starts_with(&canon_target) || worktree.starts_with(&canon_target) {
+            tracing::debug!(
+                worktree = %worktree.display(),
+                target = %target.display(),
+                "refusing canonical cargo target-dir that is the worktree or an ancestor"
+            );
+            return false;
+        }
     }
     true
 }
 
-/// Reads and validates `[build] target-dir` from `<worktree>/.cargo/config.toml`.
-pub(crate) fn read_target_dir(worktree: &Path) -> Option<PathBuf> {
+/// Reads and validates `[build] target-dir` from `<worktree>/.cargo/config.toml` unless `keep` is true.
+pub(crate) fn pending_target_dir(worktree: &Path, keep: bool) -> Option<PathBuf> {
+    if keep {
+        return None;
+    }
     let config_path = worktree.join(".cargo").join("config.toml");
     let text = std::fs::read_to_string(&config_path).ok()?;
     let parsed: CargoConfig = match toml::from_str(&text) {
@@ -84,20 +115,15 @@ pub(crate) fn delete_target_dir(target: &Path) {
     }
 }
 
-/// Reads, validates, and removes the target dir for `worktree` unless `keep` is true.
-#[cfg(test)]
-pub(crate) fn remove_target_dir(worktree: &Path, keep: bool) {
-    if keep {
-        return;
-    }
-    if let Some(target) = read_target_dir(worktree) {
-        delete_target_dir(&target);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn remove_target_dir(worktree: &Path, keep: bool) {
+        if let Some(target) = pending_target_dir(worktree, keep) {
+            delete_target_dir(&target);
+        }
+    }
 
     fn write_cargo_config(worktree: &Path, target_dir: &Path) {
         let cargo_dir = worktree.join(".cargo");
@@ -192,5 +218,45 @@ mod tests {
 
         remove_target_dir(&wt, false);
         assert!(wt.exists());
+    }
+
+    #[test]
+    fn refuses_parent_dir_traversal() {
+        let root = tempfile::tempdir().unwrap();
+        let wt = root.path().join("my-worktree-1234");
+        let target = root.path().join("cache").join("my-worktree-1234");
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::create_dir_all(&target).unwrap();
+        let traversal = root
+            .path()
+            .join("cache")
+            .join("sub")
+            .join("..")
+            .join("my-worktree-1234");
+        write_cargo_config(&wt, &traversal);
+
+        remove_target_dir(&wt, false);
+        assert!(target.exists(), "path containing `..` must not be deleted");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_symlink_target_dir() {
+        let root = tempfile::tempdir().unwrap();
+        let wt = root.path().join("my-worktree-1234");
+        let real_dir = root.path().join("real-other-name");
+        let link = root.path().join("cache").join("my-worktree-1234");
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::create_dir_all(&real_dir).unwrap();
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&real_dir, &link).unwrap();
+        write_cargo_config(&wt, &link);
+
+        remove_target_dir(&wt, false);
+        assert!(
+            link.symlink_metadata().is_ok(),
+            "symlink must not be deleted"
+        );
+        assert!(real_dir.exists(), "symlink target must not be deleted");
     }
 }
