@@ -32,7 +32,7 @@ ratatui = { version = "0.30", default-features = false, features = ["crossterm",
 unicode-width = "0.2"
 insta = "1"
 schemars = "1"
-rquickjs = "0.14"
+rquickjs = "0.15"
 chrono = { version = "0.4", features = ["serde"] }
 tempfile = "3"
 assert_cmd = "2"
